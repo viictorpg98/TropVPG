@@ -91,6 +91,12 @@ enum RadioIdent {
                 chosen = turns
                 break
             }
+            // Si solo se pasa de largo, la primera linea vale sola (antes se perdia el grito entero).
+            if turns.count > 1, let first = turns.first, (2...18).contains(first.text.split(separator: " ").count), !RadioContent.mentionsFood(first.text) {
+                chosen = [first]
+                PlaybackReport.record("radio: grito: solo la primera linea (el texto se pasaba de largo)")
+                break
+            }
             rejected = "(\(turns.count) lineas, \(words) palabras\(RadioContent.mentionsFood(all) ? ", palabra de comida" : "")) " + all
             notice = "\n\nTU INTENTO ANTERIOR NO SIRVE (debe ser 1 o 2 lineas, entre 3 y 14 palabras, sin comida). Escribelo de nuevo."
         }

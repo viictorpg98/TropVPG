@@ -214,7 +214,7 @@ enum RadioContent {
     )
 
     /// Lo que sobra en una pieza segun lo permitido en esta ocasion (hora, nombre de la emisora); `nil` si esta bien. Solo sirve para reintentar.
-    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false) -> String? {
+    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false) -> String? {
         var problems: [String] = []
         if !allowHour, let clockPattern, clockPattern.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil {
             problems.append("menciona la hora o el momento del dia (en esta pieza no se habla de eso)")
@@ -225,6 +225,9 @@ enum RadioContent {
         let slang = RadioSlang.violations(in: text)
         if !slang.isEmpty { problems.append("usa muletillas que se han repetido demasiado (\(slang.joined(separator: ", ")))") }
         if tagInsults { problems.append("cierra varias lineas con un insulto suelto al final (\", pendejo\", \", cabron\"): el insulto va dentro de la frase y tiene que ser ingenioso y concreto") }
+        if bridge { problems.append("cierra con la formula \"Para [problema], entra/suena [artista] con «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste, una orden seca o solo su nombre)") }
+        if damage { problems.append("repite el chiste de que la cancion anterior les ha dejado los oidos, el cuerpo o el cerebro hechos polvo (ya salio en las piezas anteriores): cambia de tema por completo") }
+        if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores son boricuas y hablan de ustedes (suelten, pongan)") }
         if hasBannedJoke(text) { problems.append("usa frases prohibidas (\"a ver si aprendes\", \"pocilga\", \"ojala no sea tan... como tu...\", \"terapia urgente\")") }
         guard !problems.isEmpty else { return nil }
         return "\n\nTU INTENTO ANTERIOR " + problems.joined(separator: " y ") + ". Reescribelo sin eso y manteniendo lo demas."
@@ -257,6 +260,39 @@ enum RadioContent {
     /// ¿Hay insultos sueltos de mas? En una pieza de 3 lineas o menos (las minis) ya basta uno; en las demas, dos.
     static func hasTagInsults(in turns: [RadioTurn]) -> Bool {
         tagInsults(in: turns) >= (turns.count <= 3 ? 1 : 2)
+    }
+
+    private static let bridgePattern = try? NSRegularExpression(
+        pattern: "\\b(?:para|pa)\\b[^.!?¡¿«»]{3,80}[,:]\\s*[^.!?«»]{0,40}\\b(?:entra|entran|suena|suenan|nos suelta|te suelta|ponemos|pongo|vamos con|viene|sigue)\\b|\\b(?:para|pa)\\b[^.!?¡¿«»]{3,70}[,:]?\\s*[«\"]",
+        options: [.caseInsensitive]
+    )
+    private static let bodyDamagePattern = try? NSRegularExpression(
+        pattern: "o[ií]dos|t[ií]mpanos|sordera|subwoofer|columna vertebral|menisc|esqueleto|cerebro|neuronas|taladro|chasque",
+        options: [.caseInsensitive]
+    )
+    private static let vosotrosPattern = try? NSRegularExpression(
+        pattern: "\\b(?:vosotros|vosotras|vuestr[oa]s?|soltad|poned|ponedme|escuchad|mirad|dejad|venid|sois|teneis|tenéis|vais|estáis|estais|quedaos|callaos|abrid|dadle|bajad|subid|cerrad|sabéis|sabeis|queréis|quereis|haced|decid|cuidaos|preparaos)\\b",
+        options: [.caseInsensitive]
+    )
+
+    private static func regexHit(_ regex: NSRegularExpression?, _ text: String) -> Bool {
+        regex?.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    /// ¿Presenta la cancion con la formula "Para [problema], entra [artista] con «cancion»"? Solo mira la ultima linea.
+    static func hasBridgeFormula(_ turns: [RadioTurn]) -> Bool {
+        guard let last = turns.last else { return false }
+        return regexHit(bridgePattern, last.text)
+    }
+
+    /// ¿Hay el chiste de "la cancion me ha dejado los oidos / el cuerpo / el cerebro hechos polvo"?
+    static func hasBodyDamage(_ turns: [RadioTurn]) -> Bool {
+        regexHit(bodyDamagePattern, turns.map(\.text).joined(separator: " "))
+    }
+
+    /// ¿Algun LOCUTOR habla de vosotros? (los oyentes de WhatsApp de Catalunya si pueden: "poned").
+    static func hasVosotros(in turns: [RadioTurn]) -> Bool {
+        turns.contains { ($0.speaker == "Pitirre" || $0.speaker == "Chuleta") && regexHit(vosotrosPattern, $0.text) }
     }
 
     /// Frases hechas que el modelo repite una y otra vez y que no se quieren.
@@ -480,7 +516,22 @@ enum RadioContent {
             }
             // La forma, la hora, la emisora y las muletillas se comprueban "suave": se reintenta y, al ultimo intento, sale igual.
             let shapeProblem = plan.shape.problem(in: turns)
-            let styleNotice = styleProblem(all, allowHour: allowHour, allowStation: allowStation, tagInsults: level != .mild && hasTagInsults(in: turns))
+            // La formula de presentar la cancion y el chiste del "oidos hechos polvo" solo cuentan si ya salieron en las ultimas 3 piezas (repetirse es lo que cansa).
+            let recentPieces = Array(RadioHistory.all().suffix(3))
+            let bridgeRepeat = hasBridgeFormula(turns) && recentPieces.contains(where: hasBridgeFormula)
+            let damageRepeat = hasBodyDamage(turns) && recentPieces.contains(where: hasBodyDamage)
+            let vosotrosHit = hasVosotros(in: turns)
+            let styleNotice = styleProblem(
+                all, allowHour: allowHour, allowStation: allowStation, tagInsults: level != .mild && hasTagInsults(in: turns),
+                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit
+            )
+            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit {
+                var motives: [String] = []
+                if bridgeRepeat { motives.append("formula de presentar la cancion repetida") }
+                if damageRepeat { motives.append("chiste de oidos hechos polvo repetido") }
+                if vosotrosHit { motives.append("vosotros") }
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + motives.joined(separator: ", "))
+            }
             if attempt < 2, shapeProblem != nil || styleNotice != nil {
                 best = turns  // si los reintentos fallan por otra cosa, esta vale
                 bestTopic = parseTopic(json)

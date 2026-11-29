@@ -224,11 +224,13 @@ enum RadioSections {
             let slangHit = RadioSlang.violations(in: allText)
             // Insultos sueltos al final de la linea y frases hechas prohibidas (solo con humor): suave, como la comida y las muletillas.
             let styleHit = level != .mild && (RadioContent.hasTagInsults(in: turns) || RadioContent.hasBannedJoke(allText))
+            // En WhatsApp los locutores leen mensajes de oyentes de Catalunya que pueden decir "poned": no se comprueba ahi.
+            let vosotrosHit = kind != .whatsapp && RadioContent.hasVosotros(in: hosts)
             let structureOK = hosts.count >= minLines && words >= spec.minWords - (spec.guest == nil ? 0 : 20)
                 && words <= spec.maxWords && noteOK
             // Comida y muletillas repetidas: suave (un reintento y, si sigue, sale igual, para no quedarse sin seccion).
             let shapeProblem = shape.problem(in: hosts)
-            if structureOK, (!foodHit && slangHit.isEmpty && !styleHit && shapeProblem == nil) || attempt == 1 {
+            if structureOK, (!foodHit && slangHit.isEmpty && !styleHit && !vosotrosHit && shapeProblem == nil) || attempt == 1 {
                 hostTurns = hosts
                 noteTurns = note
                 break
@@ -242,6 +244,8 @@ enum RadioSections {
                     notice = "\n\nTU INTENTO ANTERIOR USABA MULETILLAS QUE SE HAN REPETIDO DEMASIADO (\(slangHit.joined(separator: ", "))). Reescribelo sin ellas."
                 } else if styleHit {
                     notice = "\n\nTU INTENTO ANTERIOR CERRABA VARIAS LINEAS CON UN INSULTO SUELTO (\", pendejo\") O USABA FRASES PROHIBIDAS (\"a ver si aprendes\", \"pocilga\"). Reescribelo con insultos ingeniosos y concretos DENTRO de la frase."
+                } else if vosotrosHit {
+                    notice = "\n\nTU INTENTO ANTERIOR USABA FORMAS DE VOSOTROS (soltad, poned, sois...). Los locutores son boricuas: hablan de ustedes (suelten, pongan). Reescribelo."
                 } else {
                     notice = "\n\nLA FORMA NO SE CUMPLE: " + (shapeProblem ?? "") + ". Reescribelo respetandola."
                 }
