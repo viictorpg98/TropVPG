@@ -798,11 +798,6 @@
   "Try Voice Search": "Try Voice Search",
   "Voice Search": "Voice Search",
   "Copy Last Voice Attempt": "Copy Last Voice Attempt",
-  "Cloud Voice": "Cloud Voice",
-  "Speechify API Key": "Speechify API Key",
-  "Test Cloud Voice": "Test Cloud Voice",
-  "Next Cloud Voice": "Next Voice",
-  "Cloud Voice footer": "Sonar can answer with a more natural AI voice from Speechify (free plan). Paste your API key from the Speechify dashboard, tap Test and use Next Voice until you like one. If there is no connection, it takes too long or the free quota runs out, Sonar uses the iPhone voice. What Sonar says is sent to Speechify, and each sentence is saved on the phone so it is only generated once. The key stays on this phone.",
   "Asks for microphone and speech permission, then asks what you want to listen to and searches for it. The Voice button on the Sonar widget does the same from the Home Screen or CarPlay; what happens in each step is saved in the report.": "The Voice button on the Sonar widget does the same from the Home Screen or CarPlay; what happens in each step is saved in the report.",
   "It's for Sleeping": "It's for Sleeping",
   "Not for Sleeping": "Not for Sleeping",
@@ -938,5 +933,15 @@
   "Wait for the segment to finish.": "Wait for the segment to finish.",
   "Live Call": "Live Call",
   "Tech Corner": "Tech Corner",
-  "Absurd Horoscope": "Absurd Horoscope"
+  "Absurd Horoscope": "Absurd Horoscope",
+  "Fish Audio API Key": "Fish Audio API Key",
+  "Voice Engine": "Voice Engine",
+  "Fish, Gemini as Backup": "Fish, Gemini as Backup",
+  "Gemini Only": "Gemini Only",
+  "Fish Only": "Fish Only",
+  "Voices": "Voices",
+  "With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone.": "With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone.",
+  "Fish Model": "Fish Model",
+  "Pitirre's Fish Voice": "Pitirre's Fish Voice",
+  "Chuleta's Fish Voice": "Chuleta's Fish Voice"
 }

@@ -125,6 +125,7 @@
 "Choose how the app follows your device appearance." = "Choose how the app follows your device appearance.";
 "Choose the Points" = "Choose the Points";
 "Choose which library sections sync from your YouTube Music account." = "Choose which library sections sync from your YouTube Music account.";
+"Chuleta's Fish Voice" = "Chuleta's Fish Voice";
 "Chuleta's Voice" = "Chuleta's Voice";
 "City for the Weather" = "City for the Weather";
 "Classical" = "Classical";
@@ -135,8 +136,6 @@
 "Client" = "Client";
 "Close" = "Close";
 "Closest matches to this song" = "Closest matches to this song";
-"Cloud Voice" = "Cloud Voice";
-"Cloud Voice footer" = "Sonar can answer with a more natural AI voice from Speechify (free plan). Paste your API key from the Speechify dashboard, tap Test and use Next Voice until you like one. If there is no connection, it takes too long or the free quota runs out, Sonar uses the iPhone voice. What Sonar says is sent to Speechify, and each sentence is saved on the phone so it is only generated once. The key stays on this phone.";
 "Comedy" = "Comedy";
 "Coming up next" = "Coming up next";
 "Community playlists" = "Community playlists";
@@ -282,6 +281,10 @@
 "Filter" = "Filter";
 "Filter Sweep" = "Filter Sweep";
 "Finding similar tracks…" = "Finding similar tracks…";
+"Fish Audio API Key" = "Fish Audio API Key";
+"Fish Model" = "Fish Model";
+"Fish Only" = "Fish Only";
+"Fish, Gemini as Backup" = "Fish, Gemini as Backup";
 "Flat" = "Flat";
 "Flow state" = "Flow state";
 "Focus" = "Focus";
@@ -298,6 +301,7 @@
 "Full-Width Artwork" = "Full-Width Artwork";
 "Gapless Playback" = "Gapless Playback";
 "Gemini API Key" = "Gemini API Key";
+"Gemini Only" = "Gemini Only";
 "General" = "General";
 "Genres" = "Genres";
 "Gestures" = "Gestures";
@@ -493,7 +497,6 @@
 "News" = "News";
 "Newscast" = "Newscast";
 "Next" = "Next";
-"Next Cloud Voice" = "Next Voice";
 "Next Transition" = "Next Transition";
 "Next now mixes into the next song." = "Next now mixes into the next song.";
 "Next section: %@" = "Next section: %@";
@@ -568,6 +571,7 @@
 "Persist Queue" = "Persist Queue";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.";
 "Pin to Quick Picks" = "Pin to Quick Picks";
+"Pitirre's Fish Voice" = "Pitirre's Fish Voice";
 "Pitirre's Voice" = "Pitirre's Voice";
 "Play" = "Play";
 "Play ${song}" = "Play ${song}";
@@ -767,7 +771,6 @@
 "Sort the Queue" = "Sort the Queue";
 "Sound" = "Sound";
 "Source" = "Source";
-"Speechify API Key" = "Speechify API Key";
 "Speed Dial" = "Speed Dial";
 "Spicy" = "Spicy";
 "Spirituality" = "Spirituality";
@@ -822,7 +825,6 @@
 "Template" = "Template";
 "Tempo" = "Tempo";
 "Test" = "Test";
-"Test Cloud Voice" = "Test Cloud Voice";
 "Test Voices" = "Test Voices";
 "Text Model" = "Text Model";
 "Thanks!" = "Thanks!";
@@ -897,11 +899,13 @@
 "Views" = "Views";
 "Vocal" = "Vocal";
 "Voice" = "Voice";
+"Voice Engine" = "Voice Engine";
 "Voice Level" = "Voice Level";
 "Voice Model" = "Voice Model";
 "Voice Search" = "Voice Search";
 "Voice limit reached: music only until the daily reset (9:00 in Spain)." = "Voice limit reached: music only until the daily reset (9:00 in Spain).";
 "Voice requests today: %d" = "Voice requests today: %d";
+"Voices" = "Voices";
 "Volume" = "Volume";
 "Wait for the segment to finish." = "Wait for the segment to finish.";
 "Waiting for login…" = "Waiting for login…";
@@ -921,6 +925,7 @@
 "Wi-Fi Only" = "Wi-Fi Only";
 "Wider mix around this song" = "Wider mix around this song";
 "With AutoMix on, the next button blends into the next song as soon as possible, like a DJ. Tap it again to skip right away." = "With AutoMix on, the next button blends into the next song as soon as possible, like a DJ. Tap it again to skip right away.";
+"With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone." = "With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone.";
 "Words about sleeping in the title" = "Words about sleeping in the title";
 "Workout" = "Workout";
 "Yesterday" = "Yesterday";

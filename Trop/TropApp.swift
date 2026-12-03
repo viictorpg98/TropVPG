@@ -21,6 +21,8 @@ struct TropApp: App {
         DiagLog.shared.archivePreviousSession()
         PlaybackReport.clear()
         PlaybackReport.record("app iniciada")
+        // La voz de Speechify se quito de la app: se borran su clave, sus ajustes y sus frases guardadas.
+        RadioSettings.removeSpeechifyLeftovers()
         Task { @MainActor in DiagLog.shared.start() }
         configureNuke()
         // El circulo del sistema al recargar tirando hacia abajo se deja transparente: lo sustituye el logo (`sonarRefreshable`).

@@ -125,6 +125,7 @@
 "Choose how the app follows your device appearance." = "Elige cómo sigue la app la apariencia de tu dispositivo.";
 "Choose the Points" = "Elegir los puntos";
 "Choose which library sections sync from your YouTube Music account." = "Elige qué secciones de la biblioteca se sincronizan desde tu cuenta de YouTube Music.";
+"Chuleta's Fish Voice" = "Voz de Fish de Chuleta";
 "Chuleta's Voice" = "Voz de la Chuleta";
 "City for the Weather" = "Ciudad para el tiempo";
 "Classical" = "Clásica";
@@ -135,8 +136,6 @@
 "Client" = "Cliente";
 "Close" = "Cerrar";
 "Closest matches to this song" = "Lo más parecido a esta canción";
-"Cloud Voice" = "Voz en la nube";
-"Cloud Voice footer" = "Sonar puede responder con una voz de IA más natural de Speechify (plan gratuito). Pega tu clave de API del panel de Speechify, pulsa Probar y usa Siguiente voz hasta que te guste una. Si no hay conexión, tarda demasiado o se acaba el cupo gratis, Sonar usa la voz del iPhone. Lo que dice Sonar se envía a Speechify, y cada frase se guarda en el móvil para generarla una sola vez. La clave se queda en este móvil.";
 "Comedy" = "Comedia";
 "Coming up next" = "A continuación";
 "Community playlists" = "Listas de la comunidad";
@@ -282,6 +281,10 @@
 "Filter" = "Filtro";
 "Filter Sweep" = "Barrido de filtros";
 "Finding similar tracks…" = "Buscando canciones similares…";
+"Fish Audio API Key" = "Clave de API de Fish Audio";
+"Fish Model" = "Modelo de Fish";
+"Fish Only" = "Solo Fish";
+"Fish, Gemini as Backup" = "Fish, con Gemini de respaldo";
 "Flat" = "Plano";
 "Flow state" = "Estado de flujo";
 "Focus" = "Concentración";
@@ -298,6 +301,7 @@
 "Full-Width Artwork" = "Carátula a todo ancho";
 "Gapless Playback" = "Reproducción sin pausas";
 "Gemini API Key" = "Clave de API de Gemini";
+"Gemini Only" = "Solo Gemini";
 "General" = "General";
 "Genres" = "Géneros";
 "Gestures" = "Gestos";
@@ -493,7 +497,6 @@
 "News" = "Noticias";
 "Newscast" = "Noticiero";
 "Next" = "Siguiente";
-"Next Cloud Voice" = "Siguiente voz";
 "Next Transition" = "Próxima transición";
 "Next now mixes into the next song." = "Ahora «siguiente» pasa con una mezcla.";
 "Next section: %@" = "Siguiente sección: %@";
@@ -568,6 +571,7 @@
 "Persist Queue" = "Conservar la cola";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "«Conservar la cola» restaura tu cola, el modo aleatorio y la repetición al reabrir la app.";
 "Pin to Quick Picks" = "Fijar en Selecciones rápidas";
+"Pitirre's Fish Voice" = "Voz de Fish de Pitirre";
 "Pitirre's Voice" = "Voz del Pitirre";
 "Play" = "Reproducir";
 "Play ${song}" = "Poner ${song}";
@@ -767,7 +771,6 @@
 "Sort the Queue" = "Ordenar la cola";
 "Sound" = "Sonido";
 "Source" = "Origen";
-"Speechify API Key" = "Clave de API de Speechify";
 "Speed Dial" = "Acceso rápido";
 "Spicy" = "Picante";
 "Spirituality" = "Espiritualidad";
@@ -822,7 +825,6 @@
 "Template" = "Plantilla";
 "Tempo" = "Tempo";
 "Test" = "Prueba";
-"Test Cloud Voice" = "Probar la voz en la nube";
 "Test Voices" = "Probar voces";
 "Text Model" = "Modelo de texto";
 "Thanks!" = "¡Gracias!";
@@ -897,11 +899,13 @@
 "Views" = "Reproducciones";
 "Vocal" = "Vocal";
 "Voice" = "Voz";
+"Voice Engine" = "Motor de voz";
 "Voice Level" = "Volumen de la voz";
 "Voice Model" = "Modelo de voz";
 "Voice Search" = "Búsqueda por voz";
 "Voice limit reached: music only until the daily reset (9:00 in Spain)." = "Cupo de voz agotado: solo música hasta el reinicio diario (9:00 en España).";
 "Voice requests today: %d" = "Peticiones de voz hoy: %d";
+"Voices" = "Voces";
 "Volume" = "Volumen";
 "Wait for the segment to finish." = "Espera a que acabe la sección.";
 "Waiting for login…" = "Esperando el inicio de sesión…";
@@ -921,6 +925,7 @@
 "Wi-Fi Only" = "Solo Wi-Fi";
 "Wider mix around this song" = "Mezcla más amplia en torno a esta canción";
 "With AutoMix on, the next button blends into the next song as soon as possible, like a DJ. Tap it again to skip right away." = "Con AutoMix encendido, el botón siguiente pasa a la siguiente canción con una mezcla lo antes posible, como un DJ. Púlsalo otra vez para saltar al instante.";
+"With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone." = "Con una clave de Fish Audio, los locutores hablan con voces de Fish (los oyentes de las notas de voz y las llamadas se quedan con sus voces de Gemini); si Fish falla (sin conexión, límite, ya no es gratis), ese clip se hace con Gemini. Lo que dicen los locutores se envía a Fish para convertirlo en audio; la clave se queda en este móvil.";
 "Words about sleeping in the title" = "Palabras de dormir en el título";
 "Workout" = "Entrenamiento";
 "Yesterday" = "Ayer";

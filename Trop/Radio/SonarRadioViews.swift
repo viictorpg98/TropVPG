@@ -10,6 +10,7 @@ import SwiftUI
 
 struct RadioSettingsView: View {
     @State private var key = RadioSettings.apiKey
+    @State private var fishKey = RadioSettings.fishKey
     @State private var busy = false
     @State private var message = ""
     @AppStorage(RadioSettings.enabledKey) private var enabled = true
@@ -30,6 +31,10 @@ struct RadioSettingsView: View {
     @AppStorage(RadioSettings.voiceModelKey) private var voiceModel = ""
     @AppStorage(RadioSettings.pitirreVoiceKey) private var pitirreVoice = ""
     @AppStorage(RadioSettings.chuletaVoiceKey) private var chuletaVoice = ""
+    @AppStorage(RadioSettings.voiceEngineKey) private var voiceEngine = RadioVoiceEngine.auto.rawValue
+    @AppStorage(RadioSettings.fishModelKey) private var fishModel = ""
+    @AppStorage(RadioSettings.fishPitirreVoiceKey) private var fishPitirreVoice = ""
+    @AppStorage(RadioSettings.fishChuletaVoiceKey) private var fishChuletaVoice = ""
 
     private static let capOptions: [Double] = [0.10, 0.30, 0.50, 1.00, 0]
 
@@ -47,6 +52,24 @@ struct RadioSettingsView: View {
                 Text(verbatim: "Sónar FM")
             } footer: {
                 Text("The radio uses Google Gemini to write what the hosts say and to give them a voice. What you ask for, the titles of the songs, the time of day, the names of the artists you listen to most and the city you pick for the weather are sent to Google; your key stays on this phone.")
+            }
+
+            Section {
+                SecureField("Fish Audio API Key", text: $fishKey)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: fishKey) {
+                        RadioSettings.fishKey = fishKey
+                    }
+                Picker("Voice Engine", selection: $voiceEngine) {
+                    Text("Fish, Gemini as Backup").tag(RadioVoiceEngine.auto.rawValue)
+                    Text("Gemini Only").tag(RadioVoiceEngine.gemini.rawValue)
+                    Text("Fish Only").tag(RadioVoiceEngine.fish.rawValue)
+                }
+            } header: {
+                Text("Voices")
+            } footer: {
+                Text("With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone.")
             }
 
             Section {
@@ -188,6 +211,15 @@ struct RadioSettingsView: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 TextField("Chuleta's Voice", text: $chuletaVoice, prompt: Text(verbatim: RadioSettings.defaultChuletaVoice))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                TextField("Fish Model", text: $fishModel, prompt: Text(verbatim: RadioSettings.defaultFishModel))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                TextField("Pitirre's Fish Voice", text: $fishPitirreVoice, prompt: Text(verbatim: RadioSettings.defaultFishPitirreVoice))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                TextField("Chuleta's Fish Voice", text: $fishChuletaVoice, prompt: Text(verbatim: RadioSettings.defaultFishChuletaVoice))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 TextField("Backup Voice Model", text: $fallbackModel, prompt: Text(verbatim: RadioSettings.defaultFallbackModel))

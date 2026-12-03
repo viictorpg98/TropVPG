@@ -1,0 +1,192 @@
+//
+//  FishAudio.swift
+//  Trop
+//
+//  La voz de los locutores de la radio con Fish Audio (POST https://api.fish.audio/v1/tts, probado antes en el PC con speechify-prueba\fish-prueba.py): una o varias voces en UNA
+//  sola peticion (`<|speaker:N|>` + una lista en `reference_id`), emociones entre corchetes ("[laughing]", "[whispering]") y el modelo gratuito `s3-pro-free`
+//  ("para pruebas y desarrollo", con limites de uso razonable sin cifras: si un dia deja de ser gratis da error 402 y se apunta en el informe).
+//
+//  Es el motor principal si hay clave de Fish; si falla (sin red, cupo, 402...) `RadioVoice` pasa a Gemini en ese mismo clip. Tras un error de clave, de saldo o de limite
+//  se deja de insistir un rato (como hace Gemini) para no esperar a Fish en cada pieza. La clave va en el llavero del movil y nunca en el repositorio.
+//
+
+import Foundation
+
+/// Que motor de voz usa la radio.
+enum RadioVoiceEngine: String, CaseIterable {
+    /// Fish primero y, si falla, Gemini (si no hay clave de Fish, solo Gemini).
+    case auto
+    case gemini
+    case fish
+}
+
+enum FishAudio {
+    struct Failure: Error, LocalizedError {
+        let code: Int
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    private static let endpoint = "https://api.fish.audio/v1/tts"
+    nonisolated(unsafe) private static var coolDownUntil = Date.distantPast
+    nonisolated(unsafe) private static var failuresInRow = 0
+
+    // MARK: - Estado
+
+    static var hasKey: Bool { !RadioSettings.fishKey.isEmpty }
+
+    /// Fish es el motor que se prueba primero (hay clave y no se ha elegido "solo Gemini").
+    static var isPrimary: Bool { RadioSettings.voiceEngine != .gemini && hasKey }
+
+    /// Se puede pedir ahora (no esta en pausa por un error reciente).
+    static var canTry: Bool { isPrimary && Date() >= coolDownUntil }
+
+    // MARK: - Voces
+
+    /// Fish solo dice lo de los dos locutores. Los oyentes (notas de voz de WhatsApp, llamadas) siguen con sus voces diseñadas de Gemini: las voces de Fish que probamos para
+    /// ellos sonaban genericas, "a IA" (decision del usuario, 2026-12-03). Cada clip lleva un solo tipo de voz (las notas y las llamadas se piden en clips separados).
+    static func handles(_ turns: [RadioTurn]) -> Bool {
+        !turns.isEmpty && turns.allSatisfy { $0.speaker == "Pitirre" || $0.speaker == "Chuleta" }
+    }
+
+    /// La voz de Fish de un locutor.
+    static func voiceId(for speaker: String) -> String {
+        speaker == "Chuleta" ? RadioSettings.fishChuletaVoice : RadioSettings.fishPitirreVoice
+    }
+
+    // MARK: - Texto
+
+    /// Cada tono de la radio como indicacion corta entre corchetes (las descripciones largas en ingles que usa Gemini no valen aqui: Fish las leeria o las ignoraria).
+    private static let toneCues: [String: String] = [
+        "susurro": "[whispering]", "grito": "[loud, energetic]", "sarcasmo": "[deadpan, sarcastic]", "cansado": "[tired]",
+        "emocionado": "[excited]", "tierno": "[soft, warm]", "incredulo": "[disbelief]", "animado": "[upbeat]",
+        "calido": "[warm]", "tranquilo": "[calm]", "complice": "[playful]", "burlon": "[teasing]", "serio": "[serious]"
+    ]
+
+    /// Lo que se manda para una frase: el tono (o el de locutor de cuñas) delante y la risa en la sintaxis de Fish.
+    private static func spoken(_ turn: RadioTurn, announcer: Bool) -> String {
+        let text = turn.text.replacingOccurrences(of: "<laugh>", with: "[laughing]")
+        let cue: String? = announcer ? "[energetic radio announcer]" : turn.tone.flatMap { toneCues[$0] }
+        guard let cue else { return text }
+        return cue + " " + text
+    }
+
+    // MARK: - Voz
+
+    /// El audio de uno o varios locutores. `style` solo se mira para las cuñas ("¡Sónar efe eme!"): con el estilo de locutor de Gemini, Fish lo dice con indicacion de locutor.
+    static func speech(_ turns: [RadioTurn], style: String?, timeout: Double) async throws -> RadioClip {
+        guard hasKey else { throw Failure(code: 401, message: "falta la clave de Fish") }
+        guard handles(turns) else { throw Failure(code: 0, message: "Fish solo dice lo de Pitirre y Chuleta") }
+        if Date() < coolDownUntil { throw Failure(code: 429, message: "Fish en pausa tras un error reciente") }
+        guard !turns.isEmpty else { throw Failure(code: 0, message: "nada que decir") }
+        var order: [String] = []
+        for turn in turns where !order.contains(turn.speaker) { order.append(turn.speaker) }
+        let text: String
+        let reference: Any
+        if order.count == 1 {
+            let announcer = style != nil && style == Gemini.announcerStyle
+            text = turns.map { spoken($0, announcer: announcer) }.joined(separator: " ")
+            reference = voiceId(for: order[0])
+        } else {
+            text = turns.map { turn in
+                "<|speaker:\(order.firstIndex(of: turn.speaker) ?? 0)|>" + spoken(turn, announcer: false)
+            }.joined()
+            reference = order.map { voiceId(for: $0) }
+        }
+        // WAV de 24 kHz (el mismo formato que Gemini): se lee con el lector de siempre. Fish lo manda por trozos, sin tamaño final en la cabecera (el lector lo admite).
+        let body: [String: Any] = [
+            "text": text, "reference_id": reference, "format": "wav", "sample_rate": 24_000,
+            "normalize": true, "language": "es", "latency": "normal"
+        ]
+        guard let url = URL(string: endpoint) else { throw Failure(code: 0, message: "direccion no valida") }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(RadioSettings.fishKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(RadioSettings.fishModel, forHTTPHeaderField: "model")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout + 1
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(for: request)
+        } catch {
+            noteFailure(code: -1)
+            throw Failure(code: -1, message: "sin respuesta (\((error as NSError).code))")
+        }
+        let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else {
+            noteFailure(code: code)
+            throw Failure(code: code, message: explain(code, result.0))
+        }
+        guard let parsed = RadioAudio.samples(from: result.0), parsed.rate > 0, !parsed.samples.isEmpty else {
+            noteFailure(code: 0)
+            throw Failure(code: 0, message: "la respuesta de Fish no traia audio")
+        }
+        failuresInRow = 0
+        let seconds = Double(parsed.samples.count) / Double(parsed.rate)
+        return RadioClip(wav: RadioAudio.wav(leveled(parsed.samples), rate: parsed.rate), seconds: seconds)
+    }
+
+    /// Lleva cada clip al nivel de las voces de Gemini (el nivel de Fish cambia mucho de una voz a otra: de -14 a -25 LUFS en las pruebas) para que el ajuste "Nivel de
+    /// voz" y la mezcla con la musica valgan igual con las dos. Se mide solo donde hay voz y no se deja que los picos pasen del 97 %.
+    private static func leveled(_ samples: [Int16]) -> [Int16] {
+        let gate = 0.01 * 32_767.0
+        var sum = 0.0
+        var count = 0.0
+        var peak = 0.0
+        for sample in samples {
+            let value = abs(Double(sample))
+            peak = max(peak, value)
+            if value > gate {
+                sum += value * value
+                count += 1
+            }
+        }
+        guard count > 0, peak > 0 else { return samples }
+        let rms = (sum / count).squareRoot()
+        let target = 32_767.0 * pow(10.0, -19.0 / 20.0)
+        var gain = min(max(target / rms, 0.3), 4.0)
+        gain = min(gain, 32_767.0 * 0.97 / peak)
+        return samples.map { Int16(max(-32_768.0, min(32_767.0, (Double($0) * gain).rounded()))) }
+    }
+
+    // MARK: - Errores
+
+    private static func noteFailure(code: Int) {
+        let now = Date()
+        switch code {
+        case 401, 403:
+            coolDownUntil = now.addingTimeInterval(3_600)
+        case 402:
+            coolDownUntil = now.addingTimeInterval(6 * 3_600)
+        case 429:
+            coolDownUntil = now.addingTimeInterval(60)
+        default:
+            // Un fallo suelto (red, tiempo agotado) no para nada; dos seguidos, dos minutos de pausa.
+            failuresInRow += 1
+            if failuresInRow >= 2 {
+                coolDownUntil = now.addingTimeInterval(120)
+                failuresInRow = 0
+            }
+        }
+    }
+
+    private static func explain(_ code: Int, _ data: Data) -> String {
+        let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
+        switch code {
+        case 401, 403:
+            return "error \(code): la clave de Fish no vale o no tiene permiso"
+        case 402:
+            PlaybackReport.record("radio: Fish: sin saldo para el modelo \(RadioSettings.fishModel) (402): si es el gratuito, ya no lo es; prueba s3-pro en Ajustes o deja solo Gemini")
+            return "error 402: sin saldo para \(RadioSettings.fishModel) (¿ya no es gratis?)"
+        case 429:
+            return "error 429: demasiadas peticiones a la vez (pausa de 1 minuto)"
+        default:
+            return "error \(code)" + (detail.map { ": \($0)" } ?? "")
+        }
+    }
+}

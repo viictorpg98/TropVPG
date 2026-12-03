@@ -32,6 +32,11 @@ enum RadioSettings {
     static let voiceModelKey = "radio.voiceModel"
     static let pitirreVoiceKey = "radio.voice.pitirre"
     static let chuletaVoiceKey = "radio.voice.chuleta"
+    static let voiceEngineKey = "radio.voiceEngine"
+    static let fishModelKey = "radio.fish.model"
+    static let fishPitirreVoiceKey = "radio.fish.voice.pitirre"
+    static let fishChuletaVoiceKey = "radio.fish.voice.chuleta"
+    private static let fishKeyFallbackKey = "radio.fish.key.fallback"
     private static let statusKey = "radio.status"
     private static let spendKey = "radio.spend.v1"
     private static let keyService = "sonar.radio"
@@ -46,6 +51,11 @@ enum RadioSettings {
     /// Las dos voces diseñadas en el proyecto de Google del usuario (solo valen con su clave).
     static let defaultPitirreVoice = "voice_8d1n4bt63iki"
     static let defaultChuletaVoice = "voice_vs6u7blphdqv"
+    /// El modelo gratuito de Fish Audio (el mismo que `s3-pro`; "para pruebas y desarrollo"). Si un dia deja de ser gratis (error 402), se pone aqui `s3-pro`.
+    static let defaultFishModel = "s3-pro-free"
+    /// Las voces de Fish de los dos locutores (ids de la biblioteca de Fish, no son secretos).
+    static let defaultFishPitirreVoice = "d643d73c63cf47d995cf9203a435a9f6"
+    static let defaultFishChuletaVoice = "0199c978c7f14778857c8e57bdadd861"
 
     // MARK: - Ajustes
 
@@ -158,48 +168,81 @@ enum RadioSettings {
     static var voiceModel: String { stored(voiceModelKey, default: defaultVoiceModel) }
     static var pitirreVoice: String { stored(pitirreVoiceKey, default: defaultPitirreVoice) }
     static var chuletaVoice: String { stored(chuletaVoiceKey, default: defaultChuletaVoice) }
+    static var fishModel: String { stored(fishModelKey, default: defaultFishModel) }
+    static var fishPitirreVoice: String { stored(fishPitirreVoiceKey, default: defaultFishPitirreVoice) }
+    static var fishChuletaVoice: String { stored(fishChuletaVoiceKey, default: defaultFishChuletaVoice) }
+
+    /// Que motor de voz se usa: Fish con Gemini de respaldo (por defecto), solo Gemini o solo Fish.
+    static var voiceEngine: RadioVoiceEngine {
+        RadioVoiceEngine(rawValue: UserDefaults.standard.string(forKey: voiceEngineKey) ?? "") ?? .auto
+    }
 
     private static func stored(_ key: String, default value: String) -> String {
         let saved = (UserDefaults.standard.string(forKey: key) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return saved.isEmpty ? value : saved
     }
 
-    // MARK: - Clave (llavero)
+    // MARK: - Claves (llavero)
+
+    private static func readKey(account: String, fallback: String) -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keyService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let result = SecItemCopyMatching(query as CFDictionary, &item)
+        if result == errSecSuccess, let data = item as? Data, let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        return UserDefaults.standard.string(forKey: fallback) ?? ""
+    }
+
+    private static func writeKey(_ value: String, account: String, fallback: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keyService,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(base as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: fallback)
+        guard !trimmed.isEmpty else { return }
+        var add = base
+        add[kSecValueData as String] = Data(trimmed.utf8)
+        // Legible con el movil bloqueado (la radio sigue generando frases con la pantalla apagada).
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        // Si el llavero no deja guardarla (algunas firmas de sideload), se guarda en los ajustes de la app.
+        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
+            UserDefaults.standard.set(trimmed, forKey: fallback)
+        }
+    }
 
     static var apiKey: String {
-        get {
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: keyService,
-                kSecAttrAccount as String: "gemini",
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne
-            ]
-            var item: CFTypeRef?
-            let result = SecItemCopyMatching(query as CFDictionary, &item)
-            if result == errSecSuccess, let data = item as? Data, let text = String(data: data, encoding: .utf8) {
-                return text
-            }
-            return UserDefaults.standard.string(forKey: keyFallbackKey) ?? ""
-        }
-        set {
-            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let base: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: keyService,
-                kSecAttrAccount as String: "gemini"
-            ]
-            SecItemDelete(base as CFDictionary)
-            UserDefaults.standard.removeObject(forKey: keyFallbackKey)
-            guard !trimmed.isEmpty else { return }
-            var add = base
-            add[kSecValueData as String] = Data(trimmed.utf8)
-            // Legible con el movil bloqueado (la radio sigue generando frases con la pantalla apagada).
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            // Si el llavero no deja guardarla (algunas firmas de sideload), se guarda en los ajustes de la app.
-            if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
-                UserDefaults.standard.set(trimmed, forKey: keyFallbackKey)
-            }
+        get { readKey(account: "gemini", fallback: keyFallbackKey) }
+        set { writeKey(newValue, account: "gemini", fallback: keyFallbackKey) }
+    }
+
+    /// La clave de Fish Audio (misma proteccion que la de Gemini).
+    static var fishKey: String {
+        get { readKey(account: "fish", fallback: fishKeyFallbackKey) }
+        set { writeKey(newValue, account: "fish", fallback: fishKeyFallbackKey) }
+    }
+
+    /// Borra la clave y los ajustes de la antigua voz de Speechify (se quito de la app).
+    static func removeSpeechifyLeftovers() {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "sonar.cloudvoice",
+            kSecAttrAccount as String: "speechify"
+        ]
+        SecItemDelete(base as CFDictionary)
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("voice.cloud.") { defaults.removeObject(forKey: key) }
+        if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: support.appendingPathComponent("voice-cache", isDirectory: true))
         }
     }
 

@@ -38,7 +38,7 @@ struct RadioScreenView: View {
     private let radio = RadioSession.shared
     private let np = NowPlaying.shared
     @State private var recents = RadioRecents.all
-    @State private var voiceBlocked = Gemini.voiceExhaustedForDay
+    @State private var voiceBlocked = RadioVoice.exhaustedForDay
     @State private var showSettings = false
     @State private var visible = false
     @ScaledMetric(relativeTo: .largeTitle) private var frequencySize: CGFloat = 46
@@ -447,7 +447,7 @@ struct RadioScreenView: View {
 
     private func refresh() {
         recents = RadioRecents.all
-        voiceBlocked = Gemini.voiceExhaustedForDay
+        voiceBlocked = RadioVoice.exhaustedForDay
     }
 
     private var statusText: String {

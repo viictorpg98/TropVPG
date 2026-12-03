@@ -798,11 +798,6 @@
   "Try Voice Search": "Probar la búsqueda por voz",
   "Voice Search": "Búsqueda por voz",
   "Copy Last Voice Attempt": "Copiar el último intento de voz",
-  "Cloud Voice": "Voz en la nube",
-  "Speechify API Key": "Clave de API de Speechify",
-  "Test Cloud Voice": "Probar la voz en la nube",
-  "Next Cloud Voice": "Siguiente voz",
-  "Cloud Voice footer": "Sonar puede responder con una voz de IA más natural de Speechify (plan gratuito). Pega tu clave de API del panel de Speechify, pulsa Probar y usa Siguiente voz hasta que te guste una. Si no hay conexión, tarda demasiado o se acaba el cupo gratis, Sonar usa la voz del iPhone. Lo que dice Sonar se envía a Speechify, y cada frase se guarda en el móvil para generarla una sola vez. La clave se queda en este móvil.",
   "Asks for microphone and speech permission, then asks what you want to listen to and searches for it. The Voice button on the Sonar widget does the same from the Home Screen or CarPlay; what happens in each step is saved in the report.": "Pide permiso de micrófono y de reconocimiento de voz, y luego pregunta qué quieres escuchar y lo busca. El botón Voz del widget de Sonar hace lo mismo desde la pantalla de inicio o CarPlay; lo que pasa en cada paso queda apuntado en el informe.",
   "It's for Sleeping": "Es para dormir",
   "Not for Sleeping": "Quitar marca de dormir",
@@ -938,5 +933,15 @@
   "Wait for the segment to finish.": "Espera a que acabe la sección.",
   "Live Call": "La llamada en directo",
   "Tech Corner": "Tecnología y videojuegos",
-  "Absurd Horoscope": "El horóscopo absurdo"
+  "Absurd Horoscope": "El horóscopo absurdo",
+  "Fish Audio API Key": "Clave de API de Fish Audio",
+  "Voice Engine": "Motor de voz",
+  "Fish, Gemini as Backup": "Fish, con Gemini de respaldo",
+  "Gemini Only": "Solo Gemini",
+  "Fish Only": "Solo Fish",
+  "Voices": "Voces",
+  "With a Fish Audio key, the hosts speak with Fish voices (the listeners of the voice notes and calls keep their Gemini voices); if Fish fails (no connection, limit, no longer free), that clip is made with Gemini. What the hosts say is sent to Fish to turn it into audio; the key stays on this phone.": "Con una clave de Fish Audio, los locutores hablan con voces de Fish (los oyentes de las notas de voz y las llamadas se quedan con sus voces de Gemini); si Fish falla (sin conexión, límite, ya no es gratis), ese clip se hace con Gemini. Lo que dicen los locutores se envía a Fish para convertirlo en audio; la clave se queda en este móvil.",
+  "Fish Model": "Modelo de Fish",
+  "Pitirre's Fish Voice": "Voz de Fish de Pitirre",
+  "Chuleta's Fish Voice": "Voz de Fish de Chuleta"
 }

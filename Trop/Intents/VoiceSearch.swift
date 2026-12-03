@@ -246,16 +246,6 @@ enum VoiceSearch {
         values.reduce(text) { $0.replacingOccurrences(of: $1.key, with: $1.value) }
     }
 
-    /// Las frases que no cambian: se dejan generadas de antemano (Ajustes > Probar la voz en la nube) para que suenen al instante.
-    static var fixedPhrases: [String] {
-        let all = [questionVariants, retryVariants, giveUpVariants, micFailVariants]
-        return all.flatMap { spanish ? $0.es : $0.en } + [phrase("Abre Sonar y activa la voz en Ajustes.", "Open Sonar and turn on voice in Settings.")]
-    }
-
-    static var sampleSentence: String {
-        phrase("Hola, soy Sonar. Poniendo Bad Bunny.", "Hi, I'm Sonar. Playing Bad Bunny.")
-    }
-
     // MARK: - Flujo
 
     private enum ListenResult {
@@ -1095,8 +1085,6 @@ private final class Speaker: NSObject, AVSpeechSynthesizerDelegate, @unchecked S
     private let synthesizer = AVSpeechSynthesizer()
     private var continuation: CheckedContinuation<Void, Never>?
     private var loggedVoice = false
-    private let clip = ClipPlayer()
-    private var cloudFailed = false
 
     /// La voz mas natural que haya instalada para el idioma del movil: Premium > Mejorada > Normal, y a igualdad la de la misma region (es-ES). Se
     /// descartan las voces de novedad. Se pueden bajar mejores en Ajustes de iOS > Accesibilidad > Contenido hablado > Voces.
@@ -1113,17 +1101,6 @@ private final class Speaker: NSObject, AVSpeechSynthesizerDelegate, @unchecked S
     }
 
     func speak(_ text: String) async {
-        // La voz de la nube (si esta puesta); si falla, tarda o no hay red, la del sistema.
-        // Si una frase falla, en el resto de esta busqueda ya no se prueba (con mala cobertura cada intento haria esperar).
-        if !cloudFailed, CloudVoice.isConfigured {
-            let started = Date()
-            if let audio = await CloudVoice.audio(for: text), await clip.play(audio) {
-                VoiceLog.add("dicho con la voz de la nube (\(Int(Date().timeIntervalSince(started) * 1000)) ms hasta terminar)")
-                return
-            }
-            cloudFailed = true
-            VoiceLog.add("la voz de la nube no pudo: se usa la del sistema el resto de la busqueda")
-        }
         let utterance = AVSpeechUtterance(string: text)
         let voice = Self.bestVoice()
         utterance.voice = voice
