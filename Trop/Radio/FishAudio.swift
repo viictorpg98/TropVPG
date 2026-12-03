@@ -58,7 +58,7 @@ enum FishAudio {
 
     /// Cada tono de la radio como indicacion corta entre corchetes (las descripciones largas en ingles que usa Gemini no valen aqui: Fish las leeria o las ignoraria).
     private static let toneCues: [String: String] = [
-        "susurro": "[whispering]", "grito": "[loud, energetic]", "sarcasmo": "[deadpan, sarcastic]", "cansado": "[tired]",
+        "susurro": "[whispering]", "grito": "[upbeat]", "sarcasmo": "[deadpan, sarcastic]", "cansado": "[tired]",
         "emocionado": "[excited]", "tierno": "[soft, warm]", "incredulo": "[disbelief]", "animado": "[upbeat]",
         "calido": "[warm]", "tranquilo": "[calm]", "complice": "[playful]", "burlon": "[teasing]", "serio": "[serious]"
     ]
@@ -66,7 +66,7 @@ enum FishAudio {
     /// Lo que se manda para una frase: el tono (o el de locutor de cuñas) delante y la risa en la sintaxis de Fish.
     private static func spoken(_ turn: RadioTurn, announcer: Bool) -> String {
         let text = turn.text.replacingOccurrences(of: "<laugh>", with: "[laughing]")
-        let cue: String? = announcer ? "[energetic radio announcer]" : turn.tone.flatMap { toneCues[$0] }
+        let cue: String? = announcer ? "[upbeat]" : turn.tone.flatMap { toneCues[$0] }
         guard let cue else { return text }
         return cue + " " + text
     }

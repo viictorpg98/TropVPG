@@ -454,6 +454,8 @@ final class RadioSession {
         followerTask?.cancel()
         // Con golpe musical (la entrada de una charla): suena junto al grito, baja mientras se habla y sube en las pausas, como la musica de una radio.
         if let golpe { bedPlayer.start(url: golpe, volume: 0.5) }
+        let shownTurns = turns ?? clip.turns
+        let starts = shownTurns.map { RadioAudio.turnStarts(of: clip.wav, turns: $0) } ?? []
         let follower = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -467,7 +469,7 @@ final class RadioSession {
                     let wanted: Float = talking ? 0.12 : 0.5
                     self.bedPlayer.volume += (wanted - self.bedPlayer.volume) * 0.25
                 }
-                if let turns { self.updateHost(turns: turns, seconds: clip.seconds) }
+                if let shownTurns { self.updateHost(turns: shownTurns, starts: starts, seconds: clip.seconds) }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
         }
@@ -482,30 +484,33 @@ final class RadioSession {
                 if self?.breakActive == false { self?.bedPlayer.stop() }
             }
         }
-        if turns != nil { setHost(nil) }
+        if shownTurns != nil { setHost(nil) }
         return finished
     }
 
-    /// Quien habla ahora: se reparte la duracion del audio entre los turnos segun lo que dice cada uno.
-    private func updateHost(turns: [RadioTurn], seconds: Double) {
+    /// Quien habla ahora. `starts` son los segundos en que empieza cada frase (ver `RadioAudio.turnStarts`); si no se pudieron calcular, se reparte la duracion
+    /// del audio entre los turnos segun lo que dice cada uno.
+    private func updateHost(turns: [RadioTurn], starts: [Double], seconds: Double) {
         guard seconds > 0, !turns.isEmpty else { return }
-        let fraction = min(max(player.currentTime / seconds, 0), 0.999)
-        let total = Double(turns.reduce(0) { $0 + max(1, $1.text.count) })
-        var accumulated = 0.0
-        var host: String?
-        var line = ""
-        for turn in turns {
-            accumulated += Double(max(1, turn.text.count)) / total
-            if fraction < accumulated {
-                host = turn.speaker
-                line = turn.text
-                break
+        var index = turns.count - 1
+        if starts.count == turns.count {
+            index = 0
+            let now = player.currentTime
+            for (position, start) in starts.enumerated() where now >= start { index = position }
+        } else {
+            let fraction = min(max(player.currentTime / seconds, 0), 0.999)
+            let total = Double(turns.reduce(0) { $0 + max(1, $1.text.count) })
+            var accumulated = 0.0
+            for (position, turn) in turns.enumerated() {
+                accumulated += Double(max(1, turn.text.count)) / total
+                if fraction < accumulated {
+                    index = position
+                    break
+                }
             }
         }
-        if host == nil {
-            host = turns.last?.speaker
-            line = turns.last?.text ?? ""
-        }
+        let host: String? = turns[index].speaker
+        let line = turns[index].text
         // La risa va como etiqueta en el texto: en pantalla no se enseña.
         let shown = line.replacingOccurrences(of: "<laugh>", with: "").trimmingCharacters(in: .whitespaces)
         if speakingText != shown { speakingText = shown }
@@ -1011,7 +1016,7 @@ final class RadioSession {
         let total0 = controller.duration > 0 ? controller.duration : np.duration
         // El fundido acaba con 1,5 s de margen antes del final (antes 0,35 s: un tiron de la pantalla y la cancion acababa sola antes de pausarla).
         let cross = min(7.0, max(2.5, total0 - controller.currentTime - 1.5))
-        if let url = section.bed { bedPlayer.start(url: url, volume: 0) }
+        if let url = section.bed { bedPlayer.start(url: url, volume: 0, loop: true) }
         let started = Date()
         while !Task.isCancelled {
             guard let current = np.videoId else { break }
@@ -1136,6 +1141,8 @@ final class RadioSession {
 
     private func playClipOverBed(_ clip: RadioClip, turns: [RadioTurn]? = nil) async -> Bool {
         let map = RadioAudio.activity(of: clip.wav)
+        let shownTurns = turns ?? clip.turns
+        let starts = shownTurns.map { RadioAudio.turnStarts(of: clip.wav, turns: $0) } ?? []
         followerTask?.cancel()
         let follower = Task { [weak self] in
             while !Task.isCancelled {
@@ -1147,14 +1154,14 @@ final class RadioSession {
                     let current = self.bedPlayer.volume
                     self.bedPlayer.volume = current + (target - current) * 0.25
                 }
-                if let turns { self.updateHost(turns: turns, seconds: clip.seconds) }
+                if let shownTurns { self.updateHost(turns: shownTurns, starts: starts, seconds: clip.seconds) }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
         }
         followerTask = follower
         let finished = await playClip(clip)
         follower.cancel()
-        if turns != nil { setHost(nil) }
+        if shownTurns != nil { setHost(nil) }
         return finished
     }
 

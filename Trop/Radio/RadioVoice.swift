@@ -85,7 +85,7 @@ enum RadioVoice {
     }
 
     /// Las frases sin tono (las fijas) dan la misma clave de siempre, asi las ya guardadas siguen valiendo; con tono, el tono forma parte de la clave. La clave de Fish
-    /// lleva "fish1" (sube el numero si cambia como se preparan los textos) y sus voces; la de Gemini no cambia.
+    /// lleva "fish2" (sube el numero si cambia como se preparan los textos) y sus voces; la de Gemini no cambia.
     private static func cacheKey(_ turns: [RadioTurn], style: String?, engine: Engine) -> String {
         let lines = turns.map { turn in
             "\(turn.speaker):\(turn.text)" + (turn.tone.map { "~\($0)" } ?? "")
@@ -94,7 +94,7 @@ enum RadioVoice {
         case .gemini:
             return [RadioSettings.voiceModel, RadioSettings.pitirreVoice, RadioSettings.chuletaVoice, style ?? "", lines].joined(separator: "#")
         case .fish:
-            return ["fish1", RadioSettings.fishPitirreVoice, RadioSettings.fishChuletaVoice, style ?? "", lines].joined(separator: "#")
+            return ["fish2", RadioSettings.fishPitirreVoice, RadioSettings.fishChuletaVoice, style ?? "", lines].joined(separator: "#")
         }
     }
 }

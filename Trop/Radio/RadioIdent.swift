@@ -51,7 +51,8 @@ enum RadioIdent {
     }
 
     private static let rules = """
-    REGLAS (GRITO DE EMISORA): es lo que dicen los locutores con energia para ANUNCIAR algo, como en una radio de verdad.
+    REGLAS (GRITO DE EMISORA): es lo que dicen los locutores, animados pero SIN gritar, para ANUNCIAR algo, como en una radio de verdad.
+    - Tono de locutor simpatico y con ritmo, NO de grito: como mucho UNA exclamacion (¡...!) en todo el texto, nada de palabras en mayusculas ni letras repetidas ni varias exclamaciones seguidas.
     - Tiene que ANUNCIAR de verdad lo que viene (la seccion por su nombre, o que vuelven a charlar): que quien lo oiga sepa que empieza. Como mucho, un remate corto con gracia.
     - Sin insultos, sin tacos y sin burlas al oyente: es un anuncio de emisora, no una pulla. Nada de frases sueltas sin sentido.
     - UNA o DOS lineas muy cortas, MAXIMO 14 palabras en total: un locutor solo, o los dos en pregunta y respuesta.
@@ -117,6 +118,7 @@ enum RadioIdent {
         let said = shouted.map(\.text).joined(separator: " / ")
         remember(said)
         clip.label = said
+        clip.turns = shouted
         return clip
     }
 }

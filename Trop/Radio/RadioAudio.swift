@@ -25,6 +25,8 @@ struct RadioClip {
     var needsBoost: Bool = true
     /// El texto que dice (solo para el informe de la sesion; los gritos lo rellenan).
     var label: String = ""
+    /// Las frases del grito, para iluminar en pantalla a quien lo dice (los demas audios llevan sus turnos aparte).
+    var turns: [RadioTurn]? = nil
 }
 
 enum RadioAudio {
@@ -113,7 +115,7 @@ enum RadioAudio {
 
     /// Donde hay voz en un audio, por ventanas de 50 ms (`true` = habla). Las pausas de menos de 0,4 s entre palabras no cuentan como pausa, para que la
     /// musica solo suba en los silencios de verdad.
-    static func activity(of wavData: Data) -> [Bool] {
+    static func activity(of wavData: Data, bridge: Int = 8) -> [Bool] {
         guard let parsed = samples(from: wavData), parsed.rate > 0, !parsed.samples.isEmpty else { return [] }
         let size = max(1, Int(Double(parsed.rate) * activityWindow))
         var levels: [Float] = []
@@ -133,7 +135,6 @@ enum RadioAudio {
         let threshold = peak * 0.08
         var active = levels.map { $0 > threshold }
         // Rellena los huecos cortos entre dos trozos con voz.
-        let bridge = 8
         var position = 0
         while position < active.count {
             if active[position] {
@@ -148,6 +149,64 @@ enum RadioAudio {
             position = end
         }
         return active
+    }
+
+    /// En que segundo empieza cada frase de un audio de varios turnos (mismo numero de valores que `turns`; vacio si no se puede saber). Los audios de Fish y de Gemini son
+    /// UNA sola pista, asi que el cambio de hablante se estima: el reparto por letras se hace solo sobre el tiempo en que HAY voz (sin contar silencios) y cada cambio se
+    /// pega al silencio real mas cercano (a menos de 1,2 s), porque entre dos hablantes siempre hay una pausa.
+    static func turnStarts(of wavData: Data, turns: [RadioTurn]) -> [Double] {
+        guard !turns.isEmpty else { return [] }
+        guard turns.count > 1 else { return [0] }
+        let active = activity(of: wavData, bridge: 3)
+        guard let first = active.firstIndex(of: true) else { return [] }
+        let voiced = Double(active.filter { $0 }.count)
+        // Los silencios entre dos trozos con voz (ventana de inicio y de fin, sin incluir).
+        var gaps: [(start: Int, end: Int)] = []
+        var position = first
+        while position < active.count {
+            if active[position] {
+                position += 1
+                continue
+            }
+            var end = position
+            while end < active.count, !active[end] { end += 1 }
+            if end < active.count { gaps.append((position, end)) }
+            position = end
+        }
+        let weights = turns.map { Double(max(1, $0.text.count)) }
+        let totalWeight = weights.reduce(0, +)
+        var starts: [Double] = [0]
+        var accumulated = 0.0
+        var previous = 0
+        for index in 0..<(turns.count - 1) {
+            accumulated += weights[index]
+            let target = accumulated / totalWeight * voiced
+            var count = 0.0
+            var estimate = active.count - 1
+            for (window, on) in active.enumerated() where on {
+                count += 1
+                if count >= target {
+                    estimate = window
+                    break
+                }
+            }
+            var boundary = estimate
+            var best = Double.greatestFiniteMagnitude
+            for gap in gaps where gap.end > previous {
+                let distance = abs(Double(gap.start + gap.end) / 2 - Double(estimate))
+                guard distance <= 24 else { continue }
+                // A igual distancia gana el silencio mas largo (el de verdad entre dos personas, no una pausa dentro de una frase).
+                let score = distance - Double(min(gap.end - gap.start, 12)) * 0.75
+                if score < best {
+                    best = score
+                    boundary = gap.end
+                }
+            }
+            boundary = max(boundary, previous + 1)
+            previous = boundary
+            starts.append(Double(boundary) * activityWindow)
+        }
+        return starts
     }
 
     static func duration(of wavData: Data) -> Double {
@@ -284,11 +343,13 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
 final class RadioBedPlayer: @unchecked Sendable {
     private var player: AVAudioPlayer?
 
-    /// Empieza a sonar; devuelve lo que dura, o `nil` si no se pudo.
+    /// Empieza a sonar; devuelve lo que dura, o `nil` si no se pudo. Con `loop`, si la musica se acaba vuelve a empezar (las musiquitas de seccion ya traen unos 110 s
+    /// con el cruce hecho, asi que esto solo es la red de seguridad: antes, al acabarse sus 30 s, la musica se cortaba con los locutores aun hablando).
     @discardableResult
-    func start(url: URL, volume: Float) -> TimeInterval? {
+    func start(url: URL, volume: Float, loop: Bool = false) -> TimeInterval? {
         stop()
         guard let player = try? AVAudioPlayer(contentsOf: url) else { return nil }
+        player.numberOfLoops = loop ? -1 : 0
         player.volume = volume
         player.prepareToPlay()
         guard player.play() else { return nil }
