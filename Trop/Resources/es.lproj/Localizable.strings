@@ -24,6 +24,7 @@
 "4 Bars" = "4 compases";
 "A mix is in progress. Try again in a moment." = "Hay una mezcla en marcha. Inténtalo en un momento.";
 "About" = "Acerca de";
+"Absurd Horoscope" = "El horóscopo absurdo";
 "Accent Color" = "Color de acento";
 "Account" = "Cuenta";
 "Acoustic" = "Acústica";
@@ -390,6 +391,7 @@
 "Listen together" = "Escuchar juntos";
 "Listener Messages" = "Mensajes de oyentes";
 "Listening" = "Escuchando";
+"Live Call" = "La llamada en directo";
 "Live performances" = "Actuaciones en directo";
 "Loading album..." = "Cargando álbum...";
 "Loading album…" = "Cargando álbum…";
@@ -814,6 +816,7 @@
 "Talk" = "Hablan";
 "Team playlist" = "Lista del equipo";
 "Teams and sports you follow, separated by commas (up to 4). They are used to look for sports headlines and are sent to Google, like the rest of your tastes." = "Equipos y deportes que sigues, separados por comas (hasta 4). Se usan para buscar titulares deportivos y se envían a Google, como el resto de tus gustos.";
+"Tech Corner" = "Tecnología y videojuegos";
 "Technology" = "Tecnología";
 "Tell the hosts what you feel like hearing." = "Dile a los locutores qué te apetece oír.";
 "Template" = "Plantilla";

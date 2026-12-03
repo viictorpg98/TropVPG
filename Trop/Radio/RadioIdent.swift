@@ -38,6 +38,12 @@ enum RadioIdent {
             case .deportes:
                 return ("el rincon deportivo (los titulares del deporte de hoy)",
                         ["¡Se calienta el vestuario! ¡El rincón deportivo!", "¡Árbitro, pita ya! ¡Deportes en Sónar efe eme!", "¿Quién ganó? / ¡Toca el rincón deportivo!"])
+            case .llamada:
+                return ("una llamada en directo de un oyente al estudio", ["¡Teléfono! ¡Tenemos a alguien en línea!", "¡Se enciende la luz roja! ¡Llamada en directo!", "¿Quién llama? / ¡Pues lo vamos a descubrir!"])
+            case .tecnologia:
+                return ("la seccion de tecnologia y videojuegos", ["¡Enchufen los cacharros! ¡Tecnología en Sónar efe eme!", "¡Se actualiza el estudio! ¡Tecnología y videojuegos!", "¿Qué hay de nuevo? / ¡Los cacharros, en Sónar efe eme!"])
+            case .horoscopo:
+                return ("el horoscopo absurdo del dia", ["¡Los astros hablan! ¡El horóscopo absurdo!", "¡Consulten las estrellas, que hoy vienen torcidas!", "¿Qué dicen los astros? / ¡Nada bueno!"])
             case .whatsapp:
                 return ("los mensajes de los oyentes al WhatsApp (inventado) de la emisora", ["¡Mensajes! ¡Que explota el WhatsApp de Sónar efe eme!", "¡Ya llegaron los mensajes de ustedes, los oyentes!", "¿Quién nos escribe? / ¡El WhatsApp de Sónar efe eme!"])
             }

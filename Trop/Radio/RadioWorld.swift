@@ -42,6 +42,8 @@ struct RadioWorldData: Codable {
     var onThisDayKey: String? = nil
     /// Titulares de deportes (de Google Noticias): "[Deporte en general] ...", "[LaLiga] ...", "[Tu tema: X] ...". Vacio si no se pudo bajar; `nil` si es de una version anterior.
     var sports: [String]? = nil
+    /// Titulares de tecnologia y videojuegos: "[Xataka] ...", "[Tecnología] ...", "[Videojuegos] ...". `nil` si es de una version anterior.
+    var tech: [String]? = nil
     /// La ciudad de la emisora con la que se bajo (si cambia en Ajustes, los titulares locales se vuelven a bajar).
     var localCity: String? = nil
 }
@@ -76,7 +78,7 @@ enum RadioWorld {
     /// Los datos de hoy: de la memoria o del movil si tienen menos de 3 horas; si no, se bajan (como mucho 8 s por fuente). Con fallo de red se usan los de
     /// hace menos de 24 horas; si no hay nada, `nil`.
     static func snapshot() async -> RadioWorldData? {
-        if let current = memory ?? stored(), current.sports != nil, current.localCity == RadioLocal.cityName, Date().timeIntervalSince(current.fetchedAt) < freshSeconds {
+        if let current = memory ?? stored(), current.sports != nil, current.tech != nil, current.localCity == RadioLocal.cityName, Date().timeIntervalSince(current.fetchedAt) < freshSeconds {
             memory = current
             return current
         }
@@ -98,17 +100,18 @@ enum RadioWorld {
         let weather = await currentWeather()
         let today = await onThisDayList()
         let sports = await sportsLines()
+        let tech = await techLines(from: headlines)
         guard !headlines.isEmpty || !trends.isEmpty || !wiki.isEmpty || weather != nil || !today.isEmpty || !sports.isEmpty else {
             if let old = memory ?? stored(), Date().timeIntervalSince(old.fetchedAt) < staleSeconds { return old }
             return nil
         }
         let result = RadioWorldData(
             headlines: headlines, trends: trends, wiki: wiki, weather: weather, fetchedAt: Date(),
-            onThisDay: today.isEmpty ? nil : today, onThisDayKey: today.isEmpty ? nil : dayKey(), sports: sports, localCity: RadioLocal.cityName
+            onThisDay: today.isEmpty ? nil : today, onThisDayKey: today.isEmpty ? nil : dayKey(), sports: sports, tech: tech, localCity: RadioLocal.cityName
         )
         memory = result
         if let data = try? JSONEncoder().encode(result) { UserDefaults.standard.set(data, forKey: cacheKey) }
-        PlaybackReport.record("radio: datos del mundo: \(headlines.count) titulares, \(trends.count) tendencias, \(wiki.count) de la Wikipedia, \(today.count) de un dia como hoy, \(sports.count) de deportes, \(headlines.filter { $0.hasPrefix("[Local") }.count) locales, tiempo \(weather != nil ? "si" : "no")")
+        PlaybackReport.record("radio: datos del mundo: \(headlines.count) titulares, \(trends.count) tendencias, \(wiki.count) de la Wikipedia, \(today.count) de un dia como hoy, \(sports.count) de deportes, \(tech.count) de tecnologia, \(headlines.filter { $0.hasPrefix("[Local") }.count) locales, tiempo \(weather != nil ? "si" : "no")")
         return result
     }
 
@@ -261,6 +264,31 @@ enum RadioWorld {
             }
         }
         lines += await laLigaFacts()
+        return lines
+    }
+
+    /// Titulares de tecnologia y videojuegos: los de Xataka que ya se bajaron con los titulares, la seccion de tecnologia de Google Noticias y los videojuegos de los
+    /// ultimos dos dias. Los titulares de Xataka no pasan por `withoutSource` (muchos llevan " - " dentro).
+    private static func techLines(from headlines: [String]) async -> [String] {
+        var lines = Array(headlines.filter { $0.hasPrefix("[Xataka]") }.prefix(6))
+        var seen = Set(lines.map { String($0.dropFirst(9).lowercased().prefix(28)) })
+        let queries: [(label: String, limit: Int, url: String)] = [
+            ("Tecnología", 6, "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=es&gl=ES&ceid=ES:es"),
+            ("Videojuegos", 5, searchURL("videojuegos"))
+        ]
+        for query in queries {
+            guard let data = await download(query.url, timeout: 8) else { continue }
+            let titles = await parseTitles(data)
+            var taken = 0
+            for raw in titles {
+                let title = withoutSource(raw)
+                let key = String(title.lowercased().prefix(28))
+                guard title.count > 20, !isSensitive(title), seen.insert(key).inserted else { continue }
+                lines.append("[\(query.label)] \(title)")
+                taken += 1
+                if taken >= query.limit { break }
+            }
+        }
         return lines
     }
 

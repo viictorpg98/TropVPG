@@ -10,7 +10,7 @@ import Foundation
 import UIKit
 
 enum RadioSectionKind: CaseIterable {
-    case noticiero, tiempo, anuncios, top5, hoy, whatsapp, deportes
+    case noticiero, tiempo, anuncios, top5, hoy, whatsapp, deportes, llamada, tecnologia, horoscopo
 
     var name: String {
         switch self {
@@ -21,6 +21,9 @@ enum RadioSectionKind: CaseIterable {
         case .hoy: return "hoy"
         case .whatsapp: return "whatsapp"
         case .deportes: return "deportes"
+        case .llamada: return "llamada"
+        case .tecnologia: return "tecnologia"
+        case .horoscopo: return "horoscopo"
         }
     }
 
@@ -37,6 +40,9 @@ enum RadioSectionKind: CaseIterable {
         case .hoy: return "On This Day"
         case .whatsapp: return "Listener Messages"
         case .deportes: return "Sports Corner"
+        case .llamada: return "Live Call"
+        case .tecnologia: return "Tech Corner"
+        case .horoscopo: return "Absurd Horoscope"
         }
     }
 
@@ -49,6 +55,9 @@ enum RadioSectionKind: CaseIterable {
         case .hoy: return "calendar"
         case .whatsapp: return "message"
         case .deportes: return "sportscourt"
+        case .llamada: return "phone.fill"
+        case .tecnologia: return "gamecontroller"
+        case .horoscopo: return "sparkles"
         }
     }
 
@@ -59,6 +68,9 @@ enum RadioSectionKind: CaseIterable {
         case .deportes: return "tendencias"
         case .hoy: return "tiempo"
         case .whatsapp: return "anuncios"
+        case .llamada: return "anuncios"
+        case .tecnologia: return "tendencias"
+        case .horoscopo: return "tiempo"
         default: return name
         }
     }

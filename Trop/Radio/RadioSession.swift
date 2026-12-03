@@ -137,7 +137,22 @@ final class RadioSession {
         guard sectionQueue.isEmpty else { return }
         var deck = RadioSettings.enabledSections.shuffled()
         if let last, deck.first == last, deck.count > 1 { deck.append(deck.removeFirst()) }
-        sectionQueue = deck
+        sectionQueue = separatingGuests(deck, after: last)
+    }
+
+    /// Los mensajes de oyentes y la llamada en directo usan los dos un oyente inventado con voz de invitado: no salen seguidos.
+    private func separatingGuests(_ deck: [RadioSectionKind], after last: RadioSectionKind?) -> [RadioSectionKind] {
+        func isGuest(_ kind: RadioSectionKind) -> Bool { kind == .whatsapp || kind == .llamada }
+        var result = deck
+        var previous = last
+        for index in result.indices {
+            if let before = previous, isGuest(before), isGuest(result[index]),
+               let other = result.indices.first(where: { $0 > index && !isGuest(result[$0]) }) {
+                result.swapAt(index, other)
+            }
+            previous = result[index]
+        }
+        return result
     }
 
     private func report(_ text: String) {
@@ -937,8 +952,9 @@ final class RadioSession {
             let text = assets.turns.map { turn in "\(turn.speaker)\(turn.tone.map { "[\($0)]" } ?? ""): \(turn.text)" }.joined(separator: " / ")
             let noteText = assets.note.map { "; nota de voz de \(String(format: "%.0f", $0.seconds)) s" } ?? ""
             let noteLines = assets.noteTurns.isEmpty ? "" : " / NOTA: " + assets.noteTurns.map { "\($0.speaker): \($0.text)" }.joined(separator: " ")
+            let reactionLines = assets.reactionTurns.isEmpty ? "" : " / REACCION: " + assets.reactionTurns.map { "\($0.speaker): \($0.text)" }.joined(separator: " ")
             let shoutNote = assets.shout.map { "; grito: «\($0.label)»" } ?? "; sin grito"
-            self.report("\(assets.kind.title) lista en \(elapsed) s (\(String(format: "%.1f", assets.voice.seconds)) s de voz\(noteText)\(shoutNote); gasto de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €): " + text + noteLines)
+            self.report("\(assets.kind.title) lista en \(elapsed) s (\(String(format: "%.1f", assets.voice.seconds)) s de voz\(noteText)\(shoutNote); gasto de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €): " + text + noteLines + reactionLines)
         }
     }
 
@@ -961,7 +977,7 @@ final class RadioSession {
         handingOver = false
         handoverSongId = nil
         breakStartedAt = Date()
-        let contentSeconds = section.voice.seconds + (section.note?.seconds ?? 0) + (section.shout?.seconds ?? 0) + (section.outro?.seconds ?? 0)
+        let contentSeconds = section.voice.seconds + (section.note?.seconds ?? 0) + (section.reaction?.seconds ?? 0) + (section.shout?.seconds ?? 0) + (section.outro?.seconds ?? 0)
         breakLimit = max(90, contentSeconds + 30)
         report("corte: \(section.kind.title) (\(String(format: "%.0f", section.voice.seconds)) s de voz; musiquita \(section.bed != nil ? "si" : "no"); grito \(section.shout != nil ? "si" : "no"))")
         breakTask = Task { [weak self] in
@@ -1031,9 +1047,14 @@ final class RadioSession {
             _ = await playClipOverBed(section.voice, turns: section.turns)
         }
         if !Task.isCancelled, let note = section.note {
-            // La nota de voz del oyente (otra voz, sin locutores en pantalla); la siguiente cancion entra por debajo de ella.
-            scheduleHandover(clipSeconds: note.seconds)
+            // La nota de voz del oyente (otra voz, sin locutores en pantalla); la siguiente cancion entra por debajo de ella (o de los locutores, si reaccionan despues).
+            if section.reaction == nil { scheduleHandover(clipSeconds: note.seconds) }
             _ = await playClipOverBed(note, turns: section.noteTurns)
+        }
+        if !Task.isCancelled, let reaction = section.reaction {
+            // La llamada en directo: los locutores reaccionan a lo que ha dicho el oyente.
+            scheduleHandover(clipSeconds: reaction.seconds)
+            _ = await playClipOverBed(reaction, turns: section.reactionTurns)
         }
         guard !Task.isCancelled else { return }
 

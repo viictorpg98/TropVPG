@@ -21,6 +21,9 @@ struct RadioSectionAssets {
     /// La nota de voz del oyente (solo en los mensajes de oyentes) y el aviso de mensaje que suena al empezar y antes de ella.
     var note: RadioClip? = nil
     var noteTurns: [RadioTurn] = []
+    /// La llamada en directo: lo que dicen los locutores DESPUES de que hable el oyente (si su voz falla, la seccion sale sin esto).
+    var reaction: RadioClip? = nil
+    var reactionTurns: [RadioTurn] = []
 }
 
 enum RadioSections {
@@ -51,9 +54,21 @@ enum RadioSections {
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}.
     """
 
+    /// Reglas del horoscopo absurdo (todo es parodia evidente, sin datos reales).
+    private static let fictionRules = """
+    REGLAS (HOROSCOPO ABSURDO: todo es parodia evidente):
+    - Las predicciones son INVENTADAS, absurdas, cotidianas y muy concretas (una cifra, un objeto, una situacion ridicula) y se complican frase a frase. Ningun dato real, ninguna persona real ni famosos.
+    - Nada de salud, enfermedades, muerte, dinero serio ni consejos serios. Nada de comida, bebida ni cocina. Sin politica ni marcas comerciales reales.
+    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Frases cortas (maximo 18 palabras). Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
+    - Lo que dicen suena natural, como dos locutores de radio leyendo un horoscopo con mucha seriedad; los locutores son boricuas y hablan de ustedes. La jerga puertorriqueña casi nunca, y nunca para cerrar. Prohibido decir "wepa".
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Si el de siempre encaja, omite el campo; susurro, grito e incredulo solo cuando el contenido lo pida de verdad.
+    - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}.
+    """
+
     /// Con humor picante o negro las secciones usan las reglas propias de `RadioHumor` (datos tal cual, pensar el chiste antes, humor juvenil, remate al final); en suave,
     /// las de siempre.
-    private static func adapted(_ rules: String, guest: Bool, level: RadioHumorLevel) -> String {
+    private static func adapted(_ rules: String, guest: Bool, fiction: Bool = false, level: RadioHumorLevel) -> String {
+        if fiction { return level == .mild ? rules : RadioHumor.fictionRules + RadioHumor.rulesNote(level) }
         guard let own = RadioHumor.sectionRules(for: level, listeners: guest) else { return rules }
         return own.replacingOccurrences(of: "{PUEBLOS}", with: RadioLocal.townsText) + RadioHumor.rulesNote(level)
     }
@@ -67,6 +82,48 @@ enum RadioSections {
         /// Para los mensajes de oyentes: el oyente cuya nota de voz se escribe y sus limites de palabras.
         var guest: RadioGuest? = nil
         var rules: String = RadioSections.realRules
+        /// Palabras de la voz del oyente (lo que se acepta y lo que se le pide al modelo al reintentar).
+        var noteWords: ClosedRange<Int> = 12...60
+        var noteAsk: ClosedRange<Int> = 15...45
+        /// La llamada en directo: tres bloques seguidos (locutores, oyente, locutores).
+        var isCall = false
+        /// Parodia sin datos reales (el horoscopo absurdo): rigen las reglas de ficcion.
+        var fiction = false
+    }
+
+    private static let horoscopeKey = "radio.horoscopeSigns"
+
+    /// Tres signos al azar para el horoscopo, distintos de los de la ultima vez.
+    private static func horoscopeSigns() -> [String] {
+        let all = ["Aries", "Tauro", "Géminis", "Cáncer", "Leo", "Virgo", "Libra", "Escorpio", "Sagitario", "Capricornio", "Acuario", "Piscis"]
+        let last = UserDefaults.standard.stringArray(forKey: horoscopeKey) ?? []
+        let picked = Array(all.filter { !last.contains($0) }.shuffled().prefix(3))
+        UserDefaults.standard.set(picked, forKey: horoscopeKey)
+        return picked
+    }
+
+    /// La llamada en directo va en tres bloques SEGUIDOS: locutores (presentan), oyente (todas sus lineas) y locutores (reaccionan, al menos 2 lineas). `nil` si no se cumple.
+    private static func splitCall(_ turns: [RadioTurn]) -> (intro: [RadioTurn], reaction: [RadioTurn])? {
+        var intro: [RadioTurn] = []
+        var reaction: [RadioTurn] = []
+        var sawGuest = false
+        var afterGuest = false
+        for turn in turns {
+            let isHost = turn.speaker == "Pitirre" || turn.speaker == "Chuleta"
+            if isHost {
+                if sawGuest {
+                    afterGuest = true
+                    reaction.append(turn)
+                } else {
+                    intro.append(turn)
+                }
+            } else {
+                if afterGuest { return nil }
+                sawGuest = true
+            }
+        }
+        guard sawGuest, !intro.isEmpty, reaction.count >= 2 else { return nil }
+        return (intro: intro, reaction: reaction)
     }
 
     private static let hoyDayKey = "radio.hoyDay"
@@ -106,11 +163,14 @@ enum RadioSections {
             guard let world, world.headlines.count >= 6 else { return nil }
             // Los titulares locales (marcados "[Local: ciudad]") siempre entran: la emisora es de alli.
             let local = world.headlines.filter { $0.hasPrefix("[Local") }
-            let national = world.headlines.filter { !$0.hasPrefix("[Local") }
-            let pool = Array(local.shuffled().prefix(3)) + Array(national.shuffled().prefix(11))
+            // Con la seccion de tecnologia activa, los titulares de Xataka se dejan para ella (para que la misma noticia no salga dos veces).
+            let allNational = world.headlines.filter { !$0.hasPrefix("[Local") }
+            let nonTech = allNational.filter { !$0.hasPrefix("[Xataka]") }
+            let national = RadioSettings.enabledSections.contains(.tecnologia) && nonTech.count >= 8 ? nonTech : allNational
+            let pool = Array(local.shuffled().prefix(3)) + Array(national.shuffled().prefix(14))
             return Spec(
-                instruction: "Haz un NOTICIERO LOCO de unos 35 a 45 segundos: los dos locutores comentan 3 de estos titulares (los mas graciosos o absurdos), con humor y picandose entre si. Si hay titulares marcados [Local: ciudad], comenta al menos uno como vecinos de esa ciudad (pueden venir en catalan: cuentalos en español con naturalidad, sin inventar nada). Cita cada titular de forma natural, sin leerlo entero. Cierra devolviendo a la musica.",
-                data: numbered(pool.shuffled()), minWords: 75, maxWords: 130, minTurns: 6
+                instruction: "Haz un NOTICIERO LOCO de unos 55 a 70 segundos: los dos locutores comentan 5 de estos titulares (los mas graciosos o absurdos), dando a cada uno su momento y su reaccion, con humor y picandose entre si. Si hay titulares marcados [Local: ciudad], comenta al menos uno como vecinos de esa ciudad (pueden venir en catalan: cuentalos en español con naturalidad, sin inventar nada). Cita cada titular de forma natural, sin leerlo entero. Cierra devolviendo a la musica.",
+                data: numbered(pool.shuffled()), minWords: 120, maxWords: 190, minTurns: 9
             )
         case .tiempo:
             guard let weather = world?.weather else { return nil }
@@ -151,8 +211,27 @@ enum RadioSections {
             guard sports.count >= 6 else { return nil }
             let favorites = RadioSettings.sportsTopics.joined(separator: ", ")
             return Spec(
-                instruction: "Haz EL RINCON DEPORTIVO de unos 25 a 35 segundos: los locutores comentan 3 de estos titulares de deporte de hoy (los mas importantes o graciosos), con humor de vestuario y picandose entre si. Mezcla deporte y LaLiga en general con, como mucho, UN titular de los temas favoritos del oyente (los marcados 'Tu tema'; sus temas son: \(favorites)) y solo si de verdad es destacado (un resultado, un partido importante, una polemica); si no lo es, no lo metas. La Chuleta comparte los gustos del oyente (si entre sus temas hay un equipo, es de ese equipo) y El Pitirre la pica con cariño siendo de un equipo rival cualquiera. Las lineas marcadas 'Dato LaLiga' son datos exactos (clasificacion y, del equipo del oyente, su posicion, su ultimo partido y el proximo): usalos con naturalidad si encajan (por ejemplo, su posicion o con quien juega a continuacion), tal cual. Cita marcadores y datos solo tal cual vienen; un resultado se cuenta con el GANADOR primero ("el Barça ganó 4-0 al Betis", "empataron 1-1"), nunca al reves, y sin decidir tu quien gano si el dato no lo dice. Nada de burlas personales a jugadores ni arbitros con nombre, nada de lesiones (ni reales ni hipoteticas, y menos de alguien con nombre), desgracias ni apuestas. Cierra devolviendo a la musica.",
-                data: numbered(sports.shuffled()), minWords: 60, maxWords: 120, minTurns: 5
+                instruction: "Haz EL RINCON DEPORTIVO de unos 55 a 70 segundos: los locutores comentan 5 de estos titulares de deporte de hoy (los mas importantes o graciosos), con humor de vestuario y picandose entre si. Mezcla deporte y LaLiga en general con, como mucho, DOS titulares de los temas favoritos del oyente (los marcados 'Tu tema'; sus temas son: \(favorites)) y solo si de verdad son destacados (un resultado, un partido importante, una polemica); si no lo son, no los metas. La Chuleta comparte los gustos del oyente (si entre sus temas hay un equipo, es de ese equipo) y El Pitirre la pica con cariño siendo de un equipo rival cualquiera. Las lineas marcadas 'Dato LaLiga' son datos exactos (clasificacion y, del equipo del oyente, su posicion, su ultimo partido y el proximo): usalos con naturalidad si encajan (por ejemplo, su posicion o con quien juega a continuacion), tal cual. Cita marcadores y datos solo tal cual vienen; un resultado se cuenta con el GANADOR primero ("el Barça ganó 4-0 al Betis", "empataron 1-1"), nunca al reves, y sin decidir tu quien gano si el dato no lo dice. Nada de burlas personales a jugadores ni arbitros con nombre, nada de lesiones (ni reales ni hipoteticas, y menos de alguien con nombre), desgracias ni apuestas. Cierra devolviendo a la musica.",
+                data: numbered(sports.shuffled()), minWords: 120, maxWords: 190, minTurns: 8
+            )
+        case .tecnologia:
+            guard let tech = world?.tech, tech.count >= 5 else { return nil }
+            return Spec(
+                instruction: "Haz la seccion de TECNOLOGIA Y VIDEOJUEGOS de unos 40 a 50 segundos: los locutores comentan 4 de estos titulares (los mas llamativos o absurdos; mezcla tecnologia y videojuegos), como dos frikis en el estudio picandose entre si. Cuenta cada titular de forma clara, sin leerlo entero, y no inventes nada mas sobre productos, empresas, juegos ni precios. Cierra devolviendo a la musica.",
+                data: numbered(Array(tech.shuffled().prefix(10))), minWords: 90, maxWords: 150, minTurns: 7
+            )
+        case .horoscopo:
+            let signs = horoscopeSigns().joined(separator: ", ")
+            return Spec(
+                instruction: "Haz el HOROSCOPO ABSURDO de unos 35 a 45 segundos: los dos locutores leen, con la seriedad de un horoscopo de radio de toda la vida, la prediccion de HOY de estos 3 signos. Es una PARODIA evidente: cada prediccion es absurda, cotidiana y muy concreta (una cifra, un objeto, una situacion ridicula) y se complica frase a frase; el otro locutor reacciona o la completa con una pulla. Todo inventado: ningun dato real, ninguna persona real ni famosos, nada de salud, enfermedades, muerte ni dinero serio, y ningun consejo serio. Cierra con un consejo inutil del dia y devuelve a la musica.",
+                data: "Signos de hoy: \(signs).", minWords: 70, maxWords: 130, minTurns: 6, rules: fictionRules, fiction: true
+            )
+        case .llamada:
+            guard let guest, let next else { return nil }
+            return Spec(
+                instruction: "Haz una LLAMADA EN DIRECTO de unos 60 a 75 segundos. NO es un audio de WhatsApp: es una llamada de telefono en vivo al estudio. Va en TRES BLOQUES, EN ESTE ORDEN: (1) Los dos locutores presentan la llamada en 2 o 3 lineas cortas (hay un oyente en linea: \(guest.profile)) y le dan paso. (2) El OYENTE (speaker \"\(guest.name)\") dice TODAS sus lineas SEGUIDAS, sin que nadie le interrumpa, de 40 a 80 palabras en total: arranca con un \"¿hola? ¿me oyen?\" o parecido, se presenta de pasada (nombre y pueblo), cuenta UNA historia o queja absurda, concreta y creible (inventada) que se complica frase a frase y acaba pidiendo o dedicando la cancion de abajo a alguien de su vida (un nombre de pila inventado); habla con nervios, muletillas, frases a medias, español de Catalunya (\"poned\", \"porfa\", \"tio\" o \"tia\"). (3) Los locutores REACCIONAN a lo que ha dicho, en 3 o 4 lineas, citando algo concreto de su historia, con humor y picandose entre si, se despiden de el y devuelven a la musica. El oyente NO vuelve a hablar despues de los locutores.",
+                data: "La cancion que suena a continuacion (la que pide el oyente): «\(next.title)»\(byArtist(next)).",
+                minWords: 55, maxWords: 130, minTurns: 6, guest: guest, rules: listenerRules, noteWords: 30...100, noteAsk: 40...80, isCall: true
             )
         case .whatsapp:
             guard let guest, let next else { return nil }
@@ -174,6 +253,9 @@ enum RadioSections {
         case .hoy: return [.solo, .listens, .agree, .duo]
         case .whatsapp: return [.duo, .agree, .interrupt]
         case .deportes: return [.duo, .listens, .interrupt, .agree]
+        case .tecnologia: return [.duo, .listens, .interrupt, .agree]
+        case .horoscopo: return [.duo, .listens, .agree]
+        case .llamada: return [.duo, .agree, .interrupt]
         }
     }
 
@@ -186,13 +268,15 @@ enum RadioSections {
         var top: [String]?
         // Tu top 5 sale de tu historial: va con "La radio recuerda" (con la memoria apagada, esta seccion se salta).
         if kind == .top5, RadioSettings.memoryEnabled { top = await RadioSongFacts.weeklyTop() }
-        let guest = kind == .whatsapp ? RadioGuestPool.pick() : nil
+        let guest = kind == .whatsapp || kind == .llamada ? RadioGuestPool.pick() : nil
         guard let spec = spec(for: kind, world: world, top: top, next: next, guest: guest) else { return nil }
         var notice = ""
         var hostTurns: [RadioTurn] = []
         var noteTurns: [RadioTurn] = []
         var fallbackHosts: [RadioTurn] = []
         var fallbackNote: [RadioTurn] = []
+        var reactionTurns: [RadioTurn] = []
+        var fallbackReaction: [RadioTurn] = []
         // La forma de la conversacion (como en las piezas entre canciones): no siempre "habla uno, habla el otro".
         let shape = RadioBlueprint.drawShape(from: allowedShapes(for: kind))
         let minLines = (shape == .solo ? min(spec.minTurns, 2) : spec.minTurns) - (spec.guest == nil ? 0 : 1)
@@ -204,8 +288,8 @@ enum RadioSections {
             let json: String
             do {
                 json = try await RadioContent.humorText(
-                    system: RadioContent.fichaWith(humor: level) + "\n\n" + adapted(spec.rules, guest: spec.guest != nil, level: level), prompt: prompt,
-                    temperature: level == .mild ? 1.1 : 1.0, strong: strong, strongTimeout: 30, timeout: 16, label: "seccion \(kind.name)"
+                    system: RadioContent.fichaWith(humor: level) + "\n\n" + adapted(spec.rules, guest: spec.guest != nil, fiction: spec.fiction, level: level), prompt: prompt,
+                    temperature: level == .mild ? 1.1 : 1.0, strong: strong, strongTimeout: 35, timeout: 20, label: "seccion \(kind.name)"
                 )
             } catch let failure as Gemini.Failure where failure.isBlocked && level != .mild {
                 PlaybackReport.record("radio: seccion \(kind.name) bloqueada por Google con humor \(RadioHumor.name(level)); se reescribe en suave")
@@ -218,7 +302,7 @@ enum RadioSections {
             let note = turns.filter { $0.speaker != "Pitirre" && $0.speaker != "Chuleta" }
             let words = hosts.reduce(0) { $0 + $1.text.split(separator: " ").count }
             let noteWords = note.reduce(0) { $0 + $1.text.split(separator: " ").count }
-            let noteOK = spec.guest == nil ? note.isEmpty : (noteWords >= 12 && noteWords <= 60)
+            let noteOK = spec.guest == nil ? note.isEmpty : spec.noteWords.contains(noteWords)
             let allText = turns.map(\.text).joined(separator: " ")
             let foodHit = RadioContent.mentionsFood(allText)
             let slangHit = RadioSlang.violations(in: allText)
@@ -226,18 +310,24 @@ enum RadioSections {
             let styleHit = level != .mild && (RadioContent.hasTagInsults(in: turns) || RadioContent.hasBannedJoke(allText))
             // En WhatsApp los locutores leen mensajes de oyentes de Catalunya que pueden decir "poned": no se comprueba ahi.
             let vosotrosHit = kind != .whatsapp && RadioContent.hasVosotros(in: hosts)
-            let structureOK = hosts.count >= minLines && words >= spec.minWords - (spec.guest == nil ? 0 : 20)
-                && words <= spec.maxWords && noteOK
+            // En el ultimo intento se aceptan hasta un 15 % fuera de la ventana de palabras (una seccion larga falla mas a menudo y cada fallo cuesta otro intento).
+            let slack = attempt == 1 ? 0.15 : 0.0
+            let lowWords = Int(Double(spec.minWords) * (1 - slack)) - (spec.guest == nil ? 0 : 20)
+            let highWords = Int(Double(spec.maxWords) * (1 + slack))
+            let call = spec.isCall ? splitCall(turns) : nil
+            let structureOK = hosts.count >= minLines && words >= lowWords && words <= highWords && noteOK && (!spec.isCall || call != nil)
             // Comida y muletillas repetidas: suave (un reintento y, si sigue, sale igual, para no quedarse sin seccion).
             let shapeProblem = shape.problem(in: hosts)
             if structureOK, (!foodHit && slangHit.isEmpty && !styleHit && !vosotrosHit && shapeProblem == nil) || attempt == 1 {
-                hostTurns = hosts
+                hostTurns = call?.intro ?? hosts
                 noteTurns = note
+                reactionTurns = call?.reaction ?? []
                 break
             }
             if structureOK {
-                fallbackHosts = hosts
+                fallbackHosts = call?.intro ?? hosts
                 fallbackNote = note
+                fallbackReaction = call?.reaction ?? []
                 if foodHit {
                     notice = "\n\nTU INTENTO ANTERIOR HABLABA DE COMIDA. Reescribelo desde cero sin mencionar nada de comer, beber ni cocina."
                 } else if !slangHit.isEmpty {
@@ -250,12 +340,13 @@ enum RadioSections {
                     notice = "\n\nLA FORMA NO SE CUMPLE: " + (shapeProblem ?? "") + ". Reescribelo respetandola."
                 }
             } else {
-                notice = "\n\nTU INTENTO ANTERIOR NO SIRVE (\(words) palabras de los locutores en \(hosts.count) lineas\(spec.guest == nil ? "" : ", \(noteWords) palabras en la nota de voz")). Los locutores: entre \(spec.minWords) y \(spec.maxWords) palabras" + (spec.guest == nil ? " en al menos \(spec.minTurns) lineas." : "; la nota de voz de \(spec.guest?.name ?? ""): entre 15 y 45 palabras.")
+                notice = "\n\nTU INTENTO ANTERIOR NO SIRVE (\(words) palabras de los locutores en \(hosts.count) lineas\(spec.guest == nil ? "" : ", \(noteWords) palabras en la nota de voz")). Los locutores: entre \(spec.minWords) y \(spec.maxWords) palabras" + (spec.guest == nil ? " en al menos \(spec.minTurns) lineas." : "; la nota de voz de \(spec.guest?.name ?? ""): entre \(spec.noteAsk.lowerBound) y \(spec.noteAsk.upperBound) palabras.") + (spec.isCall && call == nil ? " LA LLAMADA TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores, luego el oyente con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)." : "")
             }
         }
         if hostTurns.isEmpty, !fallbackHosts.isEmpty {
             hostTurns = fallbackHosts
             noteTurns = fallbackNote
+            reactionTurns = fallbackReaction
         }
         guard !hostTurns.isEmpty else { return nil }
         // El grito de entrada se escribe y se dice NUEVO cada vez, a la vez que el resto (si no sale, la seccion entra solo con su musiquita).
@@ -274,13 +365,17 @@ enum RadioSections {
             // La nota de voz suena a audio de WhatsApp (sin graves ni agudos, comprimida), no a estudio.
             note = RadioPhoneFilter.apply(made)
         }
-        let madeVoice = await RadioVoice.attempt(hostTurns, timeout: 30)
-        if madeVoice.blocked, level != .mild {
+        // La reaccion de la llamada se genera a la vez que la introduccion (si su voz falla, la seccion sale sin ella).
+        let reactionCopy = reactionTurns
+        let reactionTask: Task<(clip: RadioClip?, blocked: Bool), Never>? = reactionCopy.isEmpty ? nil : Task { await RadioVoice.attempt(reactionCopy, timeout: 45) }
+        let madeVoice = await RadioVoice.attempt(hostTurns, timeout: 45)
+        let madeReaction = await reactionTask?.value
+        if madeVoice.blocked || madeReaction?.blocked == true, level != .mild {
             PlaybackReport.record("radio: la voz de Google ha bloqueado la seccion \(kind.name) con humor \(RadioHumor.name(level)); se reescribe en suave")
             return await make(kind: kind, next: next, humor: .mild)
         }
         guard let voice = madeVoice.clip else { return nil }
-        RadioHistory.add(hostTurns + noteTurns)
+        RadioHistory.add(hostTurns + noteTurns + reactionTurns)
         // Con la seccion ya lista, se crea (en segundo plano) una voz nueva para el banco de oyentes.
         Task { await RadioGuestPool.replenish() }
         RadioNotebook.add("la seccion de \(kind.name)")
@@ -289,6 +384,10 @@ enum RadioSections {
         )
         assets.note = note
         assets.noteTurns = noteTurns
+        if let reactionClip = madeReaction?.clip {
+            assets.reaction = reactionClip
+            assets.reactionTurns = reactionTurns
+        }
         return assets
     }
 }

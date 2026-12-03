@@ -101,6 +101,18 @@ enum RadioHumor {
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}.
     """
 
+    /// Reglas del horoscopo absurdo con picante o negro: todo es parodia, sin datos reales.
+    static let fictionRules = """
+    REGLAS (HOROSCOPO ABSURDO, HUMOR: todo es parodia evidente):
+    - Las predicciones son INVENTADAS y absurdas, cotidianas y muy concretas (una cifra, un objeto, una situacion ridicula) y empeoran frase a frase. Ningun dato real, ninguna persona real ni famosos.
+    - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 predicciones posibles y elige las mejores; la mejor va al final.
+    - Nada de salud, enfermedades, muerte, dinero serio ni consejos serios. Nada de comida, bebida ni cocina. Sin politica ni marcas comerciales reales. Humor juvenil y de lo mas conocido (movil, redes, trabajo, parejas, futbol, fiesta).
+    - Cada linea aporta algo: prohibidas las replicas de relleno. Frases cortas (maximo 18 palabras). Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
+    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Los locutores son boricuas: hablan de USTEDES, nunca de vosotros. Prohibido decir "wepa".
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es animado, burlon, sarcasmo, tranquilo o ningun tono; "grito", "susurro" e "incredulo" casi nunca.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
+    """
+
     /// Las reglas de las piezas para este nivel (`nil` en suave: valen las de siempre).
     static func pieceRules(for level: RadioHumorLevel) -> String? {
         level == .mild ? nil : pieceRulesText
@@ -162,7 +174,6 @@ enum RadioHumor {
     /// Solo con el nivel negro: se añaden a los de arriba.
     static let darkCharlaFormats = [
         "una historia macabra y absurda INVENTADA (un negocio, un vecino, un invento) contada con total naturalidad y un final siniestro",
-        "un horoscopo apocaliptico y cinico del dia, con consejos que no ayudan a nadie",
         "un anuncio de servicio publico siniestro, de una institucion INVENTADA, con recomendaciones absurdamente inutiles"
     ]
 
@@ -183,6 +194,12 @@ enum RadioHumor {
             text = "TONO: comentan cada hecho como dos colegas en un bar: una frase clara de lo que paso (sin clase de historia) y una pulla o un chiste de lo mas cotidiano conectandolo con hoy (el movil, las redes, el trabajo, las citas)."
         case .deportes:
             text = "TONO: humor de vestuario subido de tono: cada titular se cuenta claro y se remata con una pulla dura entre ellos o a los equipos como colectivos (no a jugadores ni arbitros con nombre), con tacos de estadio."
+        case .llamada:
+            text = "TONO: un oyente desquiciado llama al estudio EN DIRECTO y su historia empeora frase a frase; los locutores lo reciben con una mezcla de cariño y mala leche, y le dan el remate. Todo inventado."
+        case .tecnologia:
+            text = "TONO: dos frikis con mala leche: cada titular se cuenta claro y se remata con una pulla sobre moviles, apps, suscripciones, parches o la gente que hace cola por un aparato. Sin acusar de nada real a ninguna empresa."
+        case .horoscopo:
+            text = "TONO: horoscopo de radio dicho con total seriedad y predicciones cada vez mas absurdas, cotidianas y cinicas, con un consejo final que no ayuda a nadie."
         case .whatsapp:
             text = "TONO: los oyentes inventados pueden ser unos chalados: mensajes desquiciados, pesados, groseros o absurdos (siempre inventados) que empeoran frase a frase, y los locutores los desprecian con cariño. La nota de voz tambien."
         }
