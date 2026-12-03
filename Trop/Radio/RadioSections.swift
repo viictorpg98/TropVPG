@@ -68,7 +68,7 @@ enum RadioSections {
     /// Con humor picante o negro las secciones usan las reglas propias de `RadioHumor` (datos tal cual, pensar el chiste antes, humor juvenil, remate al final); en suave,
     /// las de siempre.
     private static func adapted(_ rules: String, guest: Bool, fiction: Bool = false, level: RadioHumorLevel) -> String {
-        if fiction { return level == .mild ? rules : RadioHumor.fictionRules + RadioHumor.rulesNote(level) }
+        if fiction { return level == .mild ? rules : RadioHumor.fictionText(for: level) + RadioHumor.rulesNote(level) }
         guard let own = RadioHumor.sectionRules(for: level, listeners: guest) else { return rules }
         return own.replacingOccurrences(of: "{PUEBLOS}", with: RadioLocal.townsText) + RadioHumor.rulesNote(level)
     }

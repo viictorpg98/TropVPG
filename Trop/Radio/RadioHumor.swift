@@ -35,7 +35,19 @@ enum RadioHumor {
     """
 
     private static let dark = """
-    NIVEL NEGRO: ademas, humor macabro, nihilista y absurdo: muertes comicas e INVENTADAS, apocalipsis, miseria, culpa, empresas malvadas, finales siniestros y lo peor de la naturaleza humana contado con total naturalidad.
+    NIVEL NEGRO (OBLIGATORIO en todo lo que se diga): ademas, humor macabro, nihilista y absurdo: muertes comicas e INVENTADAS, apocalipsis, miseria, culpa, empresas malvadas, finales siniestros y lo peor de la naturaleza humana contado con total naturalidad y con detalles concretos. No basta con un adjetivo oscuro: tiene que ser oscuro de verdad (mas Grand Theft Auto o Black Mirror que comedia familiar).
+    """
+
+    /// Solo con el nivel negro, al final de las reglas de una pieza entre canciones: el remate macabro es OBLIGATORIO y manda sobre lo de "humor de lo mas conocido".
+    private static let darkPieceRule = """
+
+    NIVEL NEGRO (OBLIGATORIO en ESTA pieza, sin excepcion): el REMATE tiene que ser macabro, nihilista o siniestro, contado con total naturalidad y con un detalle concreto (una cifra, un objeto, un nombre inventado): una muerte absurda de alguien INVENTADO, un apocalipsis cotidiano, una empresa o institucion malvada, un final siniestro, miseria, culpa o lo peor de la naturaleza humana. Un chiste suave con un adjetivo oscuro NO vale. Esto manda sobre lo de "humor juvenil y de lo mas conocido": puedes partir de algo cotidiano, pero el giro final es OSCURO. Si la ultima linea es la presentacion de la cancion, que lleve ella el giro macabro (o que el remate macabro vaya justo antes). Respeta siempre los LIMITES de la ficha: la muerte y la miseria son de personajes INVENTADOS, de los propios locutores o de la sociedad en general, nunca de personas reales, grupos ni victimas reales, y nada de suicidio.
+    """
+
+    /// Solo con el nivel negro, al final de las reglas de una seccion (con datos reales, mensajes de oyentes u horoscopo).
+    private static let darkSectionRule = """
+
+    NIVEL NEGRO (OBLIGATORIO en ESTA seccion, sin excepcion): el REMATE FINAL (la ultima linea de los locutores) y ademas AL MENOS OTRA pulla intermedia tienen que ser macabros, nihilistas o siniestros, con un detalle concreto (una cifra, un objeto, un nombre inventado): una muerte absurda de alguien INVENTADO, un apocalipsis cotidiano, una empresa malvada, miseria, culpa o un final siniestro. Un chiste suave con un adjetivo oscuro NO vale: tiene que ser oscuro de verdad. Lo macabro va SIEMPRE sobre lo INVENTADO (los propios locutores, una situacion imaginaria, la sociedad en general), nunca sobre las victimas, muertos o heridos de los datos ni sobre personas reales. En el horoscopo: sin salud ni muerte; destinos siniestros, traiciones, deudas eternas y apocalipsis cotidianos. Esto manda sobre lo de "humor juvenil y de lo mas conocido".
     """
 
     private static let limits = """
@@ -115,13 +127,23 @@ enum RadioHumor {
 
     /// Las reglas de las piezas para este nivel (`nil` en suave: valen las de siempre).
     static func pieceRules(for level: RadioHumorLevel) -> String? {
-        level == .mild ? nil : pieceRulesText
+        switch level {
+        case .mild: return nil
+        case .spicy: return pieceRulesText
+        case .dark: return pieceRulesText + darkPieceRule
+        }
     }
 
     /// Las reglas de una seccion para este nivel (`nil` en suave); `listeners`: los mensajes de oyentes.
     static func sectionRules(for level: RadioHumorLevel, listeners: Bool) -> String? {
         guard level != .mild else { return nil }
-        return listeners ? listenerRulesText : sectionRulesText
+        let own = listeners ? listenerRulesText : sectionRulesText
+        return level == .dark ? own + darkSectionRule : own
+    }
+
+    /// Las reglas del horoscopo absurdo para este nivel (suave: las de siempre, que pone quien llama).
+    static func fictionText(for level: RadioHumorLevel) -> String {
+        level == .dark ? fictionRules + darkSectionRule : fictionRules
     }
 
     // MARK: - Ejemplos (solo de estructura)
@@ -174,7 +196,22 @@ enum RadioHumor {
     /// Solo con el nivel negro: se añaden a los de arriba.
     static let darkCharlaFormats = [
         "una historia macabra y absurda INVENTADA (un negocio, un vecino, un invento) contada con total naturalidad y un final siniestro",
-        "un anuncio de servicio publico siniestro, de una institucion INVENTADA, con recomendaciones absurdamente inutiles"
+        "un anuncio de servicio publico siniestro, de una institucion INVENTADA, con recomendaciones absurdamente inutiles",
+        "unos vecinos INVENTADOS (un tal Brayan, una tal Yaritza) cuentan con total naturalidad lo peor que ha pasado en su edificio (el ascensor, la comunidad, una mudanza), y cada detalle es mas siniestro que el anterior hasta un final macabro",
+        "un anuncio de una empresa INVENTADA con un producto o servicio que parece normal y cuya letra pequeña revela algo siniestro y concreto (una cifra, una clausula, un precio)",
+        "un parte del fin del mundo dado con total calma, como si fuera el trafico o el tiempo, con cifras exactas y un detalle absurdo y siniestro",
+        "uno confiesa algo terrible e INVENTADO que hizo (en una oficina, una boda, una mudanza) como si fuera una anecdota graciosa, y el otro le pide mas detalles, cada vez peores",
+        "los consejos de supervivencia o de autoayuda de un gurú INVENTADO, cada uno peor y mas siniestro que el anterior, dichos con total seguridad",
+        "una leyenda urbana siniestra e INVENTADA de un barrio o un pueblo de la zona, contada con detalle y con un final de cuento de terror"
+    ]
+
+    /// Solo con el nivel negro, para las minis (una o dos frases): se añaden a los de las minis picantes.
+    static let darkMiniFormats = [
+        "una escena siniestra de UNA frase, con una cifra o un objeto precisos (una muerte absurda de alguien INVENTADO, una empresa malvada), contada con total naturalidad, y la presentacion de la siguiente sale de ahi",
+        "un anuncio de servicio publico siniestro y brevisimo de una institucion INVENTADA, y anuncia la siguiente",
+        "una amenaza macabra pero inofensiva de un locutor al otro, con un detalle muy concreto, y anuncia la siguiente",
+        "un parte del fin del mundo de una o dos frases, dicho con total calma, y anuncia la siguiente",
+        "una confesion nihilista de un locutor sobre su vida (su trabajo, su coche, su ultima cita) con un detalle preciso y un final siniestro, y anuncia la siguiente"
     ]
 
     /// Lo que se le pide a cada seccion segun el nivel (se añade a su instruccion). Vacio en suave.
@@ -203,7 +240,12 @@ enum RadioHumor {
         case .whatsapp:
             text = "TONO: los oyentes inventados pueden ser unos chalados: mensajes desquiciados, pesados, groseros o absurdos (siempre inventados) que empeoran frase a frase, y los locutores los desprecian con cariño. La nota de voz tambien."
         }
-        if level == .dark { text += " Nivel NEGRO: pueden meter un remate macabro o nihilista sobre algo INVENTADO." }
+        if level == .dark {
+            text += " Nivel NEGRO (OBLIGATORIO): el remate final y al menos otra pulla intermedia son macabros, nihilistas o siniestros, sobre algo INVENTADO (nunca sobre las victimas o los muertos de los datos)."
+            if kind == .anuncios {
+                text += " La LETRA PEQUEÑA tiene que ser BRUTAL: una clausula macabra y concreta (muertes absurdas de gente INVENTADA, deudas eternas, cesion de organos o del alma, empresas malvadas)."
+            }
+        }
         return "\n\n" + text
     }
 }

@@ -184,6 +184,7 @@ enum RadioContent {
     nonisolated(unsafe) private static var spicyMiniDeck: [String] = []
     nonisolated(unsafe) private static var spicyCharlaDeck: [String] = []
     nonisolated(unsafe) private static var darkCharlaDeck: [String] = []
+    nonisolated(unsafe) private static var darkMiniDeck: [String] = []
     nonisolated(unsafe) private static var topicDeck: [String] = []
     nonisolated(unsafe) private static var maniaDeck: [String] = []
     nonisolated(unsafe) private static var miniHourDeck: [String] = []
@@ -493,6 +494,8 @@ enum RadioContent {
                     purpose = draw(&miniHourDeck, from: miniHourFormats)
                 } else if level == .mild {
                     purpose = draw(&miniDeck, from: miniFormats)
+                } else if level == .dark {
+                    purpose = draw(&darkMiniDeck, from: RadioHumor.miniFormats + RadioHumor.darkMiniFormats)
                 } else {
                     purpose = draw(&spicyMiniDeck, from: RadioHumor.miniFormats)
                 }
@@ -522,8 +525,8 @@ enum RadioContent {
         // Si ningun intento cumple la longitud, se usa el mas cercano (recortado) antes que dejar el paso sin voz.
         var lengthFallback: [RadioTurn] = []
         var fallbackTopic: String?
-        // Con picante o negro, las charlas las escribe el modelo del humor (las minis, el de siempre).
-        let strong = kind == .charla && level != .mild
+        // Con picante o negro, las charlas las escribe el modelo del humor; las minis, el de siempre salvo con negro (el barato se queda corto en lo macabro).
+        let strong = level != .mild && (kind == .charla || level == .dark)
         for attempt in 0..<3 {
             var prompt = "Escribe la PIEZA que suena entre dos canciones.\n"
             prompt += dataBlock(previous: previous, next: next, spoken: spoken, allowHour: allowHour)

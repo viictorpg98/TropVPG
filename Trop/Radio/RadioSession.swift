@@ -873,7 +873,7 @@ final class RadioSession {
             let extraText = extras.isEmpty ? "" : "; datos: " + extras.joined(separator: " ")
             var shoutText = ""
             if kind == .charla { shoutText = entry.map { "; grito: «\($0.label)»" } ?? "; sin grito" }
-            self.report("\(name) listo en \(elapsed) s (\(String(format: "%.1f", clip.seconds)) s de voz; gasto de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €)\(extraText)\(shoutText)\(allowHour ? "; con hora" : ""): "
+            self.report("\(name) listo en \(elapsed) s (\(String(format: "%.1f", clip.seconds)) s de voz; gasto de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €)\(extraText)\(shoutText)\(allowHour ? "; con hora" : "")\(kind == .charla || kind == .mini ? "; humor \(RadioHumor.name(RadioHumor.current))" : ""): "
                 + finalTurns.map { turn in "\(turn.speaker)\(turn.tone.map { "[\($0)]" } ?? ""): \(turn.text)" }.joined(separator: " / "))
         }
     }
@@ -966,7 +966,7 @@ final class RadioSession {
             let noteLines = assets.noteTurns.isEmpty ? "" : " / NOTA: " + assets.noteTurns.map { "\($0.speaker): \($0.text)" }.joined(separator: " ")
             let reactionLines = assets.reactionTurns.isEmpty ? "" : " / REACCION: " + assets.reactionTurns.map { "\($0.speaker): \($0.text)" }.joined(separator: " ")
             let shoutNote = assets.shout.map { "; grito: «\($0.label)»" } ?? "; sin grito"
-            self.report("\(assets.kind.title) lista en \(elapsed) s (\(String(format: "%.1f", assets.voice.seconds)) s de voz\(noteText)\(shoutNote); gasto de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €): " + text + noteLines + reactionLines)
+            self.report("\(assets.kind.title) lista en \(elapsed) s (\(String(format: "%.1f", assets.voice.seconds)) s de voz\(noteText)\(shoutNote); gasto de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €; humor \(RadioHumor.name(RadioHumor.current))): " + text + noteLines + reactionLines)
         }
     }
 
