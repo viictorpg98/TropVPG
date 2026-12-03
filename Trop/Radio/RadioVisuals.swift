@@ -281,6 +281,7 @@ struct RadioSectionToggles: View {
 struct RadioQuickSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(RadioSettings.sectionsKey) private var sections = true
+    @AppStorage(RadioSettings.musicOnlyKey) private var musicOnly = false
     @AppStorage(RadioSettings.memoryKey) private var memory = true
     @AppStorage(RadioSettings.talkEveryKey) private var talkEvery = 2
     @AppStorage(RadioSettings.rhythmKey) private var rhythm = 0
@@ -291,6 +292,7 @@ struct RadioQuickSettingsSheet: View {
         NavigationStack {
             List {
                 Section {
+                    Toggle("Music Only", isOn: $musicOnly)
                     Toggle("Sections", isOn: $sections)
                     Picker("Talk", selection: $talkEvery) {
                         ForEach(1...5, id: \.self) { count in

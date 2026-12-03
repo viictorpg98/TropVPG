@@ -310,7 +310,19 @@ enum RadioWorld {
             if let value = side["score"] as? NSNumber { return value.stringValue }
             return "?"
         }
-        let line = done ? "\(homeName) \(score(home))-\(score(away)) \(awayName)" : "\(homeName) contra \(awayName)"
+        // Un partido jugado se cuenta con el GANADOR primero ("A gano 4-0 a B"): con "Local X-Y Visitante" el modelo confundia quien gano.
+        let line: String
+        if done, let goalsHome = Int(score(home)), let goalsAway = Int(score(away)) {
+            if goalsHome > goalsAway {
+                line = "\(homeName) ganó \(goalsHome)-\(goalsAway) a \(awayName)"
+            } else if goalsAway > goalsHome {
+                line = "\(awayName) ganó \(goalsAway)-\(goalsHome) a \(homeName)"
+            } else {
+                line = "\(homeName) y \(awayName) empataron \(goalsHome)-\(goalsAway)"
+            }
+        } else {
+            line = done ? "\(homeName) \(score(home))-\(score(away)) \(awayName)" : "\(homeName) contra \(awayName)"
+        }
         return (date, line, done)
     }
 

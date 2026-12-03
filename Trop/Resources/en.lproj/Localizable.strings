@@ -56,6 +56,7 @@
 "Animated Artwork" = "Animated Artwork";
 "Animated Artwork on Mobile Data" = "Animated Artwork on Mobile Data";
 "Animated Background" = "Animated Background";
+"Another Vibe" = "Another Vibe";
 "App volume" = "App volume";
 "Appearance" = "Appearance";
 "Applies to buttons, highlights, and selected items." = "Applies to buttons, highlights, and selected items.";
@@ -114,8 +115,11 @@
 "Category" = "Category";
 "Center" = "Center";
 "Centre Bass Swap" = "Centre Bass Swap";
+"Change" = "Change";
+"Change Vibe" = "Change Vibe";
 "Charts" = "Charts";
 "Check your connection and try again." = "Check your connection and try again.";
+"Chill music to relax" = "Chill music to relax";
 "Chilled" = "Chilled";
 "Choose how the app follows your device appearance." = "Choose how the app follows your device appearance.";
 "Choose the Points" = "Choose the Points";
@@ -154,6 +158,7 @@
 "Could not parse artist details" = "Could not parse artist details";
 "Could not parse playlist details" = "Could not parse playlist details";
 "Could not parse podcast details" = "Could not parse podcast details";
+"Couldn't change the vibe. The radio keeps going." = "Couldn't change the vibe. The radio keeps going.";
 "Couldn't find these songs on YouTube Music." = "Couldn't find these songs on YouTube Music.";
 "Couldn't generate the voice." = "Couldn't generate the voice.";
 "Couldn't load Explore. Pull to retry." = "Couldn't load Explore. Pull to retry.";
@@ -280,6 +285,7 @@
 "Flow state" = "Flow state";
 "Focus" = "Focus";
 "Follow Volume" = "Follow Volume";
+"For example: chill reggaeton" = "For example: chill reggaeton";
 "For you" = "For you";
 "Forgotten Favorites" = "Forgotten Favorites";
 "Forgotten favorites" = "Forgotten favorites";
@@ -416,6 +422,7 @@
 "Lyrics Font Size" = "Lyrics Font Size";
 "Lyrics Providers" = "Lyrics Providers";
 "Lyrics not found" = "Lyrics not found";
+"Made for You" = "Made for You";
 "Manual" = "Manual";
 "March" = "March";
 "Marked by You" = "Marked by You";
@@ -459,7 +466,9 @@
 "Motivation" = "Motivation";
 "Move the points, or tap a part of the song, to choose where the first song is left and where the next one comes in. They snap to the nearest beat. Parts are named by their volume: the analysis cannot tell a verse from a chorus." = "Move the points, or tap a part of the song, to choose where the first song is left and where the next one comes in. They snap to the nearest beat. Parts are named by their volume: the analysis cannot tell a verse from a chorus.";
 "Music" = "Music";
+"Music Only" = "Music Only";
 "Music Under Voices" = "Music Under Voices";
+"Music like %@" = "Music like %@";
 "Music videos" = "Music videos";
 "Music videos for you" = "Music videos for you";
 "Musical sleep" = "Musical sleep";
@@ -737,6 +746,10 @@
 "Smooth Crossfade" = "Smooth Crossfade";
 "Society & Culture" = "Society & Culture";
 "Solid" = "Solid";
+"Something calm for the early hours" = "Something calm for the early hours";
+"Something for the afternoon" = "Something for the afternoon";
+"Something for the night" = "Something for the night";
+"Something to start the day" = "Something to start the day";
 "Song" = "Song";
 "Song options" = "Song options";
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";
@@ -778,6 +791,7 @@
 "Style, size & explicit filter" = "Style, size & explicit filter";
 "Subscribe" = "Subscribe";
 "Subscribed" = "Subscribed";
+"Suggestions" = "Suggestions";
 "Surprise me" = "Surprise me";
 "Sweethearts & romance" = "Sweethearts & romance";
 "Swipe Artwork to Skip" = "Swipe Artwork to Skip";
@@ -794,6 +808,7 @@
 "Sync this playlist with YouTube Music" = "Sync this playlist with YouTube Music";
 "Syncs with your YouTube Music account. This cannot be changed later." = "Syncs with your YouTube Music account. This cannot be changed later.";
 "System" = "System";
+"Sónar FM for You" = "Sónar FM for You";
 "Sónar FM from This Song" = "Sónar FM from This Song";
 "TV & Film" = "TV & Film";
 "Talk" = "Talk";
@@ -810,6 +825,7 @@
 "Thanks!" = "Thanks!";
 "The DJ is a session: start it from the DJ button in the player, from the queue menu or from the Home screen. While it is on, it sorts the next songs so they fit together (tempo and key) and mixes each song into the next at its natural exit, near the end of the last chorus, with a longer blend when the two songs match well. To move on earlier, press Next: it mixes into the next song straight away. Long songs and podcasts play in full. Mixes between songs that are not downloaded need Wi-Fi, or mobile data allowed in the AutoMix settings." = "The DJ is a session: start it from the DJ button in the player, from the queue menu or from the Home screen. While it is on, it sorts the next songs so they fit together (tempo and key) and mixes each song into the next at its natural exit, near the end of the last chorus, with a longer blend when the two songs match well. To move on earlier, press Next: it mixes into the next song straight away. Long songs and podcasts play in full. Mixes between songs that are not downloaded need Wi-Fi, or mobile data allowed in the AutoMix settings.";
 "The DJ is on. Tap to stop it." = "The DJ is on. Tap to stop it.";
+"The best of %@" = "The best of %@";
 "The country controls the region used for YouTube Music requests." = "The country controls the region used for YouTube Music requests.";
 "The hosts join in, starting with this song" = "The hosts join in, starting with this song";
 "The limit is an estimate based on what this app generates, not on what Google charges. When it is reached, the radio keeps playing music without voices." = "The limit is an estimate based on what this app generates, not on what Google charges. When it is reached, the radio keeps playing music without voices.";
@@ -824,6 +840,7 @@
 "These songs are still being analyzed. The preview appears when they are ready." = "These songs are still being analyzed. The preview appears when they are ready.";
 "This permanently deletes all offline tracks from your device." = "This permanently deletes all offline tracks from your device.";
 "This week" = "This week";
+"Throwback hits from the 2000s" = "Throwback hits from the 2000s";
 "Title" = "Title";
 "To" = "To";
 "Today" = "Today";
@@ -849,6 +866,7 @@
 "Try again later." = "Try again later.";
 "Try something chilled" = "Try something chilled";
 "Turn Off Shuffle" = "Turn Off Shuffle";
+"Type a Vibe…" = "Type a Vibe…";
 "URL" = "URL";
 "Unlike" = "Unlike";
 "Unmark" = "Unmark";
@@ -857,6 +875,7 @@
 "Unpredictable" = "Unpredictable";
 "Unsubscribe" = "Unsubscribe";
 "Unsubscribe from this podcast" = "Unsubscribe from this podcast";
+"Upbeat music to get moving" = "Upbeat music to get moving";
 "Use Backup Voice at the Limit" = "Use Backup Voice at the Limit";
 "Use cellular data" = "Use cellular data";
 "Use suggestion" = "Use suggestion";
@@ -881,6 +900,7 @@
 "Voice limit reached: music only until the daily reset (9:00 in Spain)." = "Voice limit reached: music only until the daily reset (9:00 in Spain).";
 "Voice requests today: %d" = "Voice requests today: %d";
 "Volume" = "Volume";
+"Wait for the segment to finish." = "Wait for the segment to finish.";
 "Waiting for login…" = "Waiting for login…";
 "Watching" = "Watching";
 "Waveform Progress Bar" = "Waveform Progress Bar";
@@ -889,6 +909,7 @@
 "Weather Report" = "Weather Report";
 "What AutoMix Learned" = "What AutoMix Learned";
 "What the app left out on its own: long songs heard at night, or words about sleeping in the title. It fills up as you use For You and the widgets. If it got one wrong, tap “It's Not for Sleeping”." = "What the app left out on its own: long songs heard at night, or words about sleeping in the title. It fills up as you use For You and the widgets. If it got one wrong, tap “It's Not for Sleeping”.";
+"What vibe do you want?" = "What vibe do you want?";
 "When off, searches and playback are not recorded locally." = "When off, searches and playback are not recorded locally.";
 "When storage is low (under 3 GB), removes downloads you haven't played in 3 months. Songs you've liked are never removed. Needs Track Play History turned on." = "When storage is low (under 3 GB), removes downloads you haven't played in 3 months. Songs you've liked are never removed. Needs Track Play History turned on.";
 "When the mix ends. Early: right after the last chorus (up to 30 s before the end). Balanced: never earlier than 15 s before the end of the music. Late: at the very end of the song. The intro of the next song is always skipped." = "When the mix ends. Early: right after the last chorus (up to 30 s before the end). Balanced: never earlier than 15 s before the end of the music. Late: at the very end of the song. The intro of the next song is always skipped.";

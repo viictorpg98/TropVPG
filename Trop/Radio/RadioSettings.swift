@@ -16,6 +16,7 @@ enum RadioSettings {
     static let humorKey = "radio.humor"
     static let sportsKey = "radio.sports"
     static let sectionsOffKey = "radio.sectionsOff"
+    static let musicOnlyKey = "radio.musicOnly"
     static let defaultSports = "FC Barcelona, pádel, fútbol sala"
     static let dailyCapKey = "radio.dailyCap"
     static let voiceGainKey = "radio.voiceGain"
@@ -109,6 +110,11 @@ enum RadioSettings {
     /// Si la radio recuerda entre dias (diario local + resumen a Gemini para las bromas con tus datos).
     static var memoryEnabled: Bool {
         UserDefaults.standard.object(forKey: memoryKey) as? Bool ?? true
+    }
+
+    /// "Solo musica": la radio sigue en el aire (con sus canciones) pero los locutores no hablan: ni preguntas, ni confirmaciones, ni piezas ni secciones.
+    static var musicOnly: Bool {
+        UserDefaults.standard.object(forKey: musicOnlyKey) as? Bool ?? false
     }
 
     /// Si hay secciones (noticiero, tiempo, anuncios, top 5, un dia como hoy, mensajes de oyentes, deportes) entre las canciones.

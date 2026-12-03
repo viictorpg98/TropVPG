@@ -95,6 +95,8 @@ enum RadioContent {
     - Cada intervencion debe ser DISTINTA de las anteriores: otro tema, otros detalles, otras palabras. Si el historial que se te da ya usa una idea, un objeto o un chiste, elige otro.
     - Lo que dicen suena NATURAL, como lo diria una persona de verdad en una conversacion: reaccionan a lo que dice el otro, no recitan, no sueltan eslogan y no explican los chistes. Y lo dicen con el tono de dos locutores de radio, el que sea mas natural en cada momento (animados, tranquilos, complices, serios, burlones...), sin forzar la energia. Prohibido decir "wepa".
     - La jerga puertorriqueña es un condimento MUY escaso: una expresion suelta de vez en cuando (en menos de la mitad de las piezas), nunca la misma que en las piezas de YA SE DIJO ANTES, y nunca como relleno ni para cerrar. No repitas el arranque ("oye", "mira", "pues") de las piezas anteriores, ni el mismo tono (por ejemplo, que la misma persona siempre sea la sarcastica).
+    - NUNCA digas cuantas veces ha escuchado la persona algo ni "esta semana" o "este mes" con una cifra, salvo que ese numero venga tal cual en los DATOS REALES EXTRA. Sin dato, no hay cifra.
+    - No cierres siempre presentando la cancion con una orden ("escucha «X»", "pon «X»", "dale a «X»"): alterna con una pregunta, un contraste o solo su nombre.
     - No cierres todas las piezas con una frase hecha ("dale fuego", "suena brutal", "vamos con..."): a veces solo presentas la cancion, o la frase acaba donde acaba la idea. Cada pieza debe sonar distinta de las anteriores, no a plantilla.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Pon en cada linea el tono con el que la diria un locutor de radio en ese momento, el mas natural (no hace falta variarlo por variarlo: si el de siempre del personaje encaja, omite el campo). Reserva susurro, grito e incredulo para cuando el contenido lo pida de verdad.
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
@@ -214,7 +216,7 @@ enum RadioContent {
     )
 
     /// Lo que sobra en una pieza segun lo permitido en esta ocasion (hora, nombre de la emisora); `nil` si esta bien. Solo sirve para reintentar.
-    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false) -> String? {
+    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false, invented: Bool = false, closer: Bool = false) -> String? {
         var problems: [String] = []
         if !allowHour, let clockPattern, clockPattern.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil {
             problems.append("menciona la hora o el momento del dia (en esta pieza no se habla de eso)")
@@ -225,7 +227,9 @@ enum RadioContent {
         let slang = RadioSlang.violations(in: text)
         if !slang.isEmpty { problems.append("usa muletillas que se han repetido demasiado (\(slang.joined(separator: ", ")))") }
         if tagInsults { problems.append("cierra varias lineas con un insulto suelto al final (\", pendejo\", \", cabron\"): el insulto va dentro de la frase y tiene que ser ingenioso y concreto") }
-        if bridge { problems.append("cierra con la formula \"Para [problema], entra/suena [artista] con «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste, una orden seca o solo su nombre)") }
+        if bridge { problems.append("cierra con la formula \"Para [problema], entra/suena [artista] con «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
+        if closer { problems.append("cierra con una orden del tipo \"escucha «cancion»\" o \"pon «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
+        if invented { problems.append("dice cuantas veces ha escuchado la persona algo (\"N veces esta semana o este mes\") y ese dato no se le dio: quita la cifra") }
         if damage { problems.append("repite el chiste de que la cancion anterior les ha dejado los oidos, el cuerpo o el cerebro hechos polvo (ya salio en las piezas anteriores): cambia de tema por completo") }
         if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores son boricuas y hablan de ustedes (suelten, pongan)") }
         if hasBannedJoke(text) { problems.append("usa frases prohibidas (\"a ver si aprendes\", \"pocilga\", \"ojala no sea tan... como tu...\", \"terapia urgente\")") }
@@ -274,6 +278,39 @@ enum RadioContent {
         pattern: "\\b(?:vosotros|vosotras|vuestr[oa]s?|soltad|poned|ponedme|escuchad|mirad|dejad|venid|sois|teneis|tenéis|vais|estáis|estais|quedaos|callaos|abrid|dadle|bajad|subid|cerrad|sabéis|sabeis|queréis|quereis|haced|decid|cuidaos|preparaos)\\b",
         options: [.caseInsensitive]
     )
+
+    /// La orden de cierre: "escucha «X»", "pon «X»", "dale a «X»" al final de la ultima linea.
+    private static let closerPattern = try? NSRegularExpression(
+        pattern: "\\b(?:escucha|escuchen|pon|ponle|pongan|ponemos|oye|oigan|dale|dele|denle)\\b[^.!?«»\"]{0,25}[«\"][^»\"]{1,60}[»\"]\\W*$",
+        options: [.caseInsensitive]
+    )
+    /// "N veces" con una referencia de tiempo cerca ("tres veces esta semana", "la has escuchado 5 veces este mes").
+    private static let inventedCountPattern = try? NSRegularExpression(
+        pattern: "\\b(\\d+|un par de|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|treinta|varias|muchas|tantas)\\s+veces\\b[^.!?]{0,40}\\b(?:semana|mes|d[ií]a|hoy|ayer|[uú]ltim[oa]s?|tarde|noche|ma[ñn]ana|a[ñn]o)",
+        options: [.caseInsensitive]
+    )
+
+    /// ¿La ultima linea cierra con una orden "escucha «X»" / "pon «X»"?
+    static func hasCloser(_ turns: [RadioTurn]) -> Bool {
+        guard let last = turns.last else { return false }
+        return regexHit(closerPattern, last.text)
+    }
+
+    /// ¿Cuenta cuantas veces ha escuchado la persona algo sin que ese numero venga en los datos reales (`realText`)? Con el numero tal cual en los datos, vale.
+    static func hasInventedCounts(_ turns: [RadioTurn], realText: String) -> Bool {
+        guard let inventedCountPattern else { return false }
+        let real = realText.lowercased()
+        for turn in turns {
+            let text = turn.text
+            let range = NSRange(text.startIndex..., in: text)
+            for match in inventedCountPattern.matches(in: text, options: [], range: range) {
+                guard let numberRange = Range(match.range(at: 1), in: text) else { continue }
+                let number = text[numberRange].lowercased()
+                if !real.contains(number + " veces") { return true }
+            }
+        }
+        return false
+    }
 
     private static func regexHit(_ regex: NSRegularExpression?, _ text: String) -> Bool {
         regex?.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil
@@ -521,12 +558,16 @@ enum RadioContent {
             let bridgeRepeat = hasBridgeFormula(turns) && recentPieces.contains(where: hasBridgeFormula)
             let damageRepeat = hasBodyDamage(turns) && recentPieces.contains(where: hasBodyDamage)
             let vosotrosHit = hasVosotros(in: turns)
+            let closerRepeat = hasCloser(turns) && recentPieces.contains(where: hasCloser)
+            let inventedHit = hasInventedCounts(turns, realText: (extras + [facts]).joined(separator: " "))
             let styleNotice = styleProblem(
                 all, allowHour: allowHour, allowStation: allowStation, tagInsults: level != .mild && hasTagInsults(in: turns),
-                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit
+                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit, invented: inventedHit, closer: closerRepeat
             )
-            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit {
+            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit || inventedHit || closerRepeat {
                 var motives: [String] = []
+                if inventedHit { motives.append("inventa escuchas") }
+                if closerRepeat { motives.append("cierre con orden «escucha/pon» repetido") }
                 if bridgeRepeat { motives.append("formula de presentar la cancion repetida") }
                 if damageRepeat { motives.append("chiste de oidos hechos polvo repetido") }
                 if vosotrosHit { motives.append("vosotros") }
@@ -545,6 +586,11 @@ enum RadioContent {
         if best.isEmpty, !lengthFallback.isEmpty {
             best = plan.length.trimmed(lengthFallback)
             bestTopic = fallbackTopic
+        }
+        // Una cifra de escuchas inventada no sale al aire aunque se acaben los intentos: mejor ese hueco solo con musica.
+        if !best.isEmpty, hasInventedCounts(best, realText: (extras + [facts]).joined(separator: " ")) {
+            PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando cuantas veces has escuchado algo")
+            return []
         }
         if !best.isEmpty {
             RadioHistory.add(best)

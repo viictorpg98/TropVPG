@@ -106,6 +106,10 @@ final class RadioSession {
     @ObservationIgnored private var shortStreak = 0
     /// Las secciones salen en orden barajado (todas antes de repetir ninguna).
     @ObservationIgnored private var sectionQueue: [RadioSectionKind] = []
+    /// "Por que suena": el motivo REAL de algunas canciones (solo en "Sónar FM para ti"), por clave de titulo y artista; `history`: sale de tu historial (solo con "La radio recuerda").
+    @ObservationIgnored private var origins: [String: (text: String, history: Bool)] = [:]
+    /// Sube al empezar la radio o al cambiar el ambiente: una ampliacion de la cola que tarda y llega despues ya no vale.
+    @ObservationIgnored private var queueEpoch = 0
 
     private init() {}
 
@@ -176,7 +180,9 @@ final class RadioSession {
             report(startSong == nil ? "peticion repetida: \"\(typed)\"" : "desde cancion: \"\(typed)\"")
         } else {
             // 1) La pregunta de los locutores (guardada en el movil; la primera vez de todas se genera ahora).
-            if let question = await RadioContent.question() {
+            if RadioSettings.musicOnly {
+                report("solo musica: sin pregunta")
+            } else if let question = await RadioContent.question() {
                 _ = await playClip(question)
             } else {
                 report("sin pregunta (ni guardada ni se pudo generar)")
@@ -222,7 +228,8 @@ final class RadioSession {
         report("receta (\(recipeMs) ms): \(recipe.summary); confianza \(recipe.confidence); gustos \(recipe.usesTaste); busquedas [\(searches)]")
 
         // 4) La frase de confirmacion y la cola de canciones, a la vez (la confirmacion va en otra llamada para que sus reintentos no retrasen la musica).
-        let confirmationTask = Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: recipe) }
+        let talks = !RadioSettings.musicOnly
+        let confirmationTask: Task<RadioClip?, Never>? = talks ? Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: recipe) } : nil
         let queueTask = Task { await RadioPlanner.buildQueue(recipe: recipe, familiar: taste.familiar, exclude: Set([startSong?.videoId].compactMap { $0 }), seed: startSong) }
         _ = await fillerTask.value
         let built = await SonarMix.withTimeout(seconds: 15) { () async -> (songs: [SongItem], requests: Int)? in await queueTask.value }
@@ -244,8 +251,10 @@ final class RadioSession {
 
         // 5) La musica empieza ya (bajita) y la confirmacion suena por encima.
         let controller = PlayerController.shared
-        controller.volumeScale = duckLevel
-        controller.applyPlayerVolume()
+        if talks {
+            controller.volumeScale = duckLevel
+            controller.applyPlayerVolume()
+        }
         activate(songs: queue, recipe: recipe, familiar: taste.familiar)
         if let startSong, NowPlaying.shared.videoId == startSong.videoId {
             // La cancion ya suena: no se reinicia, solo se cambia lo que viene detras.
@@ -257,15 +266,166 @@ final class RadioSession {
         }
         resume = false
 
-        let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask.value }
+        let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask?.value }
         if let confirmation {
             report("confirmacion: \(String(format: "%.1f", confirmation.seconds)) s de voz")
             _ = await playClipDucked(confirmation)
-        } else {
+        } else if talks {
             report("sin confirmacion (no llego a tiempo o fallo)")
         }
         await duck(to: 1, over: 1.0)
         report("en marcha tras \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s en total")
+    }
+
+    /// "Sónar FM para ti": un toque, sin pregunta ni microfono. Mezcla lo que mas escuchas, favoritas que llevas tiempo sin poner y novedades, y los locutores
+    /// saben de donde sale cada cancion (ver `origins`). Sin canciones suficientes, suena "Para ti" de siempre.
+    func beginForYou() async {
+        guard !isStarting else { return }
+        guard RadioSettings.isConfigured else {
+            PlaybackNotice.shared.show(NSLocalizedString("Set up the radio in Settings > Radio first.", comment: ""))
+            return
+        }
+        isStarting = true
+        defer { isStarting = false }
+        if isActive { stop(reason: "nueva peticion") }
+        let startedAt = Date()
+        report("empieza 'para ti' (gasto estimado de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €)")
+        PlayerController.shared.assertAudioSession()
+        // La musica que suena sigue hasta que llega la nueva cola.
+        let taste = await RadioPlanner.taste()
+        let built = await SonarMix.withTimeout(seconds: 20) { () async -> RadioPlanner.ForYou? in await RadioPlanner.forYou(taste: taste) }
+        guard let built else {
+            report("para ti: sin canciones suficientes (o no llegaron a tiempo); se pone Para ti de siempre")
+            _ = await SonarMix.start()
+            return
+        }
+        let talks = !RadioSettings.musicOnly
+        tasteText = taste.text
+        RadioDiary.recordSession(request: "Sónar FM para ti", summary: built.recipe.summary)
+        currentSummary = built.recipe.summary
+        frequency = Self.frequency(for: "Sónar FM para ti")
+        report("para ti: \(built.songs.count) canciones (\(built.liked) conocidas, \(built.forgotten) favoritas olvidadas, \(built.fresh) novedades; peticiones a YouTube \(built.requests))")
+        let note = "ES LA RADIO PERSONAL DE LA PERSONA: mezcla lo que mas escucha, favoritas que hace tiempo no pone y alguna novedad. No cites titulos ni artistas."
+        let confirmationTask: Task<RadioClip?, Never>? = talks
+            ? Task { await RadioPlanner.confirmationClip(spoken: "Pon mi radio personal", recipe: built.recipe, note: note) }
+            : nil
+        let controller = PlayerController.shared
+        if talks {
+            controller.volumeScale = duckLevel
+            controller.applyPlayerVolume()
+        }
+        activate(songs: built.songs, recipe: built.recipe, familiar: taste.familiar)
+        origins = built.origins
+        PlaybackQueue.play(built.songs, startIndex: 0, log: Log.nowPlaying, context: "radio")
+        let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask?.value }
+        if let confirmation {
+            report("confirmacion: \(String(format: "%.1f", confirmation.seconds)) s de voz")
+            _ = await playClipDucked(confirmation)
+        } else if talks {
+            report("sin confirmacion (no llego a tiempo o fallo)")
+        }
+        await duck(to: 1, over: 1.0)
+        report("en marcha tras \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s en total")
+    }
+
+    /// "Cambiar ambiente": la radio sigue en el aire y la cancion que suena NO se corta; solo cambian las que vienen detras. `typed`: lo escrito o una sugerencia;
+    /// `nil`: se escucha por voz (la musica baja mientras se escucha). Si algo falla, la radio sigue como estaba.
+    func changeVibe(_ typed: String?) async {
+        guard isActive, !isStarting else { return }
+        guard !breakActive else {
+            PlaybackNotice.shared.show(NSLocalizedString("Wait for the segment to finish.", comment: ""))
+            return
+        }
+        isStarting = true
+        defer { isStarting = false }
+        let np = NowPlaying.shared
+        var heard = typed
+        if heard == nil {
+            let wasPlaying = np.isPlaying
+            cancelSpeech()
+            let controller = PlayerController.shared
+            controller.volumeScale = 0.12
+            controller.applyPlayerVolume()
+            heard = await VoiceSearch.listenForRadio()
+            restoreVolumeNow()
+            controller.assertAudioSession()
+            if wasPlaying {
+                // Abrir el microfono cambia la sesion de audio: si la musica se quedo parada, se reanuda.
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if !np.isPlaying {
+                    report("cambio de ambiente: la musica quedo parada tras escuchar; se reanuda")
+                    controller.setPaused(false)
+                }
+            }
+        }
+        guard let spoken = heard?.trimmingCharacters(in: .whitespacesAndNewlines), !spoken.isEmpty else {
+            report("cambio de ambiente: no se oyo nada")
+            PlaybackNotice.shared.show(NSLocalizedString("I didn't catch that. Try the radio again.", comment: ""))
+            return
+        }
+        report("cambio de ambiente: \"\(spoken)\"\(typed == nil ? " (por voz)" : "")")
+        let tasteSnapshot = tasteText
+        let familiarSnapshot = familiar
+        let newRecipe = await SonarMix.withTimeout(seconds: 10) { () async -> RadioRecipe? in try? await RadioPlanner.recipe(for: spoken, taste: tasteSnapshot) }
+        guard isActive, let newRecipe else {
+            report("cambio de ambiente: sin receta a tiempo; la radio sigue como estaba")
+            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
+            return
+        }
+        let confirmationTask: Task<RadioClip?, Never>? = RadioSettings.musicOnly
+            ? nil
+            : Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: newRecipe) }
+        let exclude = Set(np.queueSongs.map(\.videoId))
+        let built = await SonarMix.withTimeout(seconds: 15) { () async -> (songs: [SongItem], requests: Int)? in
+            await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude)
+        }
+        guard isActive, let built, built.songs.count >= 5 else {
+            report("cambio de ambiente: \(built?.songs.count ?? 0) canciones; la radio sigue como estaba")
+            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
+            return
+        }
+        // No se toca la cola en mitad de una mezcla de AutoMix ni de un corte de seccion (hasta 20 s de espera).
+        var waited = 0
+        while isActive, AutoMixEngine.shared.isActive || breakActive, waited < 40 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            waited += 1
+        }
+        guard isActive, !breakActive, !AutoMixEngine.shared.isActive, np.queueSongs.indices.contains(np.queueIndex) else {
+            report("cambio de ambiente: habia una mezcla o una seccion en marcha; la radio sigue como estaba")
+            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
+            return
+        }
+        // La cancion que suena se queda y lo que viene detras es nuevo (sin reiniciarla, como en "desde esta cancion").
+        let head = Array(np.queueSongs.prefix(np.queueIndex + 1))
+        np.queueSongs = head + built.songs
+        np.persistQueueState()
+        np.applyAudioVersions()
+        AutoMixEngine.shared.replan()
+        for queued in built.songs {
+            radioIds.insert(queued.videoId)
+            radioKeys.insert(RadioBlocklist.key(for: queued))
+        }
+        recipe = newRecipe
+        origins = [:]
+        ready = [:]
+        topUps = 0
+        toppingUp = false
+        queueEpoch += 1
+        currentSummary = newRecipe.summary
+        frequency = Self.frequency(for: spoken)
+        RadioDiary.recordSession(request: spoken, summary: newRecipe.summary)
+        RadioRecents.add(spoken)
+        report("cambio de ambiente: \(newRecipe.summary); \(built.songs.count) canciones nuevas detras de la que suena (peticiones a YouTube \(built.requests))")
+        if let confirmationTask {
+            let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask.value }
+            if let confirmation, isActive, !breakActive, !speaking {
+                report("confirmacion: \(String(format: "%.1f", confirmation.seconds)) s de voz")
+                _ = await playClipDucked(confirmation)
+                await duck(to: 1, over: 1.0)
+            } else {
+                report("cambio de ambiente: sin confirmacion")
+            }
+        }
     }
 
     private func playClip(_ clip: RadioClip) async -> Bool {
@@ -353,7 +513,7 @@ final class RadioSession {
     }
 
     private func playFiller() async {
-        if let filler = RadioContent.cachedFiller() { _ = await playClip(filler) }
+        if !RadioSettings.musicOnly, let filler = RadioContent.cachedFiller() { _ = await playClip(filler) }
     }
 
     // MARK: - Sesion
@@ -363,6 +523,8 @@ final class RadioSession {
         self.familiar = familiar
         radioKeys = Set(songs.map { RadioBlocklist.key(for: $0) })
         radioIds = Set(songs.map(\.videoId))
+        origins = [:]
+        queueEpoch += 1
         pausedTicks = 0
         ready = [:]
         generating = []
@@ -467,7 +629,8 @@ final class RadioSession {
         if id != currentId { songChanged(to: id, song: song) }
         // Sin mezcla en el paso donde toca seccion. Solo se pide con AutoMix libre: si aun esta terminando la mezcla que trae esta cancion, apagarla
         // la cancelaria y recargaria la cancion en ese punto.
-        if plannedKind[id] == RadioPieceKind.section, !holdsMixFlag, !breakActive, !AutoMixEngine.shared.isActive { setHold(true) }
+        if RadioSettings.musicOnly, holdsMixFlag, !breakActive { setHold(false) }
+        if plannedKind[id] == RadioPieceKind.section, !RadioSettings.musicOnly, !holdsMixFlag, !breakActive, !AutoMixEngine.shared.isActive { setHold(true) }
         if breakActive {
             // Un corte en marcha: la cancion esta pausada por la radio. Si pasan 90 s o pulsas reproducir, se acaba y sigue la musica.
             if Date().timeIntervalSince(breakStartedAt) > breakLimit {
@@ -488,7 +651,8 @@ final class RadioSession {
         }
         pausedTicks = 0
         topUpIfNeeded()
-        guard np.queueIndex + 1 < np.queueSongs.count, let kind = plannedKind[id] else { return }
+        // "Solo musica" (o cambiando el ambiente): no se prepara ni se emite nada de voz.
+        guard !RadioSettings.musicOnly, !isStarting, np.queueIndex + 1 < np.queueSongs.count, let kind = plannedKind[id] else { return }
         let next = np.queueSongs[np.queueIndex + 1]
         let key = id + ">" + next.videoId
 
@@ -585,7 +749,7 @@ final class RadioSession {
         if speaking, speakingToKey != RadioBlocklist.key(for: song) { cancelSpeech() }
         ready = ready.filter { $0.key.hasPrefix(id + ">") }
         transitionCount += 1
-        if transitionCount >= nextTalkAt {
+        if !RadioSettings.musicOnly, transitionCount >= nextTalkAt {
             talkCount += 1
             nextTalkAt = transitionCount + randomGap()
             // Una seccion cada 3 o 4 comentarios (si estan activadas); entre medias, sobre todo minis y, antes de la seccion, una charla.
@@ -635,7 +799,12 @@ final class RadioSession {
             // Lo del historial va con "La radio recuerda": con la memoria apagada no se manda ningun titulo de lo que has escuchado.
             // Con picante o negro, las minis no reciben estos datos (las convertian en un parte del tiempo o en una ficha): solo las charlas, donde dan para una burla.
             let extrasAllowed = kind == .charla || RadioHumor.current == .mild
-            if extrasAllowed, RadioSettings.memoryEnabled, Int.random(in: 0..<10) < 4, let line = await RadioSongFacts.line(for: next) { extras.append(line) }
+            // "Por que suena": el motivo REAL de esta cancion (solo en "Sónar FM para ti"; los que salen del historial, solo con "La radio recuerda"). Sale tambien en
+            // las minis con picante o negro (es una frase corta, no una ficha); mitad de las charlas y tercio de las minis.
+            if let origin = self?.origins[RadioBlocklist.key(for: next)], !origin.history || RadioSettings.memoryEnabled, Int.random(in: 0..<(kind == .charla ? 2 : 3)) == 0 {
+                extras.append(origin.text)
+            }
+            if extras.isEmpty, extrasAllowed, RadioSettings.memoryEnabled, Int.random(in: 0..<10) < 4, let line = await RadioSongFacts.line(for: next) { extras.append(line) }
             if extrasAllowed, Int.random(in: 0..<4) == 0, let weather = RadioWorld.weatherLine() { extras.append(weather) }
             // La charla vuelve con un grito NUEVO (texto y voz de cada vez) sobre un golpe musical de Lyria; se prepara a la vez que la charla.
             // Solo una de cada tres charlas vuelve con grito (las secciones siempre): en todas cansaba.
@@ -1037,9 +1206,10 @@ final class RadioSession {
         topUps += 1
         let exclude = Set(np.queueSongs.map(\.videoId))
         let familiar = self.familiar
+        let epoch = queueEpoch
         Task { [weak self] in
             let built = await RadioPlanner.buildQueue(recipe: recipe, familiar: familiar, exclude: exclude, anchors: false)
-            guard let self, self.isActive else { return }
+            guard let self, self.isActive, self.queueEpoch == epoch else { return }
             self.toppingUp = false
             guard !built.songs.isEmpty else {
                 self.report("cola: no se pudieron añadir mas canciones")

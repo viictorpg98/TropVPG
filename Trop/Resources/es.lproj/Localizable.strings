@@ -56,6 +56,7 @@
 "Animated Artwork" = "Carátulas animadas";
 "Animated Artwork on Mobile Data" = "Carátulas animadas con datos móviles";
 "Animated Background" = "Fondo animado";
+"Another Vibe" = "Otro ambiente";
 "App volume" = "Volumen de la app";
 "Appearance" = "Apariencia";
 "Applies to buttons, highlights, and selected items." = "Se aplica a botones, resaltados y elementos seleccionados.";
@@ -114,8 +115,11 @@
 "Category" = "Categoría";
 "Center" = "Centro";
 "Centre Bass Swap" = "Intercambio de graves al centro";
+"Change" = "Cambiar";
+"Change Vibe" = "Cambiar ambiente";
 "Charts" = "Listas de éxitos";
 "Check your connection and try again." = "Revisa tu conexión e inténtalo de nuevo.";
+"Chill music to relax" = "Música tranquila para relajarme";
 "Chilled" = "Tranquilo";
 "Choose how the app follows your device appearance." = "Elige cómo sigue la app la apariencia de tu dispositivo.";
 "Choose the Points" = "Elegir los puntos";
@@ -154,6 +158,7 @@
 "Could not parse artist details" = "No se pudieron interpretar los detalles del artista";
 "Could not parse playlist details" = "No se pudieron interpretar los detalles de la lista de reproducción";
 "Could not parse podcast details" = "No se pudieron interpretar los detalles del pódcast";
+"Couldn't change the vibe. The radio keeps going." = "No se pudo cambiar el ambiente. La radio sigue como estaba.";
 "Couldn't find these songs on YouTube Music." = "No se han encontrado estas canciones en YouTube Music.";
 "Couldn't generate the voice." = "No se pudo generar la voz.";
 "Couldn't load Explore. Pull to retry." = "No se pudo cargar Explorar. Desliza hacia abajo para reintentar.";
@@ -280,6 +285,7 @@
 "Flow state" = "Estado de flujo";
 "Focus" = "Concentración";
 "Follow Volume" = "Graves con el volumen";
+"For example: chill reggaeton" = "Por ejemplo: reguetón tranquilo";
 "For you" = "Para ti";
 "Forgotten Favorites" = "Favoritas olvidadas";
 "Forgotten favorites" = "Favoritas olvidadas";
@@ -416,6 +422,7 @@
 "Lyrics Font Size" = "Tamaño de la letra";
 "Lyrics Providers" = "Proveedores de letras";
 "Lyrics not found" = "Letra no encontrada";
+"Made for You" = "Hecho para ti";
 "Manual" = "Manual";
 "March" = "Marzo";
 "Marked by You" = "Marcadas por ti";
@@ -459,7 +466,9 @@
 "Motivation" = "Motivación";
 "Move the points, or tap a part of the song, to choose where the first song is left and where the next one comes in. They snap to the nearest beat. Parts are named by their volume: the analysis cannot tell a verse from a chorus." = "Mueve los puntos, o toca una parte de la canción, para elegir dónde se deja la primera canción y por dónde entra la siguiente. Se ajustan al pulso más cercano. Las partes se nombran por su volumen: el análisis no distingue una estrofa de un estribillo.";
 "Music" = "Música";
+"Music Only" = "Solo música";
 "Music Under Voices" = "Música bajo las voces";
+"Music like %@" = "Música parecida a %@";
 "Music videos" = "Videoclips";
 "Music videos for you" = "Videoclips para ti";
 "Musical sleep" = "Dormir con música";
@@ -737,6 +746,10 @@
 "Smooth Crossfade" = "Fundido suave";
 "Society & Culture" = "Sociedad y cultura";
 "Solid" = "Sólido";
+"Something calm for the early hours" = "Algo tranquilo para la madrugada";
+"Something for the afternoon" = "Algo para la tarde";
+"Something for the night" = "Algo para la noche";
+"Something to start the day" = "Algo para arrancar el día";
 "Song" = "Canción";
 "Song options" = "Opciones de la canción";
 "Song title — e.g. Adele - Hello" = "Título de la canción — p. ej. Adele - Hello";
@@ -778,6 +791,7 @@
 "Style, size & explicit filter" = "Estilo, tamaño y filtro de contenido explícito";
 "Subscribe" = "Suscribirse";
 "Subscribed" = "Suscrito";
+"Suggestions" = "Sugerencias";
 "Surprise me" = "Sorpréndeme";
 "Sweethearts & romance" = "Enamorados y romance";
 "Swipe Artwork to Skip" = "Desliza la portada para saltar";
@@ -794,6 +808,7 @@
 "Sync this playlist with YouTube Music" = "Sincronizar esta lista con YouTube Music";
 "Syncs with your YouTube Music account. This cannot be changed later." = "Se sincroniza con tu cuenta de YouTube Music. No se podrá cambiar después.";
 "System" = "Sistema";
+"Sónar FM for You" = "Sónar FM para ti";
 "Sónar FM from This Song" = "Sónar FM desde esta canción";
 "TV & Film" = "Cine y televisión";
 "Talk" = "Hablan";
@@ -810,6 +825,7 @@
 "Thanks!" = "¡Gracias!";
 "The DJ is a session: start it from the DJ button in the player, from the queue menu or from the Home screen. While it is on, it sorts the next songs so they fit together (tempo and key) and mixes each song into the next at its natural exit, near the end of the last chorus, with a longer blend when the two songs match well. To move on earlier, press Next: it mixes into the next song straight away. Long songs and podcasts play in full. Mixes between songs that are not downloaded need Wi-Fi, or mobile data allowed in the AutoMix settings." = "El DJ es una sesión: inícialo desde el botón DJ del reproductor, desde el menú de la cola o desde el Inicio. Mientras está encendido, ordena las siguientes canciones para que encajen (tempo y tonalidad) y mezcla cada canción con la siguiente por su salida natural, cerca del final de su último estribillo, con una mezcla más larga cuando las dos casan bien. Para pasar antes, pulsa Siguiente: mezcla con la siguiente al momento. Las canciones largas y los podcasts suenan enteros. Las mezclas entre canciones sin descargar necesitan Wi-Fi, o datos móviles permitidos en los ajustes de AutoMix.";
 "The DJ is on. Tap to stop it." = "El DJ está encendido. Toca para pararlo.";
+"The best of %@" = "Lo mejor de %@";
 "The country controls the region used for YouTube Music requests." = "El país controla la región que se usa en las peticiones a YouTube Music.";
 "The hosts join in, starting with this song" = "Los locutores entran, empezando por esta canción";
 "The limit is an estimate based on what this app generates, not on what Google charges. When it is reached, the radio keeps playing music without voices." = "El tope es una estimación de lo que genera esta app, no de lo que cobra Google. Al alcanzarlo, la radio sigue con música sin voces.";
@@ -824,6 +840,7 @@
 "These songs are still being analyzed. The preview appears when they are ready." = "Estas canciones aún se están analizando. La vista previa aparece cuando estén listas.";
 "This permanently deletes all offline tracks from your device." = "Esto elimina de forma permanente todas las canciones sin conexión de tu dispositivo.";
 "This week" = "Esta semana";
+"Throwback hits from the 2000s" = "Éxitos de los 2000";
 "Title" = "Título";
 "To" = "A";
 "Today" = "Hoy";
@@ -849,6 +866,7 @@
 "Try again later." = "Inténtalo de nuevo más tarde.";
 "Try something chilled" = "Prueba algo tranquilo";
 "Turn Off Shuffle" = "Desactivar aleatorio";
+"Type a Vibe…" = "Escribir un ambiente…";
 "URL" = "URL";
 "Unlike" = "Quitar Me gusta";
 "Unmark" = "Quitar marca";
@@ -857,6 +875,7 @@
 "Unpredictable" = "Imprevisible";
 "Unsubscribe" = "Cancelar suscripción";
 "Unsubscribe from this podcast" = "Cancelar la suscripción a este pódcast";
+"Upbeat music to get moving" = "Música animada para ponerme en marcha";
 "Use Backup Voice at the Limit" = "Usar la voz de reserva al llegar al límite";
 "Use cellular data" = "Usar datos móviles";
 "Use suggestion" = "Usar sugerencia";
@@ -881,6 +900,7 @@
 "Voice limit reached: music only until the daily reset (9:00 in Spain)." = "Cupo de voz agotado: solo música hasta el reinicio diario (9:00 en España).";
 "Voice requests today: %d" = "Peticiones de voz hoy: %d";
 "Volume" = "Volumen";
+"Wait for the segment to finish." = "Espera a que acabe la sección.";
 "Waiting for login…" = "Esperando el inicio de sesión…";
 "Watching" = "Viendo";
 "Waveform Progress Bar" = "Barra de progreso con onda";
@@ -889,6 +909,7 @@
 "Weather Report" = "El tiempo";
 "What AutoMix Learned" = "Lo que AutoMix ha aprendido";
 "What the app left out on its own: long songs heard at night, or words about sleeping in the title. It fills up as you use For You and the widgets. If it got one wrong, tap “It's Not for Sleeping”." = "Lo que la app ha dejado fuera por su cuenta: canciones largas oídas de noche o con palabras de dormir en el título. Se va llenando según usas Para ti y los widgets. Si se ha equivocado con alguna, pulsa «No es de dormir».";
+"What vibe do you want?" = "¿Qué ambiente quieres?";
 "When off, searches and playback are not recorded locally." = "Si está desactivado, las búsquedas y reproducciones no se guardan en el dispositivo.";
 "When storage is low (under 3 GB), removes downloads you haven't played in 3 months. Songs you've liked are never removed. Needs Track Play History turned on." = "Cuando queda poco espacio (menos de 3 GB), borra las descargas que llevas 3 meses sin escuchar. Las canciones que te gustan nunca se borran. Necesita tener activado el historial de reproducciones.";
 "When the mix ends. Early: right after the last chorus (up to 30 s before the end). Balanced: never earlier than 15 s before the end of the music. Late: at the very end of the song. The intro of the next song is always skipped." = "Cuándo acaba la mezcla. Pronto: justo tras el último estribillo (hasta 30 s antes del final). Equilibrado: nunca antes de los últimos 15 s de la música. Tarde: en el final de la canción. La intro de la siguiente canción siempre se salta.";

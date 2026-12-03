@@ -43,6 +43,10 @@ struct RadioScreenView: View {
     @State private var visible = false
     @ScaledMetric(relativeTo: .largeTitle) private var frequencySize: CGFloat = 46
     @AppStorage(RadioSettings.sectionsKey) private var sectionsOn = true
+    @AppStorage(RadioSettings.musicOnlyKey) private var musicOnly = false
+    @State private var suggestions: [String] = []
+    @State private var showVibeAlert = false
+    @State private var vibeText = ""
 
     /// Las animaciones solo corren con la pestaña a la vista y sin "Reducir movimiento".
     private var animate: Bool { visible && !reduceMotion }
@@ -58,6 +62,7 @@ struct RadioScreenView: View {
                         hostsRow
                         bubble
                         rundown
+                        if !radio.isActive { startBlock }
                         if !recents.isEmpty { recentsBlock }
                     }
                     .padding(.horizontal, 16)
@@ -81,11 +86,21 @@ struct RadioScreenView: View {
             .onAppear {
                 visible = true
                 refresh()
+                if suggestions.isEmpty { Task { await loadSuggestions() } }
             }
             .onDisappear { visible = false }
             .onChange(of: radio.isActive) { refresh() }
             .onChange(of: radio.isStarting) { refresh() }
             .sheet(isPresented: $showSettings, onDismiss: { refresh() }, content: { RadioQuickSettingsSheet() })
+            .alert("What vibe do you want?", isPresented: $showVibeAlert) {
+                TextField("For example: chill reggaeton", text: $vibeText)
+                Button("Change") {
+                    let text = vibeText
+                    vibeText = ""
+                    changeVibe(text)
+                }
+                Button("Cancel", role: .cancel) { vibeText = "" }
+            }
         }
     }
 
@@ -260,10 +275,20 @@ struct RadioScreenView: View {
                 .buttonStyle(.plain)
                 .disabled(radio.isStarting)
             if radio.isActive {
+                Menu {
+                    vibeMenu
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.title3)
+                        .frame(width: 52, height: 52)
+                        .background(Circle().fill(Color(.systemGray5)))
+                        .foregroundStyle(Color.primary)
+                }
+                .disabled(radio.isStarting)
+                .accessibilityLabel(Text("Change Vibe"))
                 Button {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    guard !radio.isStarting else { return }
-                    Task { await radio.begin() }
+                    changeVibe(nil)
                 } label: {
                     Image(systemName: "mic.fill")
                         .font(.title3)
@@ -317,7 +342,11 @@ struct RadioScreenView: View {
         Button {
             guard !radio.isStarting else { return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            Task { await radio.begin(request: text) }
+            if radio.isActive {
+                changeVibe(text)
+            } else {
+                Task { await radio.begin(request: text) }
+            }
         } label: {
             Text(verbatim: text)
                 .font(.subheadline)
@@ -330,6 +359,88 @@ struct RadioScreenView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Empezar y cambiar de ambiente
+
+    /// Radio apagada: "Sónar FM para ti" de un toque y tres ideas para empezar.
+    private var startBlock: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                guard !radio.isStarting else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                Task { await radio.beginForYou() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(settings.accentColor)
+                    Text("Sónar FM for You")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Capsule().fill(Color(.systemGray5)))
+                .foregroundColor(.primary)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(radio.isStarting)
+            .opacity(radio.isStarting ? 0.6 : 1)
+            if !suggestions.isEmpty {
+                Text("Suggestions")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions, id: \.self) { text in
+                            recentChip(text)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// El menu de la radio en el aire: otro ambiente al azar, escribir uno, las tres ideas y "Solo musica".
+    @ViewBuilder private var vibeMenu: some View {
+        Button {
+            let current = radio.currentSummary
+            let options = suggestions.isEmpty ? RadioPlanner.suggestions(artists: []) : suggestions
+            changeVibe(options.filter { $0 != current }.randomElement() ?? options.randomElement())
+        } label: {
+            Label("Another Vibe", systemImage: "shuffle")
+        }
+        Button {
+            showVibeAlert = true
+        } label: {
+            Label("Type a Vibe…", systemImage: "keyboard")
+        }
+        if !suggestions.isEmpty {
+            Divider()
+            ForEach(suggestions, id: \.self) { text in
+                Button {
+                    changeVibe(text)
+                } label: {
+                    Text(verbatim: text)
+                }
+            }
+        }
+        Divider()
+        Toggle(isOn: $musicOnly) {
+            Label("Music Only", systemImage: "speaker.slash")
+        }
+    }
+
+    /// Cambia el ambiente con la radio en el aire (sin pararla): `nil` = por voz.
+    private func changeVibe(_ text: String?) {
+        guard radio.isActive, !radio.isStarting else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { await radio.changeVibe(text) }
+    }
+
+    private func loadSuggestions() async {
+        let taste = await RadioPlanner.taste()
+        suggestions = RadioPlanner.suggestions(artists: taste.artists)
     }
 
     // MARK: - Textos

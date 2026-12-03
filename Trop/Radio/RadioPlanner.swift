@@ -27,6 +27,8 @@ struct RadioRecipe {
 struct RadioTaste {
     let text: String
     let familiar: [SongItem]
+    /// Los artistas que mas escucha (de mas a menos), para las sugerencias y para "Sónar FM para ti".
+    var artists: [String] = []
 }
 
 /// Las canciones a las que has dicho "Esto no, en la radio" (solo afecta a la radio).
@@ -112,7 +114,127 @@ enum RadioPlanner {
         }
         let top = weights.sorted { $0.value > $1.value }.prefix(8).compactMap { names[$0.key] }
         let text = top.isEmpty ? "" : "GUSTOS DE LA PERSONA: artistas que mas escucha: " + top.joined(separator: ", ") + "."
-        return RadioTaste(text: text, familiar: profile.familiar.map { $0.song })
+        return RadioTaste(text: text, familiar: profile.familiar.map { $0.song }, artists: top)
+    }
+
+    // MARK: - Sonar FM para ti
+
+    /// La radio de "Sónar FM para ti": que suena y POR QUE (el origen real de cada cancion, que los locutores pueden contar).
+    struct ForYou {
+        var songs: [SongItem]
+        /// Por clave de titulo y artista (`RadioBlocklist.key`): la frase con el motivo y si sale de tu historial (solo se usa con "La radio recuerda").
+        var origins: [String: (text: String, history: Bool)]
+        var recipe: RadioRecipe
+        var requests: Int
+        var liked: Int
+        var forgotten: Int
+        var fresh: Int
+    }
+
+    private static func isNewReleasesTitle(_ title: String) -> Bool {
+        let value = title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        return value.contains("new release") || value.contains("novedades") || value.contains("nuevos lanzamientos")
+    }
+
+    /// Canciones de la seccion de novedades del inicio de YouTube Music (hasta 4): las canciones sueltas tal cual y, de los albumes o sencillos, la primera cancion
+    /// de como mucho 2 (cada una es una peticion mas). Una sola pagina del inicio y 8 s como mucho; sin conexion o si falla, nada.
+    private static func newReleaseSongs() async -> (songs: [SongItem], requests: Int) {
+        await SonarMix.prepareSession()
+        guard NetworkMonitor.shared.hasConnection else { return ([], 0) }
+        let found = await SonarMix.withTimeout(seconds: 8) { () async -> (songs: [SongItem], requests: Int)? in
+            guard let json = try? await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home"),
+                  let page = HomePageParser.parseHomePage(from: json) else { return nil }
+            var requests = 1
+            guard let section = page.sections.first(where: { isNewReleasesTitle($0.title) }) else { return (songs: [], requests: requests) }
+            var songs: [SongItem] = []
+            var albums = 0
+            for item in section.items {
+                if songs.count >= 4 { break }
+                switch item {
+                case .song(let song):
+                    songs.append(song)
+                case .album(let album):
+                    guard albums < 2, let playlistId = album.playlistId else { continue }
+                    albums += 1
+                    requests += 1
+                    if let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId, maxPages: 1),
+                       let renderer = rows.first?["musicResponsiveListItemRenderer"] as? [String: Any],
+                       let song = SongItem.from(renderer) {
+                        songs.append(song)
+                    }
+                default:
+                    continue
+                }
+            }
+            return (songs: songs, requests: requests)
+        }
+        return found ?? (songs: [], requests: 1)
+    }
+
+    /// La cola de "Sónar FM para ti": tus conocidas (la mitad), favoritas con "me gusta" que llevas mas de 2 meses sin poner (un tercio) y novedades del inicio de
+    /// YouTube Music (alguna). Cada cancion lleva su motivo REAL. `nil` si salen menos de 5 canciones.
+    static func forYou(taste: RadioTaste) async -> ForYou? {
+        var seen = Set<String>()
+        func unseen(_ songs: [SongItem]) -> [SongItem] {
+            songs.filter { usable($0) && seen.insert($0.videoId).inserted }
+        }
+        let known = Array(unseen(taste.familiar.shuffled()).prefix(30))
+        let forgottenEntities = (try? await DatabaseService.shared.fetchForgottenFavorites(days: 60, limit: 30)) ?? []
+        let forgotten = Array(unseen(forgottenEntities.map { SongItem(entity: $0) }.shuffled()).prefix(10))
+        let released = await newReleaseSongs()
+        let fresh = Array(unseen(released.songs).prefix(4))
+
+        var origins: [String: (text: String, history: Bool)] = [:]
+        func note(_ songs: [SongItem], _ reason: String, history: Bool) {
+            for song in songs { origins[RadioBlocklist.key(for: song)] = (text: "«\(song.title)»: " + reason, history: history) }
+        }
+        note(known, "la radio la ha elegido para ti porque es de tus conocidas, segun el historial de la app.", history: true)
+        note(forgotten, "la radio la ha elegido para ti porque es una favorita tuya (le diste me gusta) y llevas mas de dos meses sin ponerla.", history: true)
+        note(fresh, "la radio la ha elegido para ti como novedad: sale en las novedades del inicio de YouTube Music.", history: false)
+
+        // Tres de tus conocidas, dos olvidadas y una novedad por vuelta (sin repetir artista en tres seguidas).
+        let songs = compose(search: known, radio: forgotten, familiar: fresh)
+        guard songs.count >= 5 else { return nil }
+        let knownIds = Set(known.map(\.videoId))
+        let forgottenIds = Set(forgotten.map(\.videoId))
+        let freshIds = Set(fresh.map(\.videoId))
+        // La receta sirve para ampliar la cola luego (busquedas y artistas de lo que mas escuchas); sin `request` el filtro de Gemini no toca tus favoritas.
+        let recipe = RadioRecipe(
+            summary: NSLocalizedString("Made for You", comment: ""),
+            searches: Array(taste.artists.prefix(3)),
+            artists: taste.artists,
+            songs: [],
+            avoid: [],
+            confidence: 1,
+            usesTaste: true
+        )
+        return ForYou(
+            songs: songs, origins: origins, recipe: recipe, requests: released.requests,
+            liked: songs.filter { knownIds.contains($0.videoId) }.count,
+            forgotten: songs.filter { forgottenIds.contains($0.videoId) }.count,
+            fresh: songs.filter { freshIds.contains($0.videoId) }.count
+        )
+    }
+
+    /// Tres ideas para empezar (sin gastar nada): una de tu artista mas escuchado, otra de otro y una del momento del dia. Sin historial, ideas generales.
+    static func suggestions(artists: [String], hour: Int = Calendar.current.component(.hour, from: Date())) -> [String] {
+        var result: [String] = []
+        if let first = artists.first {
+            result.append(String(format: NSLocalizedString("Music like %@", comment: ""), first))
+        }
+        if artists.count > 2 {
+            result.append(String(format: NSLocalizedString("The best of %@", comment: ""), artists[2]))
+        }
+        switch hour {
+        case 5..<12: result.append(NSLocalizedString("Something to start the day", comment: ""))
+        case 12..<19: result.append(NSLocalizedString("Something for the afternoon", comment: ""))
+        case 19..<24: result.append(NSLocalizedString("Something for the night", comment: ""))
+        default: result.append(NSLocalizedString("Something calm for the early hours", comment: ""))
+        }
+        for generic in ["Chill music to relax", "Upbeat music to get moving", "Throwback hits from the 2000s"] where result.count < 3 {
+            result.append(NSLocalizedString(generic, comment: ""))
+        }
+        return Array(result.prefix(3))
     }
 
     // MARK: - Receta
@@ -161,7 +283,7 @@ enum RadioPlanner {
     }
 
     /// El audio con el que los locutores confirman lo que van a poner (1 o 2 locutores, formato distinto cada vez). `nil` si no se puede.
-    static func confirmationClip(spoken: String, recipe: RadioRecipe) async -> RadioClip? {
+    static func confirmationClip(spoken: String, recipe: RadioRecipe, note: String? = nil) async -> RadioClip? {
         let format = drawFormat()
         let twoVoices = Bool.random()
         let first = Bool.random() ? "Pitirre" : "Chuleta"
@@ -172,16 +294,38 @@ enum RadioPlanner {
         var notice = ""
         // Si el ultimo intento solo falla por la apertura o una muletilla (no por el numero de turnos ni por la forma), se usa antes que quedarse sin confirmacion.
         var acceptable: [RadioTurn]?
-        for _ in 0..<2 {
-            var prompt = "LO QUE DIJO LA PERSONA: \(spoken)\nLO QUE SE VA A PONER: \(recipe.summary)\n"
+        // Si Google bloquea el texto, se reintenta una vez con la ficha suave y SIN lo que dijo la persona (que puede llevar el titulo de una cancion).
+        var mild = false
+        var lastProblems: [String] = []
+        for _ in 0..<3 {
+            var prompt: String
+            if mild {
+                let safe = spoken.contains("«") ? "musica parecida a la cancion que ha elegido" : recipe.summary
+                prompt = "LO QUE SE VA A PONER: \(safe)\n"
+            } else {
+                prompt = "LO QUE DIJO LA PERSONA: \(spoken)\nLO QUE SE VA A PONER: \(recipe.summary)\n"
+            }
             if recipe.confidence < 0.6 {
                 prompt += "La peticion no estaba clara: confirma que vas con lo que mas le suele gustar a la persona, sin preguntar nada.\n"
             }
+            if let note { prompt += note + "\n" }
             prompt += "CONFIRMACION: \(who)\nFORMATO: \(confirmationFormats[format] ?? "")"
             prompt += RadioHistory.promptBlock(count: 6) + notice
-            guard let json = try? await Gemini.text(
-                system: RadioContent.ficha + "\n\n" + confirmationRules, prompt: prompt, temperature: 1.0, timeout: 8
-            ) else { return nil }
+            let json: String
+            do {
+                json = try await Gemini.text(
+                    system: (mild ? RadioContent.fichaWith(humor: .mild) : RadioContent.ficha) + "\n\n" + confirmationRules,
+                    prompt: prompt, temperature: 1.0, timeout: 8
+                )
+            } catch {
+                let blocked = (error as? Gemini.Failure)?.isBlocked ?? false
+                PlaybackReport.record("radio: confirmacion: el texto fallo (\(error.localizedDescription))\(blocked && !mild ? "; se reintenta en suave y sin lo pedido" : "")")
+                if blocked, !mild {
+                    mild = true
+                    continue
+                }
+                return nil
+            }
             let turns = RadioContent.parseTurns(json)
             var problems: [String] = []
             if turns.count != (twoVoices ? 2 : 1) { problems.append("numero de turnos") }
@@ -195,6 +339,7 @@ enum RadioPlanner {
                 RadioHistory.add(turns)
                 return await RadioVoice.clip(turns)
             }
+            lastProblems = problems
             let soft: Set<String> = ["muletilla prohibida", "empieza como una anterior"]
             if turns.count == (twoVoices ? 2 : 1), Set(problems).isSubset(of: soft) { acceptable = turns }
             notice = "\n\nEL INTENTO ANTERIOR FALLO POR: " + problems.joined(separator: "; ") + ". Corrigelo."
@@ -203,6 +348,7 @@ enum RadioPlanner {
             RadioHistory.add(acceptable)
             return await RadioVoice.clip(acceptable)
         }
+        PlaybackReport.record("radio: confirmacion: ningun intento valio (\(lastProblems.joined(separator: ", ")))")
         return nil
     }
 
