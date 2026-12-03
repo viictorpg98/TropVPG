@@ -184,7 +184,6 @@ enum RadioContent {
     nonisolated(unsafe) private static var spicyMiniDeck: [String] = []
     nonisolated(unsafe) private static var spicyCharlaDeck: [String] = []
     nonisolated(unsafe) private static var darkCharlaDeck: [String] = []
-    nonisolated(unsafe) private static var darkMiniDeck: [String] = []
     nonisolated(unsafe) private static var topicDeck: [String] = []
     nonisolated(unsafe) private static var maniaDeck: [String] = []
     nonisolated(unsafe) private static var miniHourDeck: [String] = []
@@ -494,8 +493,6 @@ enum RadioContent {
                     purpose = draw(&miniHourDeck, from: miniHourFormats)
                 } else if level == .mild {
                     purpose = draw(&miniDeck, from: miniFormats)
-                } else if level == .dark {
-                    purpose = draw(&darkMiniDeck, from: RadioHumor.miniFormats + RadioHumor.darkMiniFormats)
                 } else {
                     purpose = draw(&spicyMiniDeck, from: RadioHumor.miniFormats)
                 }

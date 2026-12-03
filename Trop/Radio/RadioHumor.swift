@@ -35,19 +35,7 @@ enum RadioHumor {
     """
 
     private static let dark = """
-    NIVEL NEGRO (OBLIGATORIO en todo lo que se diga): ademas, humor macabro, nihilista y absurdo: muertes comicas e INVENTADAS, apocalipsis, miseria, culpa, empresas malvadas, finales siniestros y lo peor de la naturaleza humana contado con total naturalidad y con detalles concretos. No basta con un adjetivo oscuro: tiene que ser oscuro de verdad (mas Grand Theft Auto o Black Mirror que comedia familiar).
-    """
-
-    /// Solo con el nivel negro, al final de las reglas de una pieza entre canciones: el remate macabro es OBLIGATORIO y manda sobre lo de "humor de lo mas conocido".
-    private static let darkPieceRule = """
-
-    NIVEL NEGRO (OBLIGATORIO en ESTA pieza, sin excepcion): el REMATE tiene que ser macabro, nihilista o siniestro, contado con total naturalidad y con un detalle concreto (una cifra, un objeto, un nombre inventado): una muerte absurda de alguien INVENTADO, un apocalipsis cotidiano, una empresa o institucion malvada, un final siniestro, miseria, culpa o lo peor de la naturaleza humana. Un chiste suave con un adjetivo oscuro NO vale. Esto manda sobre lo de "humor juvenil y de lo mas conocido": puedes partir de algo cotidiano, pero el giro final es OSCURO. Si la ultima linea es la presentacion de la cancion, que lleve ella el giro macabro (o que el remate macabro vaya justo antes). Respeta siempre los LIMITES de la ficha: la muerte y la miseria son de personajes INVENTADOS, de los propios locutores o de la sociedad en general, nunca de personas reales, grupos ni victimas reales, y nada de suicidio.
-    """
-
-    /// Solo con el nivel negro, al final de las reglas de una seccion (con datos reales, mensajes de oyentes u horoscopo).
-    private static let darkSectionRule = """
-
-    NIVEL NEGRO (OBLIGATORIO en ESTA seccion, sin excepcion): el REMATE FINAL (la ultima linea de los locutores) y ademas AL MENOS OTRA pulla intermedia tienen que ser macabros, nihilistas o siniestros, con un detalle concreto (una cifra, un objeto, un nombre inventado): una muerte absurda de alguien INVENTADO, un apocalipsis cotidiano, una empresa malvada, miseria, culpa o un final siniestro. Un chiste suave con un adjetivo oscuro NO vale: tiene que ser oscuro de verdad. Lo macabro va SIEMPRE sobre lo INVENTADO (los propios locutores, una situacion imaginaria, la sociedad en general), nunca sobre las victimas, muertos o heridos de los datos ni sobre personas reales. En el horoscopo: sin salud ni muerte; destinos siniestros, traiciones, deudas eternas y apocalipsis cotidianos. Esto manda sobre lo de "humor juvenil y de lo mas conocido".
+    NIVEL NEGRO (su forma de ser): Pitirre y Chuleta son dos personas normales, de las que hablan de lo que les pasa y de lo que tienen delante, y su humor es negro y nihilista, como el de las radios de Grand Theft Auto. Lo oscuro les sale solo, cuando la conversacion lo trae y con total naturalidad, sin avisar de que es un chiste negro. Nadie les pide cuota: hay piezas enteras sin nada oscuro, otras con un comentario de pasada y alguna mas negra. Jamas se fuerza ni se pega un remate macabro que no venga a cuento: si no sale solo, no sale. Cuando sale, es oscuro de verdad (muertes absurdas INVENTADAS, apocalipsis cotidiano, miseria, culpa, empresas malvadas, lo peor de la naturaleza humana), no un adjetivo oscuro pegado a un chiste suave.
     """
 
     private static let limits = """
@@ -72,6 +60,7 @@ enum RadioHumor {
     - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 premisas distintas y concretas (con un nombre inventado, una cifra, un objeto o una marca muy famosa o ficticia). Elige la MAS CONCRETA y graciosa (la que lleve un detalle preciso: una cifra, un objeto, una hora; no una comparacion vaga), desarrollala con escalada y pon el remate en la ULTIMA linea. Si la pieza es de UNA sola frase, el chiste entero cabe en esa frase: una escena concreta, no un juego de palabras con el titulo de la cancion. Si el PLAN es presentar la cancion sin chiste, "ideas" va vacio.
     - Humor juvenil y de lo MAS conocido (movil, redes, trabajo, parejas, futbol, videojuegos, series, fiesta, dinero, marcas famosas) con un giro absurdo o exagerado. Nada de historia, cultura, arte ni datos curiosos.
     - Cada linea aporta algo: un detalle nuevo, una pulla ingeniosa o una reaccion con gracia. Prohibidas las replicas de relleno ("aja", "¿en serio?", "no me digas") salvo que sean el remate. No se explican los chistes.
+    - COHERENCIA: cada linea continua o responde a la anterior, y lo que dice se entiende leido solo (nada de saltos de tema, de frases sin sentido ni de remates sin relacion con lo que se estaba contando). Es radio natural: dos colegas que se escuchan.
     - EN UNA PIEZA CORTA con una escena o una queja, la segunda linea AÑADE el detalle peor o un giro absurdo (nunca una opinion generica del tipo "necesitas terapia"), y la presentacion de la cancion sale de lo anterior, no es un anuncio suelto pegado al final. La emisora, solo si encaja.
     - PRESENTAR LA CANCION CAMBIA CADA VEZ: a veces una pregunta, a veces un contraste, un "y ahora..." o solo su nombre con una reaccion corta. NO cierres siempre con una orden del tipo "escucha «X»", "pon «X»" o "dale a «X»": casi nunca. PROHIBIDO el patron "Para [problema], entra/suena/nos suelta [artista] con «cancion»" y "pues para olvidarlo...": se ha gastado, no lo uses.
     - NO reacciones SIEMPRE a como suena la cancion anterior. Los chistes de que "me ha dejado los oidos, el cuerpo, los huesos o el cerebro hechos polvo" (tímpanos, columna, subwoofer, neuronas) casi nunca: busca otro tema (lo cotidiano, la zona, la persona que escucha).
@@ -94,7 +83,7 @@ enum RadioHumor {
     - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 chistes posibles sobre los datos (con detalles concretos: un nombre inventado, una cifra, un objeto) y elige el mejor para el remate de la seccion; cada dato lleva su pulla corta y el mejor chiste va al final.
     - Humor juvenil y de lo MAS conocido (movil, redes, trabajo, parejas, futbol, videojuegos, series, fiesta, dinero, marcas famosas), nunca de cultura ni de historia: si un dato es de historia lejana o muy culto, resumelo en una frase y pasa al siguiente.
     - No atribuyas frases ni acciones inventadas a personas reales con nombre; el humor va sobre la situacion, lo absurdo o la reaccion de los locutores. Sin insultos a personas reales con nombre. Si toca politica, se pica a todos por igual. Nada de bromas con muertes, accidentes, violencia ni victimas REALES de los datos: si un dato es asi, usa otro. Tampoco bromas con lesiones de deportistas con nombre, ni reales ni hipoteticas.
-    - Cada linea aporta algo (un dato, una pulla ingeniosa o una reaccion con gracia): prohibidas las replicas de relleno. Frases cortas (maximo 18 palabras), como dos colegas hablando. Sin descripciones entre parentesis; para una risa usa la etiqueta <laugh> (maximo dos).
+    - Cada linea aporta algo (un dato, una pulla ingeniosa o una reaccion con gracia): prohibidas las replicas de relleno. Frases cortas (maximo 18 palabras), como dos colegas hablando. COHERENCIA: cada linea continua o responde a la anterior y se entiende leida sola (nada de saltos de tema ni de remates sin relacion con el dato). Sin descripciones entre parentesis; para una risa usa la etiqueta <laugh> (maximo dos).
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Prohibido decir "wepa". La jerga puertorriqueña, con moderacion y sin cerrar siempre con ella. Los locutores son boricuas: hablan de USTEDES ("suelten", "pongan"), nunca de vosotros ("soltad", "poned", "sois").
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es animado, burlon, sarcasmo, calido, tranquilo o ningun tono. "grito", "susurro" e "incredulo" casi nunca, solo cuando el contenido lo pida de verdad, y "emocionado" solo si pasa algo emocionante. Nadie chilla en una conversacion normal.
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
@@ -127,23 +116,13 @@ enum RadioHumor {
 
     /// Las reglas de las piezas para este nivel (`nil` en suave: valen las de siempre).
     static func pieceRules(for level: RadioHumorLevel) -> String? {
-        switch level {
-        case .mild: return nil
-        case .spicy: return pieceRulesText
-        case .dark: return pieceRulesText + darkPieceRule
-        }
+        level == .mild ? nil : pieceRulesText
     }
 
     /// Las reglas de una seccion para este nivel (`nil` en suave); `listeners`: los mensajes de oyentes.
     static func sectionRules(for level: RadioHumorLevel, listeners: Bool) -> String? {
         guard level != .mild else { return nil }
-        let own = listeners ? listenerRulesText : sectionRulesText
-        return level == .dark ? own + darkSectionRule : own
-    }
-
-    /// Las reglas del horoscopo absurdo para este nivel (suave: las de siempre, que pone quien llama).
-    static func fictionText(for level: RadioHumorLevel) -> String {
-        level == .dark ? fictionRules + darkSectionRule : fictionRules
+        return listeners ? listenerRulesText : sectionRulesText
     }
 
     // MARK: - Ejemplos (solo de estructura)
@@ -196,23 +175,9 @@ enum RadioHumor {
     /// Solo con el nivel negro: se añaden a los de arriba.
     static let darkCharlaFormats = [
         "una historia macabra y absurda INVENTADA (un negocio, un vecino, un invento) contada con total naturalidad y un final siniestro",
-        "un anuncio de servicio publico siniestro, de una institucion INVENTADA, con recomendaciones absurdamente inutiles",
-        "unos vecinos INVENTADOS (un tal Brayan, una tal Yaritza) cuentan con total naturalidad lo peor que ha pasado en su edificio (el ascensor, la comunidad, una mudanza), y cada detalle es mas siniestro que el anterior hasta un final macabro",
-        "un anuncio de una empresa INVENTADA con un producto o servicio que parece normal y cuya letra pequeña revela algo siniestro y concreto (una cifra, una clausula, un precio)",
-        "un parte del fin del mundo dado con total calma, como si fuera el trafico o el tiempo, con cifras exactas y un detalle absurdo y siniestro",
-        "uno confiesa algo terrible e INVENTADO que hizo (en una oficina, una boda, una mudanza) como si fuera una anecdota graciosa, y el otro le pide mas detalles, cada vez peores",
-        "los consejos de supervivencia o de autoayuda de un gurú INVENTADO, cada uno peor y mas siniestro que el anterior, dichos con total seguridad",
-        "una leyenda urbana siniestra e INVENTADA de un barrio o un pueblo de la zona, contada con detalle y con un final de cuento de terror"
+        "un anuncio de servicio publico siniestro, de una institucion INVENTADA, con recomendaciones absurdamente inutiles"
     ]
 
-    /// Solo con el nivel negro, para las minis (una o dos frases): se añaden a los de las minis picantes.
-    static let darkMiniFormats = [
-        "una escena siniestra de UNA frase, con una cifra o un objeto precisos (una muerte absurda de alguien INVENTADO, una empresa malvada), contada con total naturalidad, y la presentacion de la siguiente sale de ahi",
-        "un anuncio de servicio publico siniestro y brevisimo de una institucion INVENTADA, y anuncia la siguiente",
-        "una amenaza macabra pero inofensiva de un locutor al otro, con un detalle muy concreto, y anuncia la siguiente",
-        "un parte del fin del mundo de una o dos frases, dicho con total calma, y anuncia la siguiente",
-        "una confesion nihilista de un locutor sobre su vida (su trabajo, su coche, su ultima cita) con un detalle preciso y un final siniestro, y anuncia la siguiente"
-    ]
 
     /// Lo que se le pide a cada seccion segun el nivel (se añade a su instruccion). Vacio en suave.
     static func sectionTone(_ kind: RadioSectionKind, level: RadioHumorLevel) -> String {
@@ -240,12 +205,7 @@ enum RadioHumor {
         case .whatsapp:
             text = "TONO: los oyentes inventados pueden ser unos chalados: mensajes desquiciados, pesados, groseros o absurdos (siempre inventados) que empeoran frase a frase, y los locutores los desprecian con cariño. La nota de voz tambien."
         }
-        if level == .dark {
-            text += " Nivel NEGRO (OBLIGATORIO): el remate final y al menos otra pulla intermedia son macabros, nihilistas o siniestros, sobre algo INVENTADO (nunca sobre las victimas o los muertos de los datos)."
-            if kind == .anuncios {
-                text += " La LETRA PEQUEÑA tiene que ser BRUTAL: una clausula macabra y concreta (muertes absurdas de gente INVENTADA, deudas eternas, cesion de organos o del alma, empresas malvadas)."
-            }
-        }
+        if level == .dark { text += " Si surge, pueden soltar algo macabro o nihilista sobre algo INVENTADO, sin forzarlo." }
         return "\n\n" + text
     }
 }
