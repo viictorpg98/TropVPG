@@ -384,30 +384,29 @@ final class RadioSession {
             PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
             return
         }
-        // No se toca la cola en mitad de una mezcla de AutoMix ni de un corte de seccion (hasta 20 s de espera).
-        var waited = 0
-        while isActive, AutoMixEngine.shared.isActive || breakActive, waited < 40 {
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            waited += 1
-        }
-        guard isActive, !breakActive, !AutoMixEngine.shared.isActive, np.queueSongs.indices.contains(np.queueIndex) else {
-            report("cambio de ambiente: habia una mezcla o una seccion en marcha; la radio sigue como estaba")
-            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
+        guard isActive, np.queueSongs.indices.contains(np.queueIndex) else {
+            report("cambio de ambiente: la radio ya no estaba en el aire; no se toca la cola")
             return
         }
-        // La cancion que suena se queda y lo que viene detras es nuevo (sin reiniciarla, como en "desde esta cancion").
-        let head = Array(np.queueSongs.prefix(np.queueIndex + 1))
+        // La cancion que suena se queda y lo que viene detras es nuevo (sin reiniciarla, como en "desde esta cancion"). Si hay una mezcla de AutoMix armada o un corte de
+        // seccion en marcha, tambien se queda la siguiente (esa mezcla o ese corte ya cuentan con ella): el ambiente nuevo empieza una cancion mas tarde.
+        let keepNext = AutoMixEngine.shared.isActive || breakActive
+        let head = Array(np.queueSongs.prefix(min(np.queueSongs.count, np.queueIndex + (keepNext ? 2 : 1))))
         np.queueSongs = head + built.songs
         np.persistQueueState()
         np.applyAudioVersions()
-        AutoMixEngine.shared.replan()
+        if keepNext {
+            report("cambio de ambiente: la siguiente se queda (mezcla o seccion en marcha)")
+        } else {
+            AutoMixEngine.shared.replan()
+            ready = [:]
+        }
         for queued in built.songs {
             radioIds.insert(queued.videoId)
             radioKeys.insert(RadioBlocklist.key(for: queued))
         }
         recipe = newRecipe
         origins = [:]
-        ready = [:]
         topUps = 0
         toppingUp = false
         queueEpoch += 1

@@ -296,17 +296,31 @@ enum RadioContent {
         return regexHit(closerPattern, last.text)
     }
 
-    /// ¿Cuenta cuantas veces ha escuchado la persona algo sin que ese numero venga en los datos reales (`realText`)? Con el numero tal cual en los datos, vale.
+    /// La frase habla de poner o escuchar musica (la mentira es "la has escuchado 7 veces esta semana"; "lo intente cinco veces esta mañana" no lo es).
+    private static let listeningVerbPattern = try? NSRegularExpression(
+        pattern: "escuch|\\bpus(?:iste|o|imos)\\b|\\bpon(?:es|e|emos)\\b|reproduc|\\bson[oó]\\b|\\bsuena|o[ií]ste|\\bo[ií]do\\b",
+        options: [.caseInsensitive]
+    )
+    private static let countWords: [String: String] = [
+        "un par de": "2", "dos": "2", "tres": "3", "cuatro": "4", "cinco": "5", "seis": "6", "siete": "7", "ocho": "8", "nueve": "9",
+        "diez": "10", "once": "11", "doce": "12", "quince": "15", "veinte": "20", "treinta": "30"
+    ]
+
+    /// ¿Cuenta cuantas veces ha escuchado la persona algo sin que ese numero venga en los datos reales (`realText`)? Solo cuentan las frases que hablan de escuchar o
+    /// poner musica; con el numero tal cual en los datos (en cifras o en letras), vale.
     static func hasInventedCounts(_ turns: [RadioTurn], realText: String) -> Bool {
         guard let inventedCountPattern else { return false }
         let real = realText.lowercased()
         for turn in turns {
-            let text = turn.text
-            let range = NSRange(text.startIndex..., in: text)
-            for match in inventedCountPattern.matches(in: text, options: [], range: range) {
-                guard let numberRange = Range(match.range(at: 1), in: text) else { continue }
-                let number = text[numberRange].lowercased()
-                if !real.contains(number + " veces") { return true }
+            for sentence in turn.text.components(separatedBy: CharacterSet(charactersIn: ".!?¡¿…")) {
+                guard regexHit(listeningVerbPattern, sentence) else { continue }
+                let range = NSRange(sentence.startIndex..., in: sentence)
+                for match in inventedCountPattern.matches(in: sentence, options: [], range: range) {
+                    guard let numberRange = Range(match.range(at: 1), in: sentence) else { continue }
+                    let word = sentence[numberRange].lowercased()
+                    let digits = countWords[word] ?? word
+                    if !real.contains(digits + " veces") { return true }
+                }
             }
         }
         return false

@@ -273,7 +273,7 @@ struct RadioScreenView: View {
         HStack(spacing: 12) {
             Button(action: tap) { mainLabel }
                 .buttonStyle(.plain)
-                .disabled(radio.isStarting)
+                .disabled(radio.isStarting && !radio.isActive)
             if radio.isActive {
                 Menu {
                     vibeMenu
