@@ -70,7 +70,7 @@ enum RadioSectionKind: CaseIterable {
         case .whatsapp: return "anuncios"
         case .llamada: return "anuncios"
         case .tecnologia: return "tendencias"
-        case .medianoche: return "tiempo"
+        case .medianoche: return "medianoche"
         default: return name
         }
     }
