@@ -202,7 +202,7 @@ struct RadioBlueprint {
             (purpose: RadioPurpose.banter, weight: humor == .mild ? 30 : 60), (purpose: RadioPurpose.reaction, weight: 12), (purpose: RadioPurpose.question, weight: 10)
         ]
         if hasPrevious { options.append((purpose: RadioPurpose.backAnnounce, weight: 20)) }
-        if hasLocal { options.append((purpose: RadioPurpose.local, weight: 16)) }
+        // Los datos de la zona (titulares, LaLiga) ya NO se sortean entre canciones (salian como cifras sueltas sin relacion con nada, informe del 2026-12-04): viven en las secciones.
         if hasFacts { options.append((purpose: RadioPurpose.dedication, weight: 12)) }
         if let last = lastPurpose, options.count > 1 { options.removeAll { $0.purpose == last } }
         let total = options.reduce(0) { $0 + $1.weight }

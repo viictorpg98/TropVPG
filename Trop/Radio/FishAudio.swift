@@ -30,6 +30,8 @@ enum FishAudio {
     private static let endpoint = "https://api.fish.audio/v1/tts"
     /// Codigo del error "el audio salio cortado" (no es un fallo del servicio: no pone a Fish en pausa).
     static let truncatedCode = -2
+    /// Mas caracteres por segundo que esto en un clip de 60 o mas caracteres = Fish dejo parte del texto sin decir.
+    static let maxCharactersPerSecond = 28.0
     nonisolated(unsafe) private static var coolDownUntil = Date.distantPast
     nonisolated(unsafe) private static var failuresInRow = 0
 
@@ -109,9 +111,9 @@ enum FishAudio {
         let parsed = try await fetch(text: text, voices: voices, timeout: timeout)
         let seconds = Double(parsed.samples.count) / Double(parsed.rate)
         // A veces Fish corta el audio y deja fuera parte del texto (informe 244: una mini de 192 caracteres duro 6,5 s). Lo normal son 13-17 caracteres por segundo (medido en
-        // las pruebas y en los informes): un clip a mas de 22 se descarta (`RadioVoice` lo repite una vez antes de pasar a Gemini). Los clips cortos no se miden.
+        // las pruebas y en los informes): un clip a mas de 28 se descarta (la voz nueva de Pitirre habla a unos 23 normalmente; un audio cortado de verdad sale a 30 o mas) (`RadioVoice` lo repite una vez antes de pasar a Gemini). Los clips cortos no se miden.
         let characters = turns.reduce(0) { $0 + $1.text.replacingOccurrences(of: "<laugh>", with: "").count }
-        if characters >= 60, Double(characters) / max(seconds, 0.1) > 22 {
+        if characters >= 60, Double(characters) / max(seconds, 0.1) > Self.maxCharactersPerSecond {
             throw Failure(code: Self.truncatedCode, message: "audio demasiado corto para el texto (\(characters) caracteres en \(String(format: "%.1f", seconds)) s): Fish lo corto")
         }
         // Con dos locutores en una sola pista, uno puede salir mas bajo que el otro (hasta 4-5 dB con tonos como [sarcasmo]): se igualan antes de nivelar el clip entero.
@@ -201,10 +203,10 @@ enum FishAudio {
         let gap = [Int16](repeating: 0, count: Int(0.3 * Double(rate)))
         for (index, turn) in turns.enumerated() {
             let piece = pieces[index]
-            // Lo mismo que en una peticion entera: una frase larga dicha a mas de 22 caracteres por segundo es que Fish la corto.
+            // Lo mismo que en una peticion entera: una frase larga dicha a mas de 28 caracteres por segundo es que Fish la corto.
             let characters = turn.text.replacingOccurrences(of: "<laugh>", with: "").count
             let seconds = Double(piece.count) / Double(rate)
-            if characters >= 60, Double(characters) / max(seconds, 0.1) > 22 {
+            if characters >= 60, Double(characters) / max(seconds, 0.1) > Self.maxCharactersPerSecond {
                 throw Failure(code: Self.truncatedCode, message: "frase cortada (\(characters) caracteres en \(String(format: "%.1f", seconds)) s): Fish la corto")
             }
             if index > 0 { joined += gap }
