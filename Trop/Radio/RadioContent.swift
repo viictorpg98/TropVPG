@@ -115,8 +115,9 @@ enum RadioContent {
 
     /// Las reglas de las piezas segun el nivel de humor: con picante o negro valen las propias de `RadioHumor` (piden pensar el chiste antes y rematarlo al final);
     /// en suave, las de siempre.
-    private static func rules(for level: RadioHumorLevel) -> String {
-        RadioHumor.pieceRules(for: level) ?? pieceRules
+    private static func rules(for level: RadioHumorLevel, mini: Bool) -> String {
+        if mini, let own = RadioHumor.miniRules(for: level) { return own }
+        return RadioHumor.pieceRules(for: level) ?? pieceRules
     }
 
     private static let charlaFormats = [
@@ -181,7 +182,6 @@ enum RadioContent {
     nonisolated(unsafe) private static var miniDeck: [String] = []
     nonisolated(unsafe) private static var charlaDeck: [String] = []
     // Cada nivel de humor tiene sus propios mazos (si no, al reescribir en suave una pieza bloqueada saldria un formato picante del mazo del otro nivel).
-    nonisolated(unsafe) private static var spicyMiniDeck: [String] = []
     nonisolated(unsafe) private static var spicyCharlaDeck: [String] = []
     nonisolated(unsafe) private static var darkCharlaDeck: [String] = []
     nonisolated(unsafe) private static var topicDeck: [String] = []
@@ -482,7 +482,8 @@ enum RadioContent {
         // El nombre de la emisora, solo en una de cada cuatro piezas.
         let allowStation = Int.random(in: 0..<4) == 0
         // De que va: el chiste sale de los mazos de formatos de siempre; lo demas, de su texto fijo (con su dato).
-        var purpose = plan.purpose.instruction(for: level)
+        // Las minis no llevan los propositos "con pulla" de picante/negro (salian comparaciones sin sentido): valen los de siempre, con naturalidad.
+        var purpose = isMini ? plan.purpose.instruction : plan.purpose.instruction(for: level)
         var topic = ""
         var mania = ""
         var zoneLine: String?
@@ -494,7 +495,7 @@ enum RadioContent {
                 } else if level == .mild {
                     purpose = draw(&miniDeck, from: miniFormats)
                 } else {
-                    purpose = draw(&spicyMiniDeck, from: RadioHumor.miniFormats)
+                    purpose = RadioHumor.naturalMiniPurpose
                 }
             } else {
                 if allowHour {
@@ -515,15 +516,15 @@ enum RadioContent {
         default:
             break
         }
-        let system = fichaWith(humor: level) + "\n\n" + rules(for: level) + RadioHumor.rulesNote(level)
+        let system = fichaWith(humor: level) + "\n\n" + rules(for: level, mini: isMini) + (isMini ? "" : RadioHumor.rulesNote(level))
         var notice = ""
         var best: [RadioTurn] = []
         var bestTopic: String?
         // Si ningun intento cumple la longitud, se usa el mas cercano (recortado) antes que dejar el paso sin voz.
         var lengthFallback: [RadioTurn] = []
         var fallbackTopic: String?
-        // Con picante o negro, las charlas las escribe el modelo del humor; las minis, el de siempre salvo con negro (el barato se queda corto en lo macabro).
-        let strong = level != .mild && (kind == .charla || level == .dark)
+        // Con picante o negro, las charlas las escribe el modelo del humor (las minis, naturales y sencillas, el de siempre).
+        let strong = kind == .charla && level != .mild
         for attempt in 0..<3 {
             var prompt = "Escribe la PIEZA que suena entre dos canciones.\n"
             prompt += dataBlock(previous: previous, next: next, spoken: spoken, allowHour: allowHour)

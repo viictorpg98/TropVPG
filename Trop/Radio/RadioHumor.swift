@@ -114,6 +114,32 @@ enum RadioHumor {
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
     """
 
+    /// Lo que se pide en una mini (entre canciones, sin charla) con picante o negro: que suene a locutor de verdad, no a un chiste forzado.
+    static let naturalMiniPurpose = "presentan la siguiente cancion con naturalidad, como lo haria un locutor de verdad entre dos canciones: una o dos frases cortas y claras, con una observacion real si se les ocurre una (nada inventado sobre la cancion ni el artista, ni comparaciones absurdas, ni chistes forzados). Si tiene gracia, que salga solo."
+
+    /// Reglas de las minis con picante o negro. Sin "pensar el chiste": natural antes que gracioso. `nil` en suave (valen las de siempre).
+    private static let miniRulesText = """
+    REGLAS (MINI ENTRE CANCIONES, RADIO NATURAL):
+    - Es lo que diria un locutor de verdad entre dos canciones: una o dos frases cortas y claras, como dos colegas hablando (maximo 18 palabras por frase). El PLAN dice de que va, la FORMA y la LONGITUD: respetalos. Esto manda sobre lo de construir chistes con premisa, escalada y remate: aqui NO hace falta chiste.
+    - NATURAL ANTES QUE GRACIOSO: si se les ocurre algo con gracia que venga a cuento, bien; si no, una frase sencilla vale mas que una ocurrencia sin sentido. Prohibidas las comparaciones absurdas sin relacion con nada, las exageraciones al azar y los chistes forzados. Su forma de ser (mala leche, humor oscuro) sale solo si viene a cuento.
+    - Solo conoces el titulo y el artista de las canciones y los DATOS REALES que se te den: NO inventes nada sobre la cancion, el artista, su voz, un directo, su vida ni sus premios, y NO afirmes como suena ni como es (no lo sabes).
+    - Si se te dan DATOS REALES EXTRA o RECUERDOS de la persona, usa como mucho UNO y solo si cabe natural. Esos datos son de LA PERSONA que oye la radio: se los dices a ella ("tu la escuchaste hace dos semanas"), nunca como si fueran de los locutores. No inventes ningun dato mas sobre ella.
+    - Nombra la cancion que viene (titulo y artista) con naturalidad, al principio o al final. La forma de presentarla cambia cada vez: NO cierres siempre con una orden del tipo "escucha «X»", "pon «X»" o "dale a «X»", y PROHIBIDO el patron "Para [problema], entra/suena [artista] con «cancion»".
+    - Cada linea continua o responde a la anterior y se entiende leida sola: nada de saltos de tema, de frases sin sentido ni de remates sin relacion con lo que se decia.
+    - Los locutores son boricuas: hablan de USTEDES ("suelten", "pongan", "escuchen"), NUNCA de vosotros ("soltad", "poned", "sois", "vuestro").
+    - NUNCA digas cuantas veces ha escuchado la persona algo ni "esta semana" o "este mes" con una cifra, salvo que ese numero venga tal cual en los DATOS REALES EXTRA. Sin dato, no hay cifra.
+    - Puedes nombrar cosas muy conocidas por lo que son publicamente, sin inventar hechos ni acusar de nada a nadie ni imitar su voz. No pongas indicaciones escenicas entre parentesis. Para una risa usa exactamente la etiqueta <laugh> (como mucho una).
+    - NO hables de comida, bebida, dieta, cocina ni hambre. Regla estricta.
+    - Cada pieza DISTINTA de las anteriores (YA SE DIJO ANTES). No empieces siempre con "oye" o "mira". Prohibido decir "wepa". La jerga puertorriqueña, muy poca y sin repetir.
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es ninguno, animado, calido o tranquilo. "grito", "susurro" e "incredulo" casi nunca. Nadie chilla en una conversacion normal.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
+    """
+
+    /// Las reglas de una mini para este nivel (`nil` en suave).
+    static func miniRules(for level: RadioHumorLevel) -> String? {
+        level == .mild ? nil : miniRulesText
+    }
+
     /// Las reglas de las piezas para este nivel (`nil` en suave: valen las de siempre).
     static func pieceRules(for level: RadioHumorLevel) -> String? {
         level == .mild ? nil : pieceRulesText
@@ -145,18 +171,6 @@ enum RadioHumor {
     }
 
     // MARK: - Formatos picantes (mazos de las piezas entre canciones)
-
-    /// Para las piezas cortas (entre canciones, sin charla). Con el nivel picante o negro sustituyen a los de siempre.
-    static let miniFormats = [
-        "una escena concreta del oyente en UNA frase, con un detalle absurdo y preciso (una cifra, un objeto, una hora: 'seis horas actualizando el driver de una impresora de 2005'), y la presentacion de la siguiente sale de la escena (sin la formula \"Para [problema], entra [artista]\")",
-        "una queja cinica y concreta de un locutor sobre algo cotidiano (el jefe, el banco, el wifi, la pareja, el vecino) con un detalle preciso y un giro en la segunda linea (no una opinion generica), y presentan la siguiente de mala gana, a su manera (sin la formula \"Para [problema], entra [artista]\")",
-        "una pulla ingeniosa de UNA frase de un locutor al otro, sobre algo concreto de su vida (su coche, su trabajo, su ultima cita), y anuncia la siguiente cancion",
-        "una exageracion absurda y concreta sobre lo que acaba de sonar (sin afirmar nada concreto de la cancion) y anuncia la siguiente",
-        "una amenaza absurda e inofensiva de un locutor al otro, con un detalle preciso, y anuncia la siguiente",
-        "un comentario de mala leche sobre el oyente (que lleva toda la tarde sin hacer nada), con una escena precisa, y anuncia la siguiente",
-        "un chiste de UNA frase con una referencia muy conocida (una app, un videojuego, una serie, el futbol) contado como una ESCENA concreta, no como una comparacion, y anuncia la siguiente",
-        "presentar la siguiente cancion con un solo taco bien puesto y mucha chuleria, sin chiste"
-    ]
 
     /// Para las charlas.
     static let charlaFormats = [
