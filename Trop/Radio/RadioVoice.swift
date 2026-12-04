@@ -41,7 +41,14 @@ enum RadioVoice {
             if FishAudio.canTry {
                 do {
                     // Fish usa como mucho el 75 % del plazo (una seccion larga tarda 20-30 s en generarse): si falla, a Gemini le queda al menos el 40 % para hacer el clip.
-                    let generated = try await FishAudio.speech(turns, style: style, timeout: timeout * 0.75)
+                    let generated: RadioClip
+                    do {
+                        generated = try await FishAudio.speech(turns, style: style, timeout: timeout * 0.75)
+                    } catch let failure as FishAudio.Failure where failure.code == FishAudio.truncatedCode {
+                        // Fish dejo parte del texto sin decir: se repite una vez (la peticion no cuesta nada) antes de recurrir a Gemini.
+                        PlaybackReport.record("radio: voz Fish: audio cortado (\(failure.message)); se repite una vez")
+                        generated = try await FishAudio.speech(turns, style: style, timeout: timeout * 0.75)
+                    }
                     RadioAudio.store(generated, key: fishKey, fixed: fixed)
                     PlaybackReport.record("radio: voz Fish (\(String(format: "%.1f", Date().timeIntervalSince(started))) s para \(Int(generated.seconds.rounded())) s de audio)")
                     return (generated, false)

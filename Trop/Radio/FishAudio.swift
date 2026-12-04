@@ -28,6 +28,8 @@ enum FishAudio {
     }
 
     private static let endpoint = "https://api.fish.audio/v1/tts"
+    /// Codigo del error "el audio salio cortado" (no es un fallo del servicio: no pone a Fish en pausa).
+    static let truncatedCode = -2
     nonisolated(unsafe) private static var coolDownUntil = Date.distantPast
     nonisolated(unsafe) private static var failuresInRow = 0
 
@@ -134,6 +136,12 @@ enum FishAudio {
         }
         failuresInRow = 0
         let seconds = Double(parsed.samples.count) / Double(parsed.rate)
+        // A veces Fish corta el audio y deja fuera parte del texto (informe 244: una mini de 192 caracteres duro 6,5 s). Lo normal son 13-17 caracteres por segundo (medido en
+        // las pruebas y en los informes): un clip a mas de 22 se descarta (`RadioVoice` lo repite una vez antes de pasar a Gemini). Los clips cortos no se miden.
+        let characters = turns.reduce(0) { $0 + $1.text.replacingOccurrences(of: "<laugh>", with: "").count }
+        if characters >= 60, Double(characters) / max(seconds, 0.1) > 22 {
+            throw Failure(code: Self.truncatedCode, message: "audio demasiado corto para el texto (\(characters) caracteres en \(String(format: "%.1f", seconds)) s): Fish lo corto")
+        }
         // Con dos locutores en una sola pista, uno puede salir mas bajo que el otro (hasta 4-5 dB con tonos como [sarcasmo]): se igualan antes de nivelar el clip entero.
         let samples = order.count == 2 ? balanced(parsed.samples, rate: parsed.rate, turns: turns, order: order) : parsed.samples
         return RadioClip(wav: RadioAudio.wav(leveled(samples), rate: parsed.rate), seconds: seconds)

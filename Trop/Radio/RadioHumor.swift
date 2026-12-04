@@ -92,14 +92,14 @@ enum RadioHumor {
     /// Reglas de los mensajes de oyentes (WhatsApp) con picante o negro: todo es ficcion evidente.
     private static let listenerRulesText = """
     REGLAS (MENSAJES DE OYENTES, HUMOR: todo es ficcion evidente):
-    - Los oyentes y sus mensajes son INVENTADOS: nombres de pila normales y pueblos y barrios de la zona de la emisora ({PUEBLOS}), nunca famosos ni personas reales. Cada mensaje es una mini historia absurda y concreta (una cifra, un objeto, un detalle ridiculo) que empeora con cada frase, y los locutores se burlan de ellos con ingenio.
-    - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 ideas de mensajes distintos y elige las mejores.
+    - Los oyentes y sus mensajes son INVENTADOS: nombres de pila normales y pueblos y barrios de la zona de la emisora ({PUEBLOS}), nunca famosos ni personas reales. Lo que cuentan es concreto (un detalle, un nombre de pila, una cifra) y tiene sentido leido solo; la gracia de los locutores sale de reaccionar con ingenio a algo CONCRETO de lo que han dicho. El TONO de la seccion dice como de normales o de raros son los oyentes.
+    - NATURAL ANTES QUE GRACIOSO: si a los locutores se les ocurre algo con gracia que venga a cuento, bien; si no, una reaccion sencilla vale mas que una ocurrencia sin sentido. Prohibidas las comparaciones absurdas sin relacion con nada, los inventos sin sentido y los chistes forzados. Cada linea responde a la anterior y se entiende leida sola.
     - De la cancion SOLO conoces el titulo y el artista que se te dan: no inventes nada mas sobre ellos.
     - La nota de voz del oyente suena a AUDIO DE WHATSAPP real: sin ceremonia, con muletillas y frases a medias, español de Catalunya ("poned", "ponedme", "porfa", "tio/tia"), y se despide a lo informal.
     - Nada de comida, bebida ni cocina. Sin politica ni marcas comerciales reales. Humor juvenil y de lo mas conocido, nada de cultura. Cada linea aporta algo: prohibidas las replicas de relleno. Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Frases cortas (maximo 18 palabras). Prohibido decir "wepa".
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es animado, burlon, sarcasmo, tranquilo o ningun tono; "grito", "susurro" e "incredulo" casi nunca (el oyente de la nota de voz, sin tono: habla como un oyente normal).
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
     """
 
     /// Lo que se pide en una mini (entre canciones, sin charla) con picante o negro: que suene a locutor de verdad, no a un chiste forzado.
@@ -204,7 +204,7 @@ enum RadioHumor {
         case .medianoche:
             text = "TONO: los locutores presentan la historia con teatro (bajando la voz, vacilandose entre ellos, haciendose los valientes) y, cuando el Narrador acaba, reaccionan como dos colegas a los que se les ha puesto la piel de gallina: pullas entre ellos, algun miedo disimulado y el chiste que rompe el susto. La historia en si va en serio."
         case .whatsapp:
-            text = "TONO: los oyentes inventados pueden ser unos chalados: mensajes desquiciados, pesados, groseros o absurdos (siempre inventados) que empeoran frase a frase, y los locutores los desprecian con cariño. La nota de voz tambien."
+            text = "TONO: los oyentes son gente normal y sus mensajes, creibles y cotidianos (un saludo, una dedicatoria, una peticion, una queja normal de su dia; siempre inventados); los locutores reaccionan con naturalidad y mala leche cariñosa a algo concreto de lo que dicen. La nota de voz tambien suena a un oyente normal."
         }
         if level == .dark { text += " Si surge, pueden soltar algo macabro o nihilista sobre algo INVENTADO, sin forzarlo." }
         return "\n\n" + text

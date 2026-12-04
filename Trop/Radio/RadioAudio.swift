@@ -312,6 +312,22 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
             DispatchQueue.main.asyncAfter(deadline: .now() + player.duration + 3) { [weak self] in
                 if self?.currentToken == token { self?.finish(false) }
             }
+            self.watch(player, token: token, resumes: 0)
+        }
+    }
+
+    /// Si el audio se para SOLO antes de acabar (el sistema o el reproductor de musica tocan la sesion de audio justo cuando entra la siguiente cancion), se reanuda donde
+    /// iba (hasta 3 veces) y queda anotado en el informe. Si se paro porque alguien lo corto (`stop`, o ya acabo), no se hace nada.
+    private func watch(_ player: AVAudioPlayer, token: UUID, resumes: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.currentToken == token, self.continuation != nil else { return }
+            var count = resumes
+            if !player.isPlaying, player.currentTime > 0.05, player.currentTime < player.duration - 0.2, count < 3 {
+                count += 1
+                PlaybackReport.record("radio: la voz se paro sola a los \(String(format: "%.1f", player.currentTime)) s de \(String(format: "%.1f", player.duration)) s; se reanuda (\(count))")
+                player.play()
+            }
+            self.watch(player, token: token, resumes: count)
         }
     }
 
