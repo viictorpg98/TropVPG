@@ -27,6 +27,9 @@ enum Gemini {
     /// Estilo de las cuñas ("¡Sónar efe eme!").
     static let announcerStyle = "punchy radio station announcer, clear and energetic, big smile in the voice, projecting but controlled, never screaming or yelling"
 
+    /// El Narrador cuando Fish no puede y lo dice la voz de Pitirre de Gemini: lo mas parecido a la voz de terror (grave, lenta y serena).
+    static let narratorStyle = "deep, slow and calm cinematic narrator, low register, measured and crisp, quietly ominous and unsettling, never shouting"
+
     /// Cada tipo de peticion (el texto y cada modelo de voz) tiene su propio limite: que se agote la voz no debe parar el texto.
     private enum Scope: Hashable {
         case text

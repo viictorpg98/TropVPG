@@ -102,18 +102,6 @@ enum RadioHumor {
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}.
     """
 
-    /// Reglas del horoscopo absurdo con picante o negro: todo es parodia, sin datos reales.
-    static let fictionRules = """
-    REGLAS (HOROSCOPO ABSURDO, HUMOR: todo es parodia evidente):
-    - Las predicciones son INVENTADAS y absurdas, cotidianas y muy concretas (una cifra, un objeto, una situacion ridicula) y empeoran frase a frase. Ningun dato real, ninguna persona real ni famosos.
-    - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 predicciones posibles y elige las mejores; la mejor va al final.
-    - Nada de salud, enfermedades, muerte, dinero serio ni consejos serios. Nada de comida, bebida ni cocina. Sin politica ni marcas comerciales reales. Humor juvenil y de lo mas conocido (movil, redes, trabajo, parejas, futbol, fiesta).
-    - Cada linea aporta algo: prohibidas las replicas de relleno. Frases cortas (maximo 18 palabras). Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
-    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Los locutores son boricuas: hablan de USTEDES, nunca de vosotros. Prohibido decir "wepa".
-    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es animado, burlon, sarcasmo, tranquilo o ningun tono; "grito", "susurro" e "incredulo" casi nunca.
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
-    """
-
     /// Lo que se pide en una mini (entre canciones, sin charla) con picante o negro: que suene a locutor de verdad, no a un chiste forzado.
     static let naturalMiniPurpose = "presentan la siguiente cancion con naturalidad, como lo haria un locutor de verdad entre dos canciones: una o dos frases cortas y claras, con una observacion real si se les ocurre una (nada inventado sobre la cancion ni el artista, ni comparaciones absurdas, ni chistes forzados). Si tiene gracia, que salga solo."
 
@@ -182,7 +170,6 @@ enum RadioHumor {
         "uno presume de algo que es mentira y el otro lo desmonta con un detalle concreto que lo deja en ridiculo",
         "una noticia falsa y ridicula de un sitio INVENTADO (con un tal Brayan o una tal Yaritza y un negocio de nombre inventado), con cifras exactas y un final absurdo",
         "se ponen a imaginar el peor trabajo o la peor cita posible, cada vez peor",
-        "un horoscopo falso y cinico del dia, con consejos que no ayudan a nadie",
         "una charla de colegas tranquila y con chispa, con algun taco suelto, y presentan la cancion"
     ]
 
@@ -203,7 +190,7 @@ enum RadioHumor {
         case .tiempo:
             text = "TONO: el tiempo con mala leche: se quejan, exageran, maldicen el clima con un detalle concreto y vaticinan el apocalipsis cotidiano."
         case .anuncios:
-            text = "TONO: anuncio al estilo de las radios de GTA: producto absurdo y turbio ligado a un dato, promesas ridiculas y una LETRA PEQUEÑA SINIESTRA INVENTADA leida a toda prisa. Humor cinico sobre el consumismo."
+            text = "TONO: anuncio al estilo de las radios de GTA: producto absurdo y turbio ligado a un dato, promesas ridiculas y una LETRA PEQUEÑA SINIESTRA INVENTADA leida a toda prisa por el Narrador (la voz grave de la radio, que la dice seria y calmada). Humor cinico sobre el consumismo."
         case .top5:
             text = "TONO: se cachondean sin piedad de los gustos del oyente y de las veces que ha puesto cada cosa, con cariño sucio y algun taco."
         case .hoy:
@@ -214,8 +201,8 @@ enum RadioHumor {
             text = "TONO: un oyente desquiciado llama al estudio EN DIRECTO y su historia empeora frase a frase; los locutores lo reciben con una mezcla de cariño y mala leche, y le dan el remate. Todo inventado."
         case .tecnologia:
             text = "TONO: dos frikis con mala leche: cada titular se cuenta claro y se remata con una pulla sobre moviles, apps, suscripciones, parches o la gente que hace cola por un aparato. Sin acusar de nada real a ninguna empresa."
-        case .horoscopo:
-            text = "TONO: horoscopo de radio dicho con total seriedad y predicciones cada vez mas absurdas, cotidianas y cinicas, con un consejo final que no ayuda a nadie."
+        case .medianoche:
+            text = "TONO: los locutores presentan la historia con teatro (bajando la voz, vacilandose entre ellos, haciendose los valientes) y, cuando el Narrador acaba, reaccionan como dos colegas a los que se les ha puesto la piel de gallina: pullas entre ellos, algun miedo disimulado y el chiste que rompe el susto. La historia en si va en serio."
         case .whatsapp:
             text = "TONO: los oyentes inventados pueden ser unos chalados: mensajes desquiciados, pesados, groseros o absurdos (siempre inventados) que empeoran frase a frase, y los locutores los desprecian con cariño. La nota de voz tambien."
         }

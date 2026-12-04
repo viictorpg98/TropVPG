@@ -52,18 +52,20 @@ enum RadioVoice {
             // "Solo Fish": sin respaldo.
             if RadioSettings.voiceEngine == .fish { return (nil, false) }
         }
-        let key = cacheKey(turns, style: style, engine: .gemini)
+        // Gemini no tiene la voz del Narrador (y solo admite dos voces por peticion): sus lineas las dice Pitirre, con un estilo grave y lento si el clip es solo del Narrador.
+        let (geminiTurns, geminiStyle) = forGemini(turns, style: style)
+        let key = cacheKey(geminiTurns, style: geminiStyle, engine: .gemini)
         if let cached = RadioAudio.cached(key: key, fixed: fixed) { return (cached, false) }
         let geminiTimeout = fishFailed ? max(timeout - Date().timeIntervalSince(started), timeout * 0.4) : timeout
         do {
             let generated: RadioClip
             do {
-                generated = try await Gemini.speech(turns, style: style, timeout: geminiTimeout)
+                generated = try await Gemini.speech(geminiTurns, style: geminiStyle, timeout: geminiTimeout)
             } catch let failure as Gemini.Failure where failure.code == -1 {
                 // Sin respuesta (el tiempo se agoto o se corto la red un instante): una pieza perdida es una peticion de voz tirada, asi que se reintenta una vez.
                 PlaybackReport.record("radio: voz sin respuesta; se reintenta una vez")
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                generated = try await Gemini.speech(turns, style: style, timeout: geminiTimeout)
+                generated = try await Gemini.speech(geminiTurns, style: geminiStyle, timeout: geminiTimeout)
             }
             RadioAudio.store(generated, key: key, fixed: fixed)
             if fishFailed { PlaybackReport.record("radio: clip hecho con la voz de Gemini (respaldo)") }
@@ -81,7 +83,16 @@ enum RadioVoice {
             if let cached = RadioAudio.cached(key: cacheKey(turns, style: style, engine: .fish), fixed: fixed) { return cached }
             if RadioSettings.voiceEngine == .fish || FishAudio.canTry { return nil }
         }
-        return RadioAudio.cached(key: cacheKey(turns, style: style, engine: .gemini), fixed: fixed)
+        let (geminiTurns, geminiStyle) = forGemini(turns, style: style)
+        return RadioAudio.cached(key: cacheKey(geminiTurns, style: geminiStyle, engine: .gemini), fixed: fixed)
+    }
+
+    /// Los turnos y el estilo para Gemini: las lineas del Narrador pasan a Pitirre (sin su tono) y, si todo el clip es del Narrador, se le pide el estilo de narrador.
+    private static func forGemini(_ turns: [RadioTurn], style: String?) -> (turns: [RadioTurn], style: String?) {
+        guard turns.contains(where: { $0.speaker == "Narrador" }) else { return (turns, style) }
+        let mapped = turns.map { $0.speaker == "Narrador" ? RadioTurn(speaker: "Pitirre", text: $0.text) : $0 }
+        let onlyNarrator = turns.allSatisfy { $0.speaker == "Narrador" }
+        return (mapped, style ?? (onlyNarrator ? Gemini.narratorStyle : nil))
     }
 
     /// Las frases sin tono (las fijas) dan la misma clave de siempre, asi las ya guardadas siguen valiendo; con tono, el tono forma parte de la clave. La clave de Fish
@@ -94,7 +105,10 @@ enum RadioVoice {
         case .gemini:
             return [RadioSettings.voiceModel, RadioSettings.pitirreVoice, RadioSettings.chuletaVoice, style ?? "", lines].joined(separator: "#")
         case .fish:
-            return ["fish2", RadioSettings.fishPitirreVoice, RadioSettings.fishChuletaVoice, style ?? "", lines].joined(separator: "#")
+            // La voz del Narrador solo entra en la clave de los clips que la llevan (asi no se invalidan los clips fijos ya guardados).
+            var parts = ["fish2", RadioSettings.fishPitirreVoice, RadioSettings.fishChuletaVoice]
+            if turns.contains(where: { $0.speaker == "Narrador" }) { parts.append(RadioSettings.fishNarratorVoice) }
+            return (parts + [style ?? "", lines]).joined(separator: "#")
         }
     }
 }

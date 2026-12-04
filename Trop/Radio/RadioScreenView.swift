@@ -222,7 +222,7 @@ struct RadioScreenView: View {
     }
 
     private func hostTitle(_ host: String) -> String {
-        host == "Chuleta" ? "La Chuleta" : (host == "Pitirre" ? "El Pitirre" : host)
+        host == "Chuleta" ? "La Chuleta" : (host == "Pitirre" ? "El Pitirre" : (host == "Narrador" ? "El Narrador" : host))
     }
 
     private var captionText: String {
