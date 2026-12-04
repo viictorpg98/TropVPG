@@ -109,7 +109,7 @@ final class WaveformStore {
     func songStarted(current: String, upcoming: [String]) {
         guard SettingsStore.shared.waveformProgressBar else { return }
         request(current, urgent: true)
-        for id in upcoming.prefix(2) { request(id, urgent: false) }
+        for id in upcoming.prefix(1) { request(id, urgent: false) }
     }
 
     private func drain() {

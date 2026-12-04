@@ -67,6 +67,9 @@ final class TrackAnalysisStore {
     /// Canciones largas cuyo trozo para "mezclar ahora" no se pudo leer (o no tenia ritmo): un rato no se vuelve a intentar,
     /// para que el reintento de una mezcla que llego tarde no repita la espera.
     private var windowRetryAfter: [String: Date] = [:]
+    /// Cuando fallaron los ultimos analisis en streaming (sin direccion o sin poder leerla): con dos en 5 minutos, las canciones lejanas no se analizan durante 10.
+    private var recentFailures: [Date] = []
+    private var lookaheadPausedUntil = Date.distantPast
 
     private init() {
         removeEmptyResultsOnce()
@@ -189,6 +192,8 @@ final class TrackAnalysisStore {
             return
         }
         if let later = retryAfter[job.key], later > Date() { return }
+        // Con el freno puesto solo se analizan la que suena y la siguiente (las que AutoMix necesita para mezclar): las demas esperan.
+        if lookaheadPausedUntil > Date(), !isNeededSoon(videoId) { return }
         // Una cancion larga no se analiza entera (su onda tiene otra via) y su final solo cuando ya falta poco.
         if isLong(videoId) {
             if role == .whole { return }
@@ -206,6 +211,22 @@ final class TrackAnalysisStore {
         // La que suena va la primera: de ella dependen la onda de la barra y la mezcla que viene.
         if NowPlaying.shared.videoId == videoId { queued.insert(job, at: 0) } else { queued.append(job) }
         drain()
+    }
+
+    /// La que suena o la siguiente de la cola.
+    private func isNeededSoon(_ videoId: String) -> Bool {
+        let np = NowPlaying.shared
+        if np.videoId == videoId { return true }
+        return np.queueSongs.indices.contains(np.queueIndex + 1) && np.queueSongs[np.queueIndex + 1].videoId == videoId
+    }
+
+    /// Un analisis en streaming ha fallado: con dos en 5 minutos se frena el analisis de las canciones lejanas durante 10 (cada intento son 5-6 peticiones a YouTube).
+    private func noteStreamingFailure() {
+        let now = Date()
+        recentFailures = recentFailures.filter { now.timeIntervalSince($0) < 300 } + [now]
+        guard recentFailures.count >= 2, lookaheadPausedUntil <= now else { return }
+        lookaheadPausedUntil = now.addingTimeInterval(600)
+        PlaybackReport.record("automix: dos analisis fallidos en 5 min; sin analizar canciones lejanas durante 10 min (la que suena y la siguiente si)")
     }
 
     /// Lo que sale de leer una cancion.
@@ -327,6 +348,7 @@ final class TrackAnalysisStore {
             // cada vez mas tarde; no se marca como imposible.
             let delay = nextRetryDelay(job.key)
             retryAfter[job.key] = Date().addingTimeInterval(delay)
+            noteStreamingFailure()
             PlaybackReport.record(String(format: "automix: %@ sin direccion para analizar, se reintentara en %.0f min", videoId, delay / 60))
         } else if analysis?.deferred == true {
             // Una saliente larga a la que aun le falta mucho: se vuelve a mirar en un rato (no es un fallo).
@@ -342,6 +364,7 @@ final class TrackAnalysisStore {
             // la que suena ni la siguiente (solo se adelanta el analisis, p. ej. para el DJ), se reintenta mucho mas tarde (10, 20, 30 min):
             // cada intento cuesta una decena de peticiones a YouTube y algunas canciones dan siempre "403 Forbidden".
             AutoMixSource.noteReadFailure(videoId: videoId)
+            noteStreamingFailure()
             var delay = nextRetryDelay(job.key)
             let np = NowPlaying.shared
             let nextId = np.queueSongs.indices.contains(np.queueIndex + 1) ? np.queueSongs[np.queueIndex + 1].videoId : nil

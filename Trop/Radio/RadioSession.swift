@@ -666,7 +666,9 @@ final class RadioSession {
         // pausa (si lo fuera, se cortaria la voz justo en el cambio). Solo cuenta si no esta cargando y sigue asi 2 segundos seguidos.
         guard np.isPlaying || np.loadingTrackId != nil else {
             pausedTicks += 1
-            if pausedTicks >= 2, speaking { cancelSpeech() }
+            // Con una voz hablando se aguanta mas (5 s): si la siguiente cancion falla al cargar (403) y se vuelve a pedir, el reproductor pasa un par de segundos
+            // sin sonar ni "cargar" y cortaba la voz a medias, dejando la musica baja (informe 2026-12-04). Una pausa de verdad dura mas que eso.
+            if pausedTicks >= (speaking ? 5 : 2), speaking { cancelSpeech(reason: "el reproductor lleva \(pausedTicks) s sin sonar ni cargar") }
             return
         }
         pausedTicks = 0
@@ -767,7 +769,7 @@ final class RadioSession {
             cancelBreak(resume: false, reason: "cambio la cancion durante el corte (pausada por la radio: \(pausedByRadio ? "si" : "no"), era la esperada: \(RadioBlocklist.key(for: song) == breakNextKey ? "si" : "no"))")
         }
         // La voz sigue si la que suena ahora es la que esperaba (se compara por titulo y artista: el id puede cambiar a la version de audio).
-        if speaking, speakingToKey != RadioBlocklist.key(for: song) { cancelSpeech() }
+        if speaking, speakingToKey != RadioBlocklist.key(for: song) { cancelSpeech(reason: "cambio la cancion (suena \"\(song.title)\" y se esperaba otra)") }
         // Una seccion ya preparada que se descarta por el cambio de cancion: "Luego" no puede quedarse en ella.
         if ready.contains(where: { !$0.key.hasPrefix(id + ">") && $0.value.kind == .section && !played.contains($0.key) }) { advanceNextSection() }
         ready = ready.filter { $0.key.hasPrefix(id + ">") }
@@ -898,7 +900,8 @@ final class RadioSession {
     }
 
     /// Corta la voz que suena (otra cancion, pausa, fin de la radio) y devuelve el volumen.
-    private func cancelSpeech() {
+    private func cancelSpeech(reason: String = "") {
+        if speaking, !reason.isEmpty { report("voz cortada: \(reason)") }
         speechTask?.cancel()
         speechTask = nil
         player.stop()

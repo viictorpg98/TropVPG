@@ -38,6 +38,9 @@ enum AutoMixSource {
 
     /// El analisis o la preparacion de una mezcla no pudo leer esta cancion en streaming.
     static func noteReadFailure(videoId: String) {
+        // La direccion que no se pudo leer (403) no se guarda para reproducir: si no, la cancion la usaba al llegar su turno y fallaba al cargar con la radio hablando
+        // (informe 250: la misma direccion con 403 en el analisis a los 1970 s y en la reproduccion a los 2617 s).
+        Task { await StreamCache.shared.remove(videoId: videoId) }
         if useDownloadAddress.contains(videoId) {
             useDownloadAddress.remove(videoId)
             downloadAddressCache[videoId] = nil

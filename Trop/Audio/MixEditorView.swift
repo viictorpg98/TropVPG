@@ -101,7 +101,8 @@ struct MixEditorView: View {
             .task {
                 // Se piden analizar las siguientes y se refresca de vez en cuando para que vayan saliendo sus etiquetas.
                 while !Task.isCancelled {
-                    for entry in entries.prefix(13) { TrackAnalysisStore.shared.request(entry.song.videoId) }
+                    // Solo las 3 siguientes (antes 13): cada cancion que falla gasta 5-6 peticiones al reproductor de YouTube y en rafaga disparan el "Sign in to confirm".
+                    for entry in entries.prefix(3) { TrackAnalysisStore.shared.request(entry.song.videoId) }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     tick += 1
                 }
