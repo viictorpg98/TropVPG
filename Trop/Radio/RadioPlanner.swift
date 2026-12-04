@@ -74,7 +74,7 @@ enum RadioPlanner {
     """
 
     private static let confirmationRules = """
-    REGLAS DE LA CONFIRMACION: los locutores confirman, con gracia, lo que se va a poner. Suena a gente real hablando en español de Puerto Rico informal (alguna duda o muletilla leve, sin florituras ni frases de anuncio). Habla del estilo o de la epoca; NO cites artistas ni apodos de artistas ni datos de canciones. Cada turno, 4 a 16 palabras. No uses las muletillas prohibidas. No empieces como las confirmaciones ya dichas.
+    REGLAS DE LA CONFIRMACION: los locutores confirman, con gracia, lo que se va a poner. Suena a gente real hablando en español informal (Pitirre canario, Chuleta de Puerto Rico) (alguna duda o muletilla leve, sin florituras ni frases de anuncio). Habla del estilo o de la epoca; NO cites artistas ni apodos de artistas ni datos de canciones. Cada turno, 4 a 16 palabras. No uses las muletillas prohibidas. No empieces como las confirmaciones ya dichas.
     Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta", "text": "..."}.
     """
 
