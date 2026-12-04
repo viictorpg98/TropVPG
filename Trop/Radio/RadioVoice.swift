@@ -27,9 +27,13 @@ enum RadioVoice {
     }
 
     /// Lo mismo, pero diciendo tambien si Google se ha negado a decirlo (`blocked`): quien lo llama puede reescribir el texto mas suave.
-    static func attempt(_ turns: [RadioTurn], style: String? = nil, fixed: Bool = false, timeout: Double = 15) async -> (clip: RadioClip?, blocked: Bool) {
+    static func attempt(_ turns: [RadioTurn], style: String? = nil, fixed: Bool = false, timeout requested: Double = 15) async -> (clip: RadioClip?, blocked: Bool) {
         guard !turns.isEmpty else { return (nil, false) }
         let started = Date()
+        // Una pieza larga tarda mas en generarse (Fish, ~0,5 s por segundo de audio; se habla a unos 15 caracteres por segundo): con 15 s fijos, Fish se cortaba a los 11 s en una
+        // charla de unos 30 s de audio y Gemini, con los 6 s que quedaban, tampoco llegaba (informe 243: la charla se perdio). El plazo crece con el texto, hasta 40 s.
+        let characters = turns.reduce(0) { $0 + $1.text.count }
+        let timeout = max(requested, min(40, 6 + Double(characters) / 15 * 0.6))
         var fishFailed = false
         if FishAudio.isPrimary, FishAudio.handles(turns) {
             let fishKey = cacheKey(turns, style: style, engine: .fish)
