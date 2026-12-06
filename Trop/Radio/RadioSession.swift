@@ -695,7 +695,11 @@ final class RadioSession {
             let total = clock.duration > 0 ? clock.duration : np.duration
             guard let piece = ready[key], !played.contains(key), total > 0 else { return }
             let remaining = total - clock.currentTime
-            if remaining <= 7.5 {
+            // Como AutoMix, la seccion no espera al ultimo segundo: con la cancion analizada entra cuando acaba su ultimo estribillo (o, como mucho, lo que permite el ajuste
+            // "Momento de la mezcla" antes del final), con el fundido cayendo sobre la salida natural de la cancion.
+            let entry = sectionEntryTime(for: id, total: total)
+            if remaining <= 7.5 || clock.currentTime >= entry {
+                if entry < total - 8.5 { report("seccion: entra en el segundo \(Int(clock.currentTime)) (la cancion dura \(Int(total)) s): su ultimo estribillo acaba antes del final") }
                 startBreak(piece, key: key, outId: id, nextKey: RadioBlocklist.key(for: next))
             }
             return
@@ -724,6 +728,20 @@ final class RadioSession {
                 report("comentario descartado: llego tarde (faltaban \(Int(remaining)) s)")
             }
         }
+    }
+
+    /// El segundo de la cancion en que empieza el fundido hacia una seccion. Sin analisis de la cancion, a 7,5 s del final (como siempre). Con analisis, el fundido (7 s) acaba donde
+    /// AutoMix daria por terminada la cancion (el final de su ultimo estribillo, sin pasarse del ajuste "Momento de la mezcla"), empezando en un inicio de compas, y nunca antes
+    /// de los 30 s.
+    private func sectionEntryTime(for id: String, total: Double) -> Double {
+        let fallback = total - 7.5
+        guard let out = TrackAnalysisStore.shared.structure(for: id, role: .outgoing), out.musicEndMs > 0 else { return fallback }
+        let naturalEnd = max(out.lastChorusEndMs ?? out.musicEndMs, out.musicEndMs - SettingsStore.shared.autoMixTiming.maxEarlyMs)
+        var start = Double(naturalEnd) / 1000 - 7
+        if let bar = out.downbeatsMs.last(where: { Double($0) / 1000 <= start }), start - Double(bar) / 1000 < out.beatMs * 4 / 1000 {
+            start = Double(bar) / 1000
+        }
+        return min(fallback, max(30, start))
     }
 
     /// Que parte de la voz suena ya sobre la siguiente cancion: si el analisis de la cancion dice cuanto dura su intro, casi toda la voz cabe encima de ella
