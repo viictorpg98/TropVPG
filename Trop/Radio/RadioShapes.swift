@@ -105,8 +105,9 @@ enum RadioLength {
         switch self {
         case .tiny: return [.dry]
         case .short: return [.dry, .solo, .listens, .agree, .duo]
-        case .medium: return [.solo, .listens, .interrupt, .agree, .duo]
-        case .long: return [.solo, .listens, .interrupt, .duo]
+        // Sin `.solo` en las charlas: una charla es una conversacion, no un monologo (informe del 2026-12-06).
+        case .medium: return [.listens, .interrupt, .agree, .duo]
+        case .long: return [.listens, .interrupt, .duo]
         }
     }
 
@@ -158,27 +159,6 @@ enum RadioPurpose {
     }
 }
 
-extension RadioPurpose {
-    /// El texto del proposito segun el nivel de humor: con picante o negro, los que antes pedian "sin chiste" o "sincera" piden una pulla con gracia.
-    func instruction(for level: RadioHumorLevel) -> String {
-        guard level != .mild else { return instruction }
-        switch self {
-        case .banter:
-            return ""
-        case .backAnnounce:
-            return "repasan lo que ACABA de sonar (titulo y artista) con una pulla ingeniosa y concreta, y presentan la siguiente."
-        case .reaction:
-            return "una reaccion espontanea y con gracia, de las que tiene alguien que esta oyendo lo que acaba de sonar o lo que viene (sin afirmar nada concreto sobre la cancion ni el artista); si no se les ocurre nada que venga a cuento, solo presentan la siguiente."
-        case .local:
-            return "una pulla ingeniosa con UNA cosa de la zona, usando SOLO el dato de la zona de abajo, y presentan la siguiente."
-        case .dedication:
-            return "dedican la cancion que viene a la persona con una pulla, usando SOLO uno de sus datos reales de abajo (son datos DE ELLA y se los dicen a ella), sin inventar nada."
-        case .question:
-            return "le hacen a la persona una pregunta de mala leche, concreta y con gracia (sin esperar respuesta), y presentan la siguiente."
-        }
-    }
-}
-
 /// El plan de una pieza: proposito, forma y longitud, sorteados sin repetir lo ultimo que salio.
 struct RadioBlueprint {
     let purpose: RadioPurpose
@@ -197,9 +177,9 @@ struct RadioBlueprint {
         } else {
             length = Int.random(in: 0..<100) < 18 ? .long : .medium
         }
-        // Proposito: el chiste pesa como mucho un 30 % (el doble con humor picante o negro); el resto, radio normal.
+        // Proposito: el chiste pesa como mucho un 30 %; el resto, radio normal.
         var options: [(purpose: RadioPurpose, weight: Int)] = [
-            (purpose: RadioPurpose.banter, weight: humor == .mild ? 30 : 60), (purpose: RadioPurpose.reaction, weight: 12), (purpose: RadioPurpose.question, weight: 10)
+            (purpose: RadioPurpose.banter, weight: 30), (purpose: RadioPurpose.reaction, weight: 12), (purpose: RadioPurpose.question, weight: 10)
         ]
         if hasPrevious { options.append((purpose: RadioPurpose.backAnnounce, weight: 20)) }
         // Los datos de la zona (titulares, LaLiga) ya NO se sortean entre canciones (salian como cifras sueltas sin relacion con nada, informe del 2026-12-04): viven en las secciones.

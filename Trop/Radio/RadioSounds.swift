@@ -93,19 +93,20 @@ enum RadioSounds {
         return UIImage(contentsOfFile: file.path)
     }
 
-    /// La musiquita de una seccion (al azar entre las dos que hay), como archivo (se reproduce con `AVAudioPlayer`; NO pasa por `RadioAudio`).
-    static func bed(for kind: RadioSectionKind) -> URL? {
+    /// La musiquita de una seccion, como archivo (se reproduce con `AVAudioPlayer`; NO pasa por `RadioAudio`): la variante pedida ("a" o "b") o, sin ella, una al azar.
+    static func bed(for kind: RadioSectionKind, variant: String? = nil) -> URL? {
+        if let variant, let found = url("radio-seccion-\(kind.bedName)-\(variant)", "mp3") { return found }
         let options = ["a", "b"].compactMap { url("radio-seccion-\(kind.bedName)-\($0)", "mp3") }
         return options.randomElement()
     }
 
-    /// La CARETA fija de una seccion (su cortinilla de entrada: una frase de la seccion dicha por un locutor sobre musica, ya mezclada y a su nivel): una de sus dos variantes,
-    /// al azar. Hechas en el PC con voz de Fish y musica que ya estaba en la app. `nil` si falta el archivo (la seccion entonces usa un grito escrito en el momento).
-    static func careta(for kind: RadioSectionKind) -> RadioClip? {
-        let options = ["a", "b"].compactMap { url("radio-careta-\(kind.name)-\($0)", "wav") }
-        guard let file = options.randomElement(), let data = try? Data(contentsOf: file),
+    /// La CARETA fija de una seccion (su cortinilla de entrada: una frase de la seccion dicha por un locutor sobre musica, ya mezclada y a su nivel), en su variante "a" o "b".
+    /// Hechas en el PC con voz de Fish y un trozo de la MUSIQUITA DE ESA MISMA SECCION (la variante "a" sobre su fondo "a" y la "b" sobre el "b": la seccion usa el fondo de la
+    /// misma letra). `nil` si falta el archivo (la seccion entonces usa un grito escrito en el momento).
+    static func careta(for kind: RadioSectionKind, variant: String) -> RadioClip? {
+        guard let file = url("radio-careta-\(kind.name)-\(variant)", "wav"), let data = try? Data(contentsOf: file),
               let parsed = RadioAudio.samples(from: data), parsed.rate > 0 else { return nil }
-        var clip = RadioClip(wav: data, seconds: Double(parsed.samples.count) / Double(parsed.rate), needsBoost: false)
+        var clip = RadioClip(wav: data, seconds: Double(parsed.samples.count) / Double(parsed.rate), needsBoost: false, hasMusic: true)
         clip.label = file.deletingPathExtension().lastPathComponent
         return clip
     }

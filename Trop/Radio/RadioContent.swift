@@ -490,8 +490,8 @@ enum RadioContent {
         // El nombre de la emisora, solo en una de cada cuatro piezas.
         let allowStation = Int.random(in: 0..<4) == 0
         // De que va: el chiste sale de los mazos de formatos de siempre; lo demas, de su texto fijo (con su dato).
-        // Las minis no llevan los propositos "con pulla" de picante/negro (salian comparaciones sin sentido): valen los de siempre, con naturalidad.
-        var purpose = isMini ? plan.purpose.instruction : plan.purpose.instruction(for: level)
+        // Los propositos son los de siempre, con naturalidad (con picante o negro ya no piden "pulla": todo salia como una burla).
+        var purpose = plan.purpose.instruction
         var topic = ""
         var mania = ""
         var zoneLine: String?
@@ -512,11 +512,12 @@ enum RadioContent {
                     switch level {
                     case .mild: purpose = draw(&charlaDeck, from: charlaFormats)
                     case .spicy: purpose = draw(&spicyCharlaDeck, from: RadioHumor.charlaFormats)
-                    case .dark: purpose = draw(&darkCharlaDeck, from: RadioHumor.charlaFormats + RadioHumor.darkCharlaFormats)
+                    case .dark: purpose = draw(&darkCharlaDeck, from: RadioHumor.charlaFormats)
                     }
                 }
-                topic = draw(&topicDeck, from: topics)
-                mania = draw(&maniaDeck, from: manias)
+                // Con picante o negro, el tema al azar solo acompaña a la anecdota y no hay manias (empujaban a sacar un sketch sin relacion con la cancion).
+                if level == .mild || purpose == RadioHumor.anecdoteFormat { topic = draw(&topicDeck, from: topics) }
+                if level == .mild { mania = draw(&maniaDeck, from: manias) }
             }
         case .local:
             zoneLine = nearby.randomElement()
@@ -524,7 +525,9 @@ enum RadioContent {
         default:
             break
         }
-        let system = fichaWith(humor: level) + "\n\n" + rules(for: level, mini: isMini) + (isMini ? "" : RadioHumor.rulesNote(level))
+        // Para el informe: el plan sorteado de esta pieza (de que va, forma, longitud y formato), para saber que la empujo.
+        PlaybackReport.record("radio: plan de la \(isMini ? "mini" : "charla"): \(plan.purpose) / \(plan.shape) / \(plan.length)\(isMini ? "" : "; formato «\(purpose.prefix(80))»")\(topic.isEmpty ? "" : "; tema: \(topic)")")
+        let system = fichaWith(humor: level) + "\n\n" + rules(for: level, mini: isMini)
         var notice = ""
         var best: [RadioTurn] = []
         var bestTopic: String?

@@ -4,7 +4,7 @@
 //
 //  El NIVEL DE HUMOR de la radio (ajuste "Humor"): suave (como hasta ahora), picante (juvenil, cinico, gamberro y con tacos, al estilo de las radios de Grand Theft Auto) o
 //  negro (ademas, macabro y absurdo). El texto de cada nivel se pega a la ficha de la emisora, asi llega a todo lo que se escribe (piezas, secciones, gritos).
-//  Con picante o negro las piezas y las secciones usan SUS PROPIAS reglas (abajo), que piden pensar el chiste antes de escribirlo (campo "ideas"), escalar y rematar al final.
+//  Con picante o negro las secciones usan SUS PROPIAS reglas (abajo), que piden pensar el chiste antes de escribirlo (campo "ideas"), escalar y rematar al final; las charlas y las minis entre canciones, radio natural.
 //  Los limites van SIEMPRE (nada de odio a grupos, de burlas a victimas reales ni de sexo explicito). Si Google bloquea un guion o su voz, esa pieza se reescribe en suave.
 //  Los textos de abajo los lee tambien la prueba del PC (speechify-prueba\humor-prueba2.py): mantener el formato de texto entre comillas triples y de listas de una linea.
 //
@@ -53,27 +53,24 @@ enum RadioHumor {
 
     // MARK: - Reglas propias del humor (sustituyen a las de siempre con picante o negro)
 
-    /// Reglas de las piezas entre canciones con picante o negro. El modelo piensa tres chistes ("ideas"), elige el mejor y escribe el dialogo con el remate al final.
+    /// Reglas de las charlas entre canciones con picante o negro: RADIO NATURAL, como las de las minis (informe del 2026-12-06: las charlas salian como un sketch o un monologo
+    /// sin relacion con la cancion). Sin "pensar el chiste" ni escalada: si algo tiene gracia y viene a cuento, bien; si no, basta con presentar la siguiente.
     private static let pieceRulesText = """
-    REGLAS (PIEZA ENTRE CANCIONES, HUMOR):
-    - El PLAN dice de que va, la FORMA de la conversacion y la LONGITUD: respetalos. Como mucho un <laugh>.
-    - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 premisas distintas y concretas (con un nombre inventado, una cifra, un objeto o una marca muy famosa o ficticia). Elige la MAS CONCRETA y graciosa (la que lleve un detalle preciso: una cifra, un objeto, una hora; no una comparacion vaga), desarrollala con escalada y pon el remate en la ULTIMA linea. Si la pieza es de UNA sola frase, el chiste entero cabe en esa frase: una escena concreta, no un juego de palabras con el titulo de la cancion. Si el PLAN es presentar la cancion sin chiste, "ideas" va vacio.
-    - Humor juvenil y de lo MAS conocido (movil, redes, trabajo, parejas, futbol, videojuegos, series, fiesta, dinero, marcas famosas) con un giro absurdo o exagerado. Nada de historia, cultura, arte ni datos curiosos.
-    - Cada linea aporta algo: un detalle nuevo, una pulla ingeniosa o una reaccion con gracia. Prohibidas las replicas de relleno ("aja", "¿en serio?", "no me digas") salvo que sean el remate. No se explican los chistes.
-    - COHERENCIA: cada linea continua o responde a la anterior, y lo que dice se entiende leido solo (nada de saltos de tema, de frases sin sentido ni de remates sin relacion con lo que se estaba contando). Es radio natural: dos colegas que se escuchan.
-    - EN UNA PIEZA CORTA con una escena o una queja, la segunda linea AÑADE el detalle peor o un giro absurdo (nunca una opinion generica del tipo "necesitas terapia"). Si lo que cuentan no tiene nada que ver con la cancion, no se inventa ninguna relacion: cuando acaban, la anuncian con sencillez. La emisora, solo si encaja.
-    - PRESENTAR LA CANCION CAMBIA CADA VEZ: a veces una pregunta, a veces un contraste, un "y ahora..." o solo su nombre con una reaccion corta. NO cierres siempre con una orden del tipo "escucha «X»", "pon «X»" o "dale a «X»": casi nunca. PROHIBIDO el patron "Para [problema], entra/suena/nos suelta [artista] con «cancion»" y "pues para olvidarlo...": se ha gastado, no lo uses.
-    - NO reacciones SIEMPRE a como suena la cancion anterior. Los chistes de que "me ha dejado los oidos, el cuerpo, los huesos o el cerebro hechos polvo" (tímpanos, columna, subwoofer, neuronas) casi nunca: busca otro tema (lo cotidiano, la zona, la persona que escucha).
+    REGLAS (CHARLA ENTRE CANCIONES, RADIO NATURAL):
+    - Es una conversacion corta de dos colegas en el estudio, entre dos canciones: se contestan el uno al otro (maximo 18 palabras por frase). El PLAN dice de que va, la FORMA y la LONGITUD: respetalos. Esto manda sobre lo de construir chistes con premisa, escalada y remate: aqui NO hace falta chiste, ni sketch, ni monologo.
+    - NATURAL ANTES QUE GRACIOSO: lo que dicen viene a cuento de algo real (lo que acaba de sonar, la cancion que viene, el momento o la persona que escucha). Si se les ocurre algo con gracia que venga a cuento, bien; si no, una conversacion sencilla vale mas que una ocurrencia sin sentido; y si no se les ocurre nada, basta con presentar la siguiente. Prohibidas las comparaciones absurdas sin relacion con nada, las exageraciones al azar y los chistes forzados. Su forma de ser (mala leche, humor oscuro) sale solo si viene a cuento.
+    - Solo conoces el titulo y el artista de las canciones y los DATOS REALES que se te den: NO inventes nada sobre la cancion, el artista, su voz, su musica, su vida, su discografia ni sus premios, y NO afirmes como suena ni como es (no lo sabes). No inventes instrumentos ni rasgos del artista para hacer un chiste.
+    - Si se te dan DATOS REALES EXTRA o RECUERDOS de la persona, usa como mucho UNO y solo si cabe natural. Esos datos son de LA PERSONA que oye la radio: se los dices a ella ("tu la escuchaste hace dos semanas"), nunca como si fueran de los locutores. No inventes ningun dato mas sobre ella.
+    - Nombra la cancion que viene (titulo y artista) con naturalidad, al principio o al final. La forma de presentarla cambia cada vez: NO cierres siempre con una orden del tipo "escucha «X»", "pon «X»" o "dale a «X»", y PROHIBIDO el patron "Para [problema], entra/suena [artista] con «cancion»".
+    - Cada linea continua o responde a la anterior y se entiende leida sola: nada de saltos de tema, de frases sin sentido ni de remates sin relacion con lo que se decia.
     - Los locutores (Pitirre y Chuleta, boricuas) hablan de USTEDES ("suelten", "pongan", "escuchen"), NUNCA de vosotros ("soltad", "poned", "sois", "vuestro").
     - NUNCA digas cuantas veces ha escuchado la persona algo ni "esta semana" o "este mes" con una cifra, salvo que ese numero venga tal cual en los DATOS REALES EXTRA. Sin dato, no hay cifra.
-    - Suena a dos colegas hablando, no a texto escrito: frases cortas (maximo 18 palabras), alguna duda o interrupcion.
-    - Nombra la cancion que viene (titulo y artista) cuando sea natural, al final o al principio; en las piezas muy cortas puede bastar con eso. NO inventes nada sobre la cancion, el artista, su vida, su discografia ni sus premios.
-    - Si se te dan DATOS REALES EXTRA o RECUERDOS de la persona, usa como mucho UNO y solo si da pie a un chiste; si no, ignoralos. Esos datos son de LA PERSONA que oye la radio: se los dices a ella ("tu la escuchaste hace dos semanas"), nunca como si fueran de los locutores. No inventes ningun dato mas sobre ella.
-    - Puedes nombrar cosas muy conocidas (videojuegos, series, memes, marcas, futbolistas, cantantes) por lo que son publicamente, sin inventar hechos ni acusar de nada a nadie ni imitar su voz. No pongas indicaciones escenicas entre parentesis. Para una risa usa exactamente la etiqueta <laugh>.
+    - Puedes nombrar cosas muy conocidas por lo que son publicamente, sin inventar hechos ni acusar de nada a nadie ni imitar su voz. No pongas indicaciones escenicas entre parentesis. Para una risa usa exactamente la etiqueta <laugh> (como mucho una).
     - NO hables de comida, bebida, dieta, cocina ni hambre. Regla estricta.
-    - Cada pieza DISTINTA de las anteriores (YA SE DIJO ANTES): otro tema, otros objetos, otro tipo de chiste. No cierres todas con una frase hecha ni empieces siempre con "oye" o "mira". Prohibido decir "wepa". La jerga puertorriqueña, muy poca y sin repetir.
-    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es animado, burlon, sarcasmo, calido, tranquilo o ningun tono. "grito", "susurro" e "incredulo" casi nunca, solo cuando el contenido lo pida de verdad, y "emocionado" solo si pasa algo emocionante. Nadie chilla en una conversacion normal.
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
+    - Suena a dos colegas hablando, no a texto escrito: frases cortas, alguna duda o interrupcion.
+    - Cada pieza DISTINTA de las anteriores (YA SE DIJO ANTES). No empieces siempre con "oye" o "mira". Prohibido decir "wepa". La jerga puertorriqueña, muy poca y sin repetir.
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es ninguno, animado, burlon, sarcasmo, calido o tranquilo. "grito", "susurro" e "incredulo" casi nunca. Nadie chilla en una conversacion normal.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
     """
 
     /// Reglas de las secciones con datos reales (noticiero, tiempo, anuncios, top 5, un dia como hoy, deportes) con picante o negro.
@@ -160,25 +157,18 @@ enum RadioHumor {
 
     // MARK: - Formatos picantes (mazos de las piezas entre canciones)
 
-    /// Para las charlas.
+    /// Para las charlas entre canciones (picante o negro): conversaciones que parten de la cancion, del momento o de lo cotidiano. Los sketches (anuncio falso, noticia
+    /// falsa, consejo malisimo...) viven en las secciones, no entre canciones.
+    static let anecdoteFormat = "uno cuenta una anecdota pequeña y cotidiana de su dia (inventada, sin cifras ni nombres raros) y el otro reacciona con naturalidad; acaban presentando la cancion"
+
     static let charlaFormats = [
-        "un anuncio de radio falso de un producto o servicio absurdo y muy cotidiano (de una marca inventada), con promesas ridiculas y una letra pequeña siniestra al final",
-        "uno cuenta lo que le paso con una app, una cita o un videojuego, cada vez peor, y el otro lo remata",
-        "un consejo malisimo para el oyente (el trabajo, la pareja, el dinero, la resaca), dicho con total seguridad, y el otro lo empeora",
-        "una queja furiosa y comica sobre algo cotidiano muy concreto del TEMA, cada vez mas exagerada, y el otro le echa leña",
-        "dos colegas discuten a muerte por una tonteria (quien tiene razon en un videojuego, una serie, el futbol o el chat del grupo)",
-        "uno presume de algo que es mentira y el otro lo desmonta con un detalle concreto que lo deja en ridiculo",
-        "una noticia falsa y ridicula de un sitio INVENTADO (con un tal Brayan o una tal Yaritza y un negocio de nombre inventado), con cifras exactas y un final absurdo",
-        "se ponen a imaginar el peor trabajo o la peor cita posible, cada vez peor",
-        "una charla de colegas tranquila y con chispa, con algun taco suelto, y presentan la cancion"
+        "una charla de colegas tranquila y con chispa, con algun taco suelto si sale, y presentan la cancion",
+        "reaccionan a lo que acaba de sonar como dos colegas que lo estan oyendo, y presentan la siguiente",
+        "uno comenta algo de la cancion que viene (solo su titulo y su artista, sin inventar nada mas) y el otro le contesta; presentan la siguiente",
+        anecdoteFormat,
+        "uno le cuenta al otro algo que noto hoy yendo por la calle (un detalle concreto y real de cualquier ciudad) y el otro responde; luego presentan la cancion",
+        "se pican con cariño por una tonteria cotidiana, como colegas, y presentan la cancion"
     ]
-
-    /// Solo con el nivel negro: se añaden a los de arriba.
-    static let darkCharlaFormats = [
-        "una historia macabra y absurda INVENTADA (un negocio, un vecino, un invento) contada con total naturalidad y un final siniestro",
-        "un anuncio de servicio publico siniestro, de una institucion INVENTADA, con recomendaciones absurdamente inutiles"
-    ]
-
 
     /// Lo que se le pide a cada seccion segun el nivel (se añade a su instruccion). Vacio en suave.
     static func sectionTone(_ kind: RadioSectionKind, level: RadioHumorLevel) -> String {

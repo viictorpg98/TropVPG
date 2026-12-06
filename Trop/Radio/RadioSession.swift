@@ -849,9 +849,6 @@ final class RadioSession {
             }
             if extras.isEmpty, extrasAllowed, RadioSettings.memoryEnabled, Int.random(in: 0..<10) < 4, let line = await RadioSongFacts.line(for: next) { extras.append(line) }
             if extrasAllowed, Int.random(in: 0..<4) == 0, let weather = RadioWorld.weatherLine() { extras.append(weather) }
-            // La charla vuelve con un grito NUEVO (texto y voz de cada vez) sobre un golpe musical de Lyria; se prepara a la vez que la charla.
-            // Solo una de cada tres charlas vuelve con grito (las secciones siempre): en todas cansaba.
-            let identTask: Task<RadioClip?, Never>? = kind == .charla && Int.random(in: 0..<3) == 0 ? Task { await RadioIdent.make(.charla) } : nil
             var turns = await RadioContent.piece(kind: kind, previous: previous, next: next, facts: facts, extras: extras, spoken: spoken, allowHour: allowHour)
             var clip: RadioClip?
             if !turns.isEmpty {
@@ -865,9 +862,9 @@ final class RadioSession {
                 }
             }
             let finalTurns = turns
-            var entry: RadioClip?
-            if clip != nil { entry = await identTask?.value }
-            let golpe = entry != nil ? RadioSounds.golpe() : nil
+            // Las charlas ya no vuelven con un grito inventado (informe del 2026-12-06: frases sin sentido); las secciones siguen con su careta fija.
+            let entry: RadioClip? = nil
+            let golpe: URL? = nil
             guard let self else { return }
             self.generating.remove(key)
             guard self.isActive else { return }
@@ -1076,7 +1073,8 @@ final class RadioSession {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         // El grito (nuevo cada vez) entra cuando la cancion ya se ha apagado, con la musiquita arriba; en cuanto habla, la musiquita baja bajo la voz.
-        if !Task.isCancelled, let shout = section.shout { _ = await playClipOverBed(shout) }
+        // Una careta lleva su propio trozo de la musiquita de la seccion: mientras suena, el fondo calla (si no, dos capas de la misma pista); luego vuelve.
+        if !Task.isCancelled, let shout = section.shout { _ = await playClipOverBed(shout, bedScale: shout.hasMusic ? 0 : 1) }
         guard !Task.isCancelled else { return }
 
         // 2) La seccion, con la musiquita por debajo (sube un poco en las pausas entre frases).
