@@ -399,7 +399,12 @@ enum RadioSections {
         }
         guard !hostTurns.isEmpty else { return nil }
         // El grito de entrada se escribe y se dice NUEVO cada vez, a la vez que el resto (si no sale, la seccion entra solo con su musiquita).
-        let shoutTask = Task { await RadioIdent.make(.section(kind)) }
+        // Cada seccion entra con su CARETA fija (cortinilla de emisora: la misma frase y musica cada vez, dos variantes); si falta el archivo, con un grito nuevo como antes.
+        let careta = RadioSounds.careta(for: kind)
+        let shoutTask = Task { () -> RadioClip? in
+            if let careta { return careta }
+            return await RadioIdent.make(.section(kind))
+        }
         var note: RadioClip?
         if expectsNote || (spec.narrator && !noteTurns.isEmpty) {
             // La nota de voz va PRIMERO: es lo mas arriesgado (otra voz) y sin ella la seccion no tiene sentido (los locutores ya la habrian anunciado); asi,

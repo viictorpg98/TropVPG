@@ -99,6 +99,17 @@ enum RadioSounds {
         return options.randomElement()
     }
 
+    /// La CARETA fija de una seccion (su cortinilla de entrada: una frase de la seccion dicha por un locutor sobre musica, ya mezclada y a su nivel): una de sus dos variantes,
+    /// al azar. Hechas en el PC con voz de Fish y musica que ya estaba en la app. `nil` si falta el archivo (la seccion entonces usa un grito escrito en el momento).
+    static func careta(for kind: RadioSectionKind) -> RadioClip? {
+        let options = ["a", "b"].compactMap { url("radio-careta-\(kind.name)-\($0)", "wav") }
+        guard let file = options.randomElement(), let data = try? Data(contentsOf: file),
+              let parsed = RadioAudio.samples(from: data), parsed.rate > 0 else { return nil }
+        var clip = RadioClip(wav: data, seconds: Double(parsed.samples.count) / Double(parsed.rate), needsBoost: false)
+        clip.label = file.deletingPathExtension().lastPathComponent
+        return clip
+    }
+
     /// Un golpe musical corto de Lyria (8, de 4,5 s, ya a nivel bajo) para las entradas de las charlas, al azar; la voz va por encima y el golpe baja mientras habla.
     static func golpe() -> URL? {
         (1...8).shuffled().lazy.compactMap { url("radio-golpe-\($0)", "mp3") }.first
