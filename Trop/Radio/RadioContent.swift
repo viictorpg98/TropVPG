@@ -144,12 +144,10 @@ enum RadioContent {
     private static let dataFormat = "los locutores vacilan al oyente con SUS DATOS REALES de la lista de abajo (lo que pide, lo que mas suena, los 'Esto no', los recuerdos de otros dias), como si la radio fuese el oyente; con cariño y sin inventar ningun dato"
 
     private static let miniFormats = [
-        "una broma corta jugando con las palabras del titulo de la cancion que ACABA de sonar",
-        "una broma corta jugando con las palabras del titulo de la cancion que VIENE",
         "un comentario sobre el contraste entre las dos canciones (sin inventar ningun dato de ellas)",
         "una pulla de un locutor al otro, y anuncia la siguiente cancion",
-        "una reaccion exagerada a lo que acaba de sonar, sin afirmar nada concreto sobre la cancion",
-        "anunciar la siguiente cancion de forma gamberra, con un detalle cotidiano inventado y concreto que no tenga que ver con la cancion",
+        "una reaccion espontanea a lo que acaba de sonar, la que tendria alguien que lo esta oyendo (si no se les ocurre nada, solo anuncian la siguiente)",
+        "anunciar la siguiente cancion de forma gamberra, sin inventar ninguna relacion con ella",
         "presentar la siguiente cancion con naturalidad, SIN chiste: una frase de radio normal, calida, y ya",
         "una observacion corta y real sobre algo cotidiano (sin hablar de la hora), sin remate, y presentar la siguiente"
     ]
@@ -409,11 +407,11 @@ enum RadioContent {
 
     /// `spoken`: cuando se va a oir el comentario (no ahora: se escribe mientras suena la cancion anterior, unos minutos antes).
     private static func dataBlock(previous: SongItem?, next: SongItem, spoken: Date, allowHour: Bool) -> String {
-        var text = ""
+        var text = "Estan en el estudio: la musica acaba de bajar y la siguiente cancion ya esta lista. Hablan como hablarian de verdad; si no se les ocurre nada que venga a cuento, les basta con anunciarla.\n"
         if let previous {
-            text += "Acaba de sonar: «\(previous.title)»\(byArtist(previous))\(songDetail(previous)).\n"
+            text += "Acaba de sonar: \(titleText(previous))\(byArtist(previous))\(songDetail(previous)).\n"
         }
-        text += "A continuacion suena: «\(next.title)»\(byArtist(next))\(songDetail(next)).\n"
+        text += "A continuacion suena: \(titleText(next))\(byArtist(next))\(songDetail(next)).\n"
         if allowHour {
             let weekday = DateFormatter()
             weekday.locale = Locale(identifier: "es_ES")
@@ -425,6 +423,15 @@ enum RadioContent {
             text += "En esta pieza NO hables de la hora, ni del momento del dia, ni del dia de la semana.\n"
         }
         return text
+    }
+
+    /// El titulo entre comillas para el prompt. Algunos titulos vienen con las letras separadas ("Q U E V A S H A C E R H O Y ?"): se pasan juntas y se avisa, para que el
+    /// locutor lo diga como palabras normales y no lo deletree (informe 251).
+    private static func titleText(_ song: SongItem) -> String {
+        let tokens = song.title.split(separator: " ")
+        let single = tokens.filter { $0.count == 1 && ($0.first?.isLetter ?? false) }.count
+        guard tokens.count >= 5, single * 10 >= tokens.count * 7 else { return "«\(song.title)»" }
+        return "«\(tokens.joined())» (el titulo viene con las letras separadas: son palabras normales juntas, dilo como tal)"
     }
 
     /// El disco y el año de una cancion, si se saben (para repasar lo que sono con datos seguros).

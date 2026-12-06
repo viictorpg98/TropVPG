@@ -108,7 +108,7 @@ enum FishAudio {
             }.joined()
             voices = order.map { voiceId(for: $0) }
         }
-        let parsed = try await fetch(text: text, voices: voices, timeout: timeout)
+        let parsed = try await fetchRetrying(text: text, voices: voices, timeout: timeout)
         let seconds = Double(parsed.samples.count) / Double(parsed.rate)
         // A veces Fish corta el audio y deja fuera parte del texto (informe 244: una mini de 192 caracteres duro 6,5 s). Lo normal son 13-17 caracteres por segundo (medido en
         // las pruebas y en los informes): un clip a mas de 28 se descarta (la voz nueva de Pitirre habla a unos 23 normalmente; un audio cortado de verdad sale a 30 o mas) (`RadioVoice` lo repite una vez antes de pasar a Gemini). Los clips cortos no se miden.
@@ -166,6 +166,18 @@ enum FishAudio {
         return (parsed.samples, parsed.rate)
     }
 
+    /// Como `fetch`, pero si la peticion no obtiene respuesta (un corte de red, tipico con datos moviles) la repite UNA vez: perder una sola frase mandaba a Gemini toda la
+    /// seccion (informe 251: un `-1005` en el rincon deportivo). Los errores de Fish (401, 402, 429...) no se repiten.
+    private static func fetchRetrying(text: String, voices: [String], timeout: Double) async throws -> (samples: [Int16], rate: Int) {
+        do {
+            return try await fetch(text: text, voices: voices, timeout: timeout)
+        } catch let failure as Failure where failure.code == -1 {
+            try await Task.sleep(nanoseconds: 400_000_000)
+            PlaybackReport.record("radio: voz Fish: sin respuesta, se repite la frase una vez")
+            return try await fetch(text: text, voices: voices, timeout: timeout)
+        }
+    }
+
     /// Un clip de varias voces pedido frase por frase (de tres en tres, para no pasar de los limites de peticiones a la vez) y unido con una pausa corta entre frases. Cada frase se
     /// nivela por separado, asi las voces quedan al mismo nivel sin mas ajustes.
     private static func speechPerTurn(_ turns: [RadioTurn], timeout: Double) async throws -> RadioClip {
@@ -179,7 +191,7 @@ enum FishAudio {
             while started < min(window, texts.count) {
                 let index = started
                 group.addTask {
-                    let part = try await fetch(text: texts[index], voices: [voices[index]], timeout: timeout)
+                    let part = try await fetchRetrying(text: texts[index], voices: [voices[index]], timeout: timeout)
                     return (index, part.samples, part.rate)
                 }
                 started += 1
@@ -190,7 +202,7 @@ enum FishAudio {
                 if started < texts.count {
                     let index = started
                     group.addTask {
-                        let part = try await fetch(text: texts[index], voices: [voices[index]], timeout: timeout)
+                        let part = try await fetchRetrying(text: texts[index], voices: [voices[index]], timeout: timeout)
                         return (index, part.samples, part.rate)
                     }
                     started += 1

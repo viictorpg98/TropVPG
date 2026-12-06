@@ -27,14 +27,19 @@ enum RadioOrigin {
         if let previous, let line = await line(for: previous, role: "acaba de sonar") { lines.append(line) }
         if let line = await line(for: next, role: "suena a continuacion") { lines.append(line) }
         guard !lines.isEmpty else { return "" }
-        return "DATO REAL DE ORIGEN (opcional, solo si cabe natural; es lo unico que sabes de donde es el artista, no inventes nada mas de el ni de su vida; los locutores NO son ese artista):\n"
-            + lines.joined(separator: "\n")
-            + "\nEl locutor de esa tierra puede reaccionar a su manera, con cariño u orgullo, y el otro picarle un poco; si no encaja, ignora el dato.\n"
+        return "DATO REAL DE ORIGEN (lo sabes tu, como lo sabria cualquier locutor de musica; es lo unico que sabes de donde es el artista, no inventes nada mas de el ni de su vida; los locutores NO son ese artista):\n"
+            + lines.joined(separator: "\n") + "\n"
     }
+
+    /// Los artistas cuyo origen ya se le ha dado a la radio en esta sesion: un locutor de verdad no repite de donde es un artista cada vez que suena.
+    nonisolated(unsafe) private static var offered = Set<String>()
 
     private static func line(for song: SongItem, role: String) async -> String? {
         guard let name = song.artists.first?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
-        switch await verdict(for: name) {
+        guard !offered.contains(normalized(name)) else { return nil }
+        let found = await verdict(for: name)
+        if found != .other { offered.insert(normalized(name)) }
+        switch found {
         case .canarias: return "- «\(name)» (artista de la cancion que \(role)) tiene vinculo con Canarias, la tierra de Pitirre."
         case .puertoRico: return "- «\(name)» (artista de la cancion que \(role)) es de Puerto Rico, la tierra de Chuleta."
         case .other: return nil
