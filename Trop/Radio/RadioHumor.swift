@@ -202,7 +202,7 @@ enum RadioHumor {
         case .tecnologia:
             text = "TONO: dos frikis con mala leche: cada titular se cuenta claro y se remata con una pulla sobre moviles, apps, suscripciones, parches o la gente que hace cola por un aparato. Sin acusar de nada real a ninguna empresa."
         case .medianoche:
-            text = "TONO: los locutores presentan la historia con teatro (bajando la voz, vacilandose entre ellos, haciendose los valientes) y, cuando el Narrador acaba, reaccionan como dos colegas a los que se les ha puesto la piel de gallina: pullas entre ellos, algun miedo disimulado y el chiste que rompe el susto. La historia en si va en serio."
+            text = "TONO: los locutores presentan la historia como un espacio fijo de la emisora y bajan la voz para dar paso al Narrador; cuando este acaba, reaccionan como dos colegas a los que se les ha puesto la piel de gallina, a algo concreto de lo que ha contado (un miedo mal disimulado, una pulla entre ellos; si algo les hace gracia, que salga solo). La historia en si va en serio."
         case .whatsapp:
             text = "TONO: los oyentes son gente normal y sus mensajes, creibles y cotidianos (un saludo, una dedicatoria, una peticion, una queja normal de su dia; siempre inventados); los locutores reaccionan con naturalidad y mala leche cariñosa a algo concreto de lo que dicen. La nota de voz tambien suena a un oyente normal."
         }

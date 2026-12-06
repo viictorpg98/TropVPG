@@ -998,7 +998,7 @@ final class RadioSession {
         handoverSongId = nil
         breakStartedAt = Date()
         let contentSeconds = section.voice.seconds + (section.note?.seconds ?? 0) + (section.reaction?.seconds ?? 0) + (section.shout?.seconds ?? 0) + (section.outro?.seconds ?? 0)
-        breakLimit = max(90, contentSeconds + 30)
+        breakLimit = max(90, contentSeconds + 30 + (section.kind == .medianoche ? 15 : 0))
         report("corte: \(section.kind.title) (\(String(format: "%.0f", section.voice.seconds)) s de voz; musiquita \(section.bed != nil ? "si" : "no"); grito \(section.shout != nil ? "si" : "no"))")
         breakTask = Task { [weak self] in
             await self?.runBreak(section)
@@ -1018,7 +1018,8 @@ final class RadioSession {
         // 1) Fundido cruzado: la musiquita entra desde su principio mientras la cancion baja hasta apagarse justo en su final.
         let total0 = controller.duration > 0 ? controller.duration : np.duration
         // El fundido acaba con 1,5 s de margen antes del final (antes 0,35 s: un tiron de la pantalla y la cancion acababa sola antes de pausarla).
-        let cross = min(7.0, max(2.5, total0 - controller.currentTime - 1.5))
+        // La Historia de medianoche entra mas despacio: el cambio de ambiente se nota.
+        let cross = min(section.kind == .medianoche ? 11.0 : 7.0, max(2.5, total0 - controller.currentTime - 1.5))
         if let url = section.bed { bedPlayer.start(url: url, volume: 0, loop: true) }
         let started = Date()
         while !Task.isCancelled {
@@ -1068,9 +1069,15 @@ final class RadioSession {
             _ = await playClipOverBed(section.voice, turns: section.turns)
         }
         if !Task.isCancelled, let note = section.note {
+            // La Historia de medianoche: el paso a la historia se nota (un par de segundos solo con la musiquita arriba) y el Narrador va con ella mas baja.
+            let story = section.kind == .medianoche
+            if story {
+                bedPlayer.fade(to: 0.55, over: 0.8)
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+            }
             // La nota de voz del oyente (otra voz, sin locutores en pantalla); la siguiente cancion entra por debajo de ella (o de los locutores, si reaccionan despues).
             if section.reaction == nil { scheduleHandover(clipSeconds: note.seconds) }
-            _ = await playClipOverBed(note, turns: section.noteTurns)
+            _ = await playClipOverBed(note, turns: section.noteTurns, bedScale: story ? 0.7 : 1)
         }
         if !Task.isCancelled, let reaction = section.reaction {
             // La llamada en directo: los locutores reaccionan a lo que ha dicho el oyente.
@@ -1142,7 +1149,7 @@ final class RadioSession {
         }
     }
 
-    private func playClipOverBed(_ clip: RadioClip, turns: [RadioTurn]? = nil) async -> Bool {
+    private func playClipOverBed(_ clip: RadioClip, turns: [RadioTurn]? = nil, bedScale: Float = 1) async -> Bool {
         let map = RadioAudio.activity(of: clip.wav)
         let shownTurns = turns ?? clip.turns
         let starts = shownTurns.map { RadioAudio.turnStarts(of: clip.wav, turns: $0) } ?? []
@@ -1152,7 +1159,7 @@ final class RadioSession {
                 guard let self else { return }
                 let index = Int(self.player.currentTime / RadioAudio.activityWindow)
                 let talking = map.indices.contains(index) ? map[index] : true
-                let target: Float = talking ? 0.13 : 0.45
+                let target: Float = (talking ? 0.13 : 0.45) * bedScale
                 if !self.handingOver {
                     let current = self.bedPlayer.volume
                     self.bedPlayer.volume = current + (target - current) * 0.25

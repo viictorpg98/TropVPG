@@ -95,7 +95,10 @@ enum RadioSettings {
     /// Las secciones que pueden salir (todas menos las apagadas en Ajustes).
     static var enabledSections: [RadioSectionKind] {
         let off = disabledSections(from: UserDefaults.standard.string(forKey: sectionsOffKey) ?? "")
-        return RadioSectionKind.allCases.filter { !off.contains($0.name) }
+        // La Historia de medianoche solo sale de noche (de 20:00 a 06:00, hora del movil): a las cuatro de la tarde no pega con su nombre.
+        let hour = Calendar.current.component(.hour, from: Date())
+        let night = hour >= 20 || hour < 6
+        return RadioSectionKind.allCases.filter { !off.contains($0.name) && ($0 != .medianoche || night) }
     }
 
     /// Los deportes y equipos del oyente (hasta 4, separados por comas) para la seccion de deportes.
