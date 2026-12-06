@@ -124,7 +124,7 @@ enum FishAudio {
     /// Voces de Fish que no mezclan bien con otras en una sola peticion (pruebas del PC, 2026-12-04: con "44ed0b4d..." como voz de Pitirre, la charla salia con la mitad de las
     /// frases y su voz tambien en las de los demas; por frases sale bien).
     /// La voz nueva de Chuleta ("53bfcc16...") tambien: sin probar mezclada en una peticion, asi va siempre por frases.
-    static let perTurnVoices: Set<String> = ["44ed0b4defd0427e88e6f6e6b9ac771f", "53bfcc16f3ce409c8d515c3500563196"]
+    static let perTurnVoices: Set<String> = ["44ed0b4defd0427e88e6f6e6b9ac771f", "53bfcc16f3ce409c8d515c3500563196", "7b76cfc49d6b4b59bff355a2601351f3"]
 
     /// Una peticion a Fish (una voz, o varias con etiquetas `<|speaker:N|>` en el texto): el audio ya leido o un error.
     private static func fetch(text: String, voices: [String], timeout: Double) async throws -> (samples: [Int16], rate: Int) {

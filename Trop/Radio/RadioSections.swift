@@ -35,7 +35,7 @@ enum RadioSections {
     - Nada de bromas con muertes, accidentes, violencia ni victimas: si un dato es asi, usa otro.
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme" (no hace falta nombrarla en cada frase). Si no estas seguro de algo, no lo digas.
     - Suena a gente real hablando: frases cortas (maximo 18 palabras), alguna duda o muletilla leve. Sin descripciones entre parentesis; para una risa usa la etiqueta <laugh> (maximo dos).
-    - Lo que dicen suena natural, como en una conversacion de verdad (reaccionan a lo que dice el otro, no recitan), con el tono de dos locutores de radio, el mas natural en cada momento. La jerga de cada uno (canaria / puertorriqueña) es un condimento escaso: como mucho una expresion en toda la seccion, nunca la misma que en piezas anteriores y nunca para cerrar. Prohibido decir "wepa".
+    - Lo que dicen suena natural, como en una conversacion de verdad (reaccionan a lo que dice el otro, no recitan), con el tono de dos locutores de radio, el mas natural en cada momento. La jerga puertorriqueña es un condimento escaso: como mucho una expresion en toda la seccion, nunca la misma que en piezas anteriores y nunca para cerrar. Prohibido decir "wepa".
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Pon el tono con el que la diria un locutor de radio en ese momento, el mas natural (si el de siempre del personaje encaja, omite el campo); susurro, grito e incredulo solo cuando el contenido lo pida de verdad.
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}.
     """
@@ -49,7 +49,7 @@ enum RadioSections {
     - De la cancion SOLO conoces el titulo y el artista que se te dan: no inventes nada mas sobre ellos.
     - Nada de comida, bebida ni cocina. Sin insultos, politica ni marcas comerciales. Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Frases cortas (maximo 18 palabras).
-    - Lo que dicen suena natural, como en una conversacion de verdad, con el tono de dos locutores de radio. La jerga (canaria / puertorriqueña) casi nunca, y nunca para cerrar. Prohibido decir "wepa".
+    - Lo que dicen suena natural, como en una conversacion de verdad, con el tono de dos locutores de radio. La jerga puertorriqueña casi nunca, y nunca para cerrar. Prohibido decir "wepa".
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Pon el tono mas natural para ese momento (el oyente de la nota de voz, sin tono: habla como un oyente normal); si el de siempre encaja, omite el campo; susurro, grito e incredulo solo cuando el contenido lo pida de verdad.
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}.
     """
@@ -60,7 +60,7 @@ enum RadioSections {
     REGLAS (HISTORIA DE MEDIANOCHE: relato de terror INVENTADO):
     - La historia es INVENTADA, original y de terror suave y atmosferico: algo inquietante en un sitio cotidiano que se vuelve raro frase a frase y acaba con un giro o un detalle que da escalofrios. Nada de sangre, violencia grafica, torturas, suicidio, autolesiones ni daño a niños o animales. Ningun dato real, ninguna persona real ni famosos, ni marcas ni sitios reales concretos; solo nombres de pila inventados.
     - El NARRADOR (speaker "Narrador") cuenta TODA la historia SEGUIDA, en una o varias lineas consecutivas: voz grave y serena, frases cortas y claras (maximo 20 palabras), sin muletillas, sin humor ni guiños, sin hablar de la radio ni del estudio, sin saludar ni despedirse. Empieza directo en la historia y acaba en la ultima frase inquietante, sin moraleja ni explicar el final. Sin descripciones entre parentesis ni risas.
-    - Los locutores (Pitirre y Chuleta) PRESENTAN la historia antes (sin contar nada de ella) y REACCIONAN despues a algo CONCRETO de lo que ha contado el Narrador, con humor, picandose entre ellos y rompiendo el susto con una broma. Frases cortas (maximo 18 palabras); Pitirre habla como canario y Chuleta como boricua, los dos de USTEDES (nunca de vosotros). Prohibido decir "wepa". La jerga (canaria / puertorriqueña) casi nunca.
+    - Los locutores (Pitirre y Chuleta) PRESENTAN la historia antes (sin contar nada de ella) y REACCIONAN despues a algo CONCRETO de lo que ha contado el Narrador, con humor, picandose entre ellos y rompiendo el susto con una broma. Frases cortas (maximo 18 palabras); los dos hablan como boricuas, de USTEDES (nunca de vosotros). Prohibido decir "wepa". La jerga puertorriqueña casi nunca.
     - Nada de comida, bebida ni cocina. Si nombras la emisora, escribe su nombre como "Sónar efe eme". Para una risa de un locutor usa la etiqueta <laugh> (maximo una).
     - Cada linea de un locutor puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Si el de siempre encaja, omite el campo. El Narrador nunca lleva tono.
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o "Narrador", "text": "...", "tono": "..." (opcional)}.
@@ -177,7 +177,7 @@ enum RadioSections {
             guard let weather = world?.weather else { return nil }
             let text = "\(weather.city) ahora: \(Int(weather.now.rounded())) grados, \(weather.text). Hoy: maxima \(Int(weather.max.rounded())), minima \(Int(weather.min.rounded())), probabilidad de lluvia \(weather.rain)%."
             return Spec(
-                instruction: "Haz la seccion del TIEMPO de unos 15 a 20 segundos con el tiempo de hoy en \(weather.city), con humor y mirando el clima cada uno con sus ojos (el canario y la boricua). Cierra devolviendo a la musica.",
+                instruction: "Haz la seccion del TIEMPO de unos 15 a 20 segundos con el tiempo de hoy en \(weather.city), con humor y mirando el clima cada uno con sus ojos. Cierra devolviendo a la musica.",
                 data: text, minWords: 35, maxWords: 65, minTurns: 3
             )
         case .anuncios:
@@ -368,7 +368,7 @@ enum RadioSections {
                 } else if styleHit {
                     notice = "\n\nTU INTENTO ANTERIOR CERRABA VARIAS LINEAS CON UN INSULTO SUELTO (\", pendejo\") O USABA FRASES PROHIBIDAS (\"a ver si aprendes\", \"pocilga\"). Reescribelo con insultos ingeniosos y concretos DENTRO de la frase."
                 } else if vosotrosHit {
-                    notice = "\n\nTU INTENTO ANTERIOR USABA FORMAS DE VOSOTROS (soltad, poned, sois...). Los locutores (canario y boricua) hablan de ustedes (suelten, pongan). Reescribelo."
+                    notice = "\n\nTU INTENTO ANTERIOR USABA FORMAS DE VOSOTROS (soltad, poned, sois...). Los locutores (los dos boricuas) hablan de ustedes (suelten, pongan). Reescribelo."
                 } else {
                     notice = "\n\nLA FORMA NO SE CUMPLE: " + (shapeProblem ?? "") + ". Reescribelo respetandola."
                 }

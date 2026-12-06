@@ -54,9 +54,9 @@ enum RadioSettings {
     /// El modelo gratuito de Fish Audio (el mismo que `s3-pro`; "para pruebas y desarrollo"). Si un dia deja de ser gratis (error 402), se pone aqui `s3-pro`.
     static let defaultFishModel = "s3-pro-free"
     /// Las voces de Fish de los dos locutores (ids de la biblioteca de Fish, no son secretos).
-    /// Pitirre: la voz nueva "44ed0b4d..." (elegida el 2026-12-04; la anterior, "BAd bunny", era "d643d73c63cf47d995cf9203a435a9f6"). Sus clips con mas voces se piden frase por frase
-    /// (`FishAudio.perTurnVoices`), porque en una sola peticion se comia a las demas.
-    static let defaultFishPitirreVoice = "44ed0b4defd0427e88e6f6e6b9ac771f"
+    /// Pitirre: la voz de un cantante de Puerto Rico "7b76cfc4..." (elegida el 2026-12-06; antes "44ed0b4d..." (2026-12-04) y antes "BAd bunny", "d643d73c63cf47d995cf9203a435a9f6").
+    /// Sus clips con mas voces se piden frase por frase (`FishAudio.perTurnVoices`), por si en una sola peticion se come a las demas (le pasaba a la anterior).
+    static let defaultFishPitirreVoice = "7b76cfc49d6b4b59bff355a2601351f3"
     /// Chuleta: la voz de chica nueva "53bfcc16..." (2026-12-04; la anterior, "BoriKUA", era "0199c978c7f14778857c8e57bdadd861").
     static let defaultFishChuletaVoice = "53bfcc16f3ce409c8d515c3500563196"
     /// La voz del NARRADOR (letra pequeña de los anuncios e Historia de medianoche): "Terror analogic" de la biblioteca de Fish, grave y serena, de narrador de cine.

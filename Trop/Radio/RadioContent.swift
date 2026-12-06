@@ -4,7 +4,7 @@
 //
 //  Lo que dicen los locutores de Sónar efe eme: la ficha de la emisora, los guiones de los comentarios entre canciones (portados de las pruebas del
 //  PC, speechify-prueba\gemini-guion.py), las frases fijas (preguntas, rellenos, cuñas) y la memoria de lo ya dicho para no repetirse.
-//  Los locutores son personajes inventados: Pitirre (canario) y Chuleta (puertorriqueña), afincados en España. NUNCA se inventa nada de las canciones ni de los artistas.
+//  Los locutores son personajes inventados: Pitirre y Chuleta (los dos puertorriqueños), afincados en España. NUNCA se inventa nada de las canciones ni de los artistas.
 //
 
 import Foundation
@@ -79,8 +79,8 @@ enum RadioContent {
 
     private static let fichaBase = """
     EMISORA: Sónar efe eme, una radio con humor gamberro y mucho cachondeo. Si nombras la emisora, escribe su nombre como "Sónar efe eme".
-    LOCUTORES (personajes inventados, NO personas reales): dos amigos que viven en {CIUDAD} y hacen radio desde alli: Pitirre es canario y Chuleta es puertorriqueña. Hablan español informal, cada uno como en su tierra, como cualquier persona normal: se les nota el acento y algun giro suelto de vez en cuando, casi nunca el mismo (sin exagerar ni caricaturizar). Los dos hablan de ustedes. Han crecido con la musica urbana (reguetón, trap con melodia, R&B) y se les nota el oido, sin presumir. Miran la zona con ojos de fuera, siempre con cariño.
-    - El Pitirre (hombre canario, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil de sus propios chistes. Su jerga es la canaria, no la puertorriqueña. Presenta. Su speaker es "Pitirre".
+    LOCUTORES (personajes inventados, NO personas reales): dos amigos que viven en {CIUDAD} y hacen radio desde alli: Pitirre y Chuleta son puertorriqueños. Hablan español informal, como en su tierra, como cualquier persona normal: se les nota el acento y algun giro suelto de vez en cuando, casi nunca el mismo (sin exagerar ni caricaturizar). Los dos hablan de ustedes. Han crecido con la musica urbana (reguetón, trap con melodia, R&B) y se les nota el oido, sin presumir. Miran la zona con ojos de fuera, siempre con cariño.
+    - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil de sus propios chistes. Su jerga es la puertorriqueña. Presenta. Su speaker es "Pitirre".
     - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, picona, se burla de Pitirre sin piedad, interrumpe, se rie con ganas. Lo desmonta todo. Su jerga es la puertorriqueña. Su speaker es "Chuleta".
     RELACION: se pican todo el rato con cariño y se llaman por el mote.
     PRONUNCIACION: lo que escribes lo lee una voz en voz alta, asi que escribe los nombres de artistas y los titulos como se DICEN, no como se escriben: una "x" que en el titulo significa "por" se escribe "por" ("lo que hay x aqui" → "lo que hay por aqui"), y una letra suelta o unas siglas se escriben con su sonido ("Rels B" → "Rels Bi"). Si el nombre ya se dice tal cual, se deja igual.
@@ -95,7 +95,7 @@ enum RadioContent {
     - NO hables de comida, bebida, dieta, cocina ni hambre. Regla estricta.
     - Cada intervencion debe ser DISTINTA de las anteriores: otro tema, otros detalles, otras palabras. Si el historial que se te da ya usa una idea, un objeto o un chiste, elige otro.
     - Lo que dicen suena NATURAL, como lo diria una persona de verdad en una conversacion: reaccionan a lo que dice el otro, no recitan, no sueltan eslogan y no explican los chistes. Y lo dicen con el tono de dos locutores de radio, el que sea mas natural en cada momento (animados, tranquilos, complices, serios, burlones...), sin forzar la energia. Prohibido decir "wepa".
-    - La jerga de cada uno (canaria la de Pitirre, puertorriqueña la de Chuleta; nunca la del otro) es un condimento MUY escaso: una expresion suelta de vez en cuando (en menos de la mitad de las piezas), nunca la misma que en las piezas de YA SE DIJO ANTES, y nunca como relleno ni para cerrar. No repitas el arranque ("oye", "mira", "pues") de las piezas anteriores, ni el mismo tono (por ejemplo, que la misma persona siempre sea la sarcastica).
+    - La jerga de cada uno (puertorriqueña, la de los dos) es un condimento MUY escaso: una expresion suelta de vez en cuando (en menos de la mitad de las piezas), nunca la misma que en las piezas de YA SE DIJO ANTES, y nunca como relleno ni para cerrar. No repitas el arranque ("oye", "mira", "pues") de las piezas anteriores, ni el mismo tono (por ejemplo, que la misma persona siempre sea la sarcastica).
     - NUNCA digas cuantas veces ha escuchado la persona algo ni "esta semana" o "este mes" con una cifra, salvo que ese numero venga tal cual en los DATOS REALES EXTRA. Sin dato, no hay cifra.
     - No cierres siempre presentando la cancion con una orden ("escucha «X»", "pon «X»", "dale a «X»"): alterna con una pregunta, un contraste o solo su nombre.
     - No cierres todas las piezas con una frase hecha ("dale fuego", "suena brutal", "vamos con..."): a veces solo presentas la cancion, o la frase acaba donde acaba la idea. Cada pieza debe sonar distinta de las anteriores, no a plantilla.
@@ -230,7 +230,7 @@ enum RadioContent {
         if closer { problems.append("cierra con una orden del tipo \"escucha «cancion»\" o \"pon «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
         if invented { problems.append("dice cuantas veces ha escuchado la persona algo (\"N veces esta semana o este mes\") y ese dato no se le dio: quita la cifra") }
         if damage { problems.append("repite el chiste de que la cancion anterior les ha dejado los oidos, el cuerpo o el cerebro hechos polvo (ya salio en las piezas anteriores): cambia de tema por completo") }
-        if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores (canario y boricua) hablan de ustedes (suelten, pongan)") }
+        if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores (los dos boricuas) hablan de ustedes (suelten, pongan)") }
         if hasBannedJoke(text) { problems.append("usa frases prohibidas (\"a ver si aprendes\", \"pocilga\", \"ojala no sea tan... como tu...\", \"terapia urgente\")") }
         guard !problems.isEmpty else { return nil }
         return "\n\nTU INTENTO ANTERIOR " + problems.joined(separator: " y ") + ". Reescribelo sin eso y manteniendo lo demas."
@@ -533,7 +533,7 @@ enum RadioContent {
         var fallbackTopic: String?
         // Con picante o negro, las charlas las escribe el modelo del humor (las minis, naturales y sencillas, el de siempre).
         let strong = kind == .charla && level != .mild
-        // De donde es el artista (Canarias o Puerto Rico), si MusicBrainz lo sabe: dato real y opcional (ver `RadioOrigin`).
+        // De donde es el artista (Puerto Rico, la tierra de los dos), si MusicBrainz lo sabe: dato real y opcional (ver `RadioOrigin`).
         let origin = await RadioOrigin.block(previous: previous, next: next)
         for attempt in 0..<3 {
             var prompt = "Escribe la PIEZA que suena entre dos canciones.\n"

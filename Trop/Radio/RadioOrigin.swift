@@ -2,7 +2,7 @@
 //  RadioOrigin.swift
 //  Trop
 //
-//  De donde es el artista de una cancion (si es de Canarias, la tierra de Pitirre, o de Puerto Rico, la de Chuleta), para que el personaje de esa tierra pueda reaccionar con naturalidad.
+//  De donde es el artista de una cancion (si es de Puerto Rico, la tierra de Pitirre y de Chuleta), para que los locutores puedan reaccionar con naturalidad si les viene a cuento.
 //  No es una lista fija ni algo que invente Gemini: se consulta MusicBrainz (base de datos musical publica, sin cuenta ni clave; solo se le manda el nombre del artista) y el resultado
 //  se guarda en el movil. Si MusicBrainz no responde, o el nombre es ambiguo, no hay dato y la pieza sale como siempre; un error nunca se guarda como "no hay dato".
 //
@@ -11,15 +11,12 @@ import Foundation
 
 enum RadioOrigin {
     private enum Verdict: String {
-        case canarias, puertoRico, other
+        case puertoRico, other
     }
 
     private static let key = "radio.origin.v1"
     /// Tras un fallo de red o un "servidor ocupado" no se vuelve a preguntar durante un par de minutos (la radio no espera por esto).
     nonisolated(unsafe) private static var pauseUntil = Date.distantPast
-
-    /// Palabras (sin acentos ni mayusculas) que, en la zona o la nota de un artista, indican Canarias.
-    private static let canaryWords = ["canari", "canary", "las palmas", "tenerife", "gran canaria", "lanzarote", "fuerteventura", "la gomera", "el hierro"]
 
     /// El bloque para el prompt de una pieza ("" si no hay dato de ninguno de los dos artistas).
     static func block(previous: SongItem?, next: SongItem) async -> String {
@@ -40,8 +37,7 @@ enum RadioOrigin {
         let found = await verdict(for: name)
         if found != .other { offered.insert(normalized(name)) }
         switch found {
-        case .canarias: return "- «\(name)» (artista de la cancion que \(role)) tiene vinculo con Canarias, la tierra de Pitirre."
-        case .puertoRico: return "- «\(name)» (artista de la cancion que \(role)) es de Puerto Rico, la tierra de Chuleta."
+        case .puertoRico: return "- «\(name)» (artista de la cancion que \(role)) es de Puerto Rico, la tierra de los dos locutores."
         case .other: return nil
         }
     }
@@ -53,7 +49,7 @@ enum RadioOrigin {
     private static func verdict(for name: String) async -> Verdict {
         let id = normalized(name)
         var saved = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
-        if let raw = saved[id], let known = Verdict(rawValue: raw) { return known }
+        if let raw = saved[id] { return Verdict(rawValue: raw) ?? .other }  // un "canarias" guardado de antes ya no cuenta
         guard Date() >= pauseUntil else { return .other }
         guard let found = await lookup(name) else {
             pauseUntil = Date().addingTimeInterval(120)
@@ -66,7 +62,7 @@ enum RadioOrigin {
         return found
     }
 
-    /// Pregunta a MusicBrainz. `nil` = no se ha podido saber (red, servidor ocupado); `.other` = se sabe que no es de Canarias ni de Puerto Rico, o no hay un unico artista con ese nombre.
+    /// Pregunta a MusicBrainz. `nil` = no se ha podido saber (red, servidor ocupado); `.other` = se sabe que no es de Puerto Rico, o no hay un unico artista con ese nombre.
     private static func lookup(_ name: String) async -> Verdict? {
         // Los signos de la sintaxis de busqueda de MusicBrainz (Lucene) se quitan del nombre para que no rompan la consulta.
         let clean = name.map { "+-&|!(){}[]^\"~*?:\\/".contains($0) ? " " : String($0) }.joined()
@@ -113,7 +109,6 @@ enum RadioOrigin {
         let begin = ((artist["begin-area"] as? [String: Any])?["name"] as? String) ?? ""
         let note = (artist["disambiguation"] as? String) ?? ""
         let text = normalized([area, begin, note].joined(separator: " | "))
-        if canaryWords.contains(where: { text.contains($0) }) { return .canarias }
         if country == "PR" || text.contains("puerto rico") { return .puertoRico }
         return .other
     }
