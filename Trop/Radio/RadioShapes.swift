@@ -21,13 +21,13 @@ enum RadioShape: CaseIterable {
         case .solo:
             return "UN solo locutor habla (todas las lineas son suyas; cuantas, segun la LONGITUD) y el otro NO interviene."
         case .listens:
-            return "Uno cuenta algo (1 o 2 lineas con sustancia) y el otro solo reacciona con frases de MAXIMO 6 palabras, pero CON GRACIA (una pulla corta o una reaccion absurda; prohibido \"aja\", \"¿en serio?\" y \"no me digas\")."
+            return "Uno cuenta algo (1 o 2 lineas con sustancia) y el otro solo reacciona con frases de MAXIMO 6 palabras, cortas y naturales, lo que diria alguien que escucha de verdad (prohibido \"aja\", \"¿en serio?\" y \"no me digas\")."
         case .interrupt:
             return "Una de las lineas se corta a mitad de frase (acaba en \"—\") porque el otro entra a corregir o a completar; la linea cortada no se termina."
         case .agree:
             return "Los dos coinciden y se suman el uno al otro, sin pincharse ni burlarse."
         case .duo:
-            return "Conversacion de ida y vuelta (se alternan), con alguna pulla cariñosa."
+            return "Conversacion de ida y vuelta (se alternan), como dos colegas hablando."
         }
     }
 

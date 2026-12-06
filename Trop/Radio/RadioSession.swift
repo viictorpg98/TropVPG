@@ -715,7 +715,10 @@ final class RadioSession {
         // La voz empieza para que la mayor parte suene sobre la INTRO de la siguiente cancion (como un locutor de verdad, que habla sobre la entrada del tema) y solo
         // el principio sobre el final de esta.
         var end = np.duration
-        if let planned = AutoMixEngine.shared.plannedMixStart(for: id), planned > np.currentTime { end = planned }
+        // Solo si la mezcla esta preparada de verdad (o aun falta tiempo para que lo este: se prepara 30 s antes del corte). Si a menos de 20 s del corte no lo esta (403 en la
+        // entrante), la cancion sigue hasta su final real y la voz se calcula contra el (informe 258).
+        if let planned = AutoMixEngine.shared.plannedMixStart(for: id), planned > np.currentTime,
+           AutoMixEngine.shared.hasPreparedMix(for: id) || planned - np.currentTime > 20 { end = planned }
         guard end > 0 else { return }
         let remaining = end - np.currentTime
         let share = voiceShareOverNext(next: next, seconds: piece.clip.seconds)
@@ -904,7 +907,11 @@ final class RadioSession {
             guard let self else { return }
             await self.duck(to: self.duckLevel, over: 0.6)
             if !Task.isCancelled, let entry = piece.entry { _ = await self.playClipDucked(entry, golpe: piece.golpe) }
-            if !Task.isCancelled, self.speaking { _ = await self.playClipDucked(piece.clip, turns: piece.turns) }
+            if !Task.isCancelled, self.speaking {
+                let began = Date()
+                let finished = await self.playClipDucked(piece.clip, turns: piece.turns)
+                self.report(String(format: "voz terminada: %@ a los %.1f s de %.1f s; volumen de la musica %.2f; suena %@", finished ? "entera" : "cortada", Date().timeIntervalSince(began), piece.clip.seconds, PlayerController.shared.volumeScale, NowPlaying.shared.videoId ?? "?"))
+            }
             if !Task.isCancelled, self.speaking, let outro = piece.outro { _ = await self.playClipDucked(outro) }
             guard !Task.isCancelled, self.speaking else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)

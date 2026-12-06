@@ -526,7 +526,7 @@ enum RadioContent {
             break
         }
         // Para el informe: el plan sorteado de esta pieza (de que va, forma, longitud y formato), para saber que la empujo.
-        PlaybackReport.record("radio: plan de la \(isMini ? "mini" : "charla"): \(plan.purpose) / \(plan.shape) / \(plan.length)\(isMini ? "" : "; formato «\(purpose.prefix(80))»")\(topic.isEmpty ? "" : "; tema: \(topic)")")
+        PlaybackReport.record("radio: plan de la \(isMini ? "mini" : "charla"): \(plan.purpose) / \(plan.shape) / \(plan.length)\(isMini ? "" : "; formato «\(purpose.prefix(110))»")\(topic.isEmpty ? "" : "; tema: \(topic)")")
         let system = fichaWith(humor: level) + "\n\n" + rules(for: level, mini: isMini)
         var notice = ""
         var best: [RadioTurn] = []

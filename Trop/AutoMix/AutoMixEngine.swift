@@ -672,6 +672,12 @@ final class AutoMixEngine {
         dropPrepared()
     }
 
+    /// `true` si la mezcla de `outId` con la siguiente ya esta renderizada y lista (no solo planificada): la radio solo cuenta con ella para el momento de hablar si lo esta.
+    func hasPreparedMix(for outId: String) -> Bool {
+        guard let prepared, prepared.key.hasPrefix(outId + ">") else { return false }
+        return true
+    }
+
     /// Segundo de `outId` donde empezara la mezcla con la siguiente, si ya esta planificada (para la marca de la barra).
     func plannedMixStart(for outId: String) -> TimeInterval? {
         guard MixTransition.mixingEnabled, let cached = planCache, cached.outId == outId, let plan = cached.plan else { return nil }

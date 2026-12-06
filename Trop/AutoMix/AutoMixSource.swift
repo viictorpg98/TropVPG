@@ -36,6 +36,11 @@ enum AutoMixSource {
     private static var downloadAddressCache: [String: (source: Source, date: Date)] = [:]
     private static let downloadAddressLifetime: TimeInterval = 20 * 60
 
+    /// Canciones de las que no se consiguio direccion para la mezcla o el analisis: no se vuelve a pedir hasta pasado un rato. Sin esto, el motor de mezcla
+    /// replanificaba cada segundo y cada vez pedia otra tanda de /player (informe 258: unas 100 peticiones en 28 s con la entrante dando 403).
+    private static var unresolvedUntil: [String: Date] = [:]
+    private static let unresolvedPause: TimeInterval = 60
+
     /// El analisis o la preparacion de una mezcla no pudo leer esta cancion en streaming.
     static func noteReadFailure(videoId: String) {
         // La direccion que no se pudo leer (403) no se guarda para reproducir: si no, la cancion la usaba al llegar su turno y fallaba al cargar con la radio hablando
@@ -69,13 +74,19 @@ enum AutoMixSource {
             return Source(url: local, isLocal: true, duration: seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
         }
         guard streamingAllowed else { return nil }
+        if let until = unresolvedUntil[videoId], until > Date() { return nil }
         let wantsDownloadAddress = useDownloadAddress.contains(videoId)
         if wantsDownloadAddress, let cached = downloadAddressCache[videoId],
            Date().timeIntervalSince(cached.date) < downloadAddressLifetime {
             return cached.source
         }
         guard let result = try? await PlaybackManager.shared.resolve(videoId: videoId, forDownload: wantsDownloadAddress),
-              let url = URL(string: result.streamUrl) else { return nil }
+              let url = URL(string: result.streamUrl) else {
+            unresolvedUntil[videoId] = Date().addingTimeInterval(unresolvedPause)
+            PlaybackReport.record("automix: \(videoId) sin direccion para la mezcla; no se vuelve a pedir en \(Int(unresolvedPause)) s")
+            return nil
+        }
+        unresolvedUntil[videoId] = nil
         let source = Source(url: url, isLocal: false, duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil })
         if wantsDownloadAddress {
             PlaybackReport.record("automix: \(videoId) direccion de descarga obtenida, se intenta leer con ella")
