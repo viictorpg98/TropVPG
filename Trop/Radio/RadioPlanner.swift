@@ -78,11 +78,18 @@ enum RadioMemory {
 
     /// Al azar, con lo que no ha salido hace poco primero.
     static func prioritized(_ songs: [SongItem]) -> [SongItem] {
+        let parts = split(songs)
+        return parts.fresh + parts.stale
+    }
+
+    /// Al azar, separadas en las que no han salido hace poco y las que si.
+    static func split(_ songs: [SongItem]) -> (fresh: [SongItem], stale: [SongItem]) {
         let recent = recentKeys
         let shuffled = songs.shuffled()
-        let fresh = shuffled.filter { !recent.contains(RadioBlocklist.key(for: $0)) }
-        let stale = shuffled.filter { recent.contains(RadioBlocklist.key(for: $0)) }
-        return fresh + stale
+        return (
+            shuffled.filter { !recent.contains(RadioBlocklist.key(for: $0)) },
+            shuffled.filter { recent.contains(RadioBlocklist.key(for: $0)) }
+        )
     }
 }
 
@@ -520,8 +527,12 @@ enum RadioPlanner {
     private static func compose(search: [SongItem], radio: [SongItem], familiar: [SongItem], first: [SongItem] = []) -> [SongItem] {
         // `first`: las canciones concretas de la receta (con epoca) salen antes que el resto de las busquedas.
         // Al azar, pero lo que la radio puso hace poco (ver RadioMemory) va al final de cada lista.
+        // En la lista "a", las canciones de la receta van antes que las busquedas, pero solo dentro de lo no reciente: las de la receta que
+        // ya salieron hace poco (el modelo propone casi siempre las mismas) van detras de las busquedas nuevas.
+        let anchors = RadioMemory.split(first)
+        let searched = RadioMemory.split(search)
         var pools: [String: [SongItem]] = [
-            "a": RadioMemory.prioritized(first) + RadioMemory.prioritized(search),
+            "a": anchors.fresh + searched.fresh + anchors.stale + searched.stale,
             "b": RadioMemory.prioritized(radio),
             "c": RadioMemory.prioritized(familiar)
         ]
