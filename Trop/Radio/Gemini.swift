@@ -314,16 +314,19 @@ enum Gemini {
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         let result: (Data, URLResponse)
+        let startedAt = Date()
         do {
             result = try await session.data(for: request)
         } catch {
             RadioSettings.status = "sin respuesta de Gemini (\((error as NSError).code))"
+            PlaybackReport.record("radio: Gemini sin respuesta tras \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s (\(scope), error \((error as NSError).domain) \((error as NSError).code))")
             throw Failure(code: -1, message: "sin respuesta")
         }
         let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
             let message = explain(code, result.0, scope)
             RadioSettings.status = message
+            PlaybackReport.record("radio: Gemini devolvio \(code) tras \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s (\(scope)): \(message)")
             throw Failure(code: code, message: message)
         }
         if result.0.isEmpty {

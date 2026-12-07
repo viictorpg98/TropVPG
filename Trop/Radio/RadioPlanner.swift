@@ -39,6 +39,18 @@ enum RadioBlocklist {
         HiddenArtists.normalize(song.title) + "|" + HiddenArtists.normalize(song.artists.first?.name ?? "")
     }
 
+    /// Para no repetir la misma cancion con otra version: como `key`, pero sin lo que va entre parentesis o corchetes en el titulo
+    /// ("(feat. ...)", "(Remastered)"): "HIJO DE VOLCAN" y "HIJO DE VOLCAN (feat. Los Gofiones)" son la misma.
+    static func dedupeKey(for song: SongItem) -> String {
+        var title = song.title
+        while let open = title.firstIndex(where: { $0 == "(" || $0 == "[" }),
+              let close = title[open...].firstIndex(where: { $0 == ")" || $0 == "]" }) {
+            title.removeSubrange(open...close)
+        }
+        let base = title.trimmingCharacters(in: .whitespaces)
+        return HiddenArtists.normalize(base.isEmpty ? song.title : base) + "|" + HiddenArtists.normalize(song.artists.first?.name ?? "")
+    }
+
     private static var saved: [String] {
         UserDefaults.standard.stringArray(forKey: storageKey) ?? []
     }
@@ -69,7 +81,7 @@ enum RadioMemory {
     static func note(_ songs: [SongItem]) {
         var entries = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
         for song in songs {
-            let key = RadioBlocklist.key(for: song)
+            let key = RadioBlocklist.dedupeKey(for: song)
             entries.removeAll { $0 == key }
             entries.append(key)
         }
@@ -87,8 +99,8 @@ enum RadioMemory {
         let recent = recentKeys
         let shuffled = songs.shuffled()
         return (
-            shuffled.filter { !recent.contains(RadioBlocklist.key(for: $0)) },
-            shuffled.filter { recent.contains(RadioBlocklist.key(for: $0)) }
+            shuffled.filter { !recent.contains(RadioBlocklist.dedupeKey(for: $0)) },
+            shuffled.filter { recent.contains(RadioBlocklist.dedupeKey(for: $0)) }
         )
     }
 }
@@ -424,7 +436,7 @@ enum RadioPlanner {
     /// `excludeKeys`: lo mismo por titulo y artista (la misma cancion con otro id, como la version de audio y la del video, no entra).
     static func buildQueue(recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, excludeKeys: Set<String> = [], anchors useAnchors: Bool = true, seed startSeed: SongItem? = nil) async -> (songs: [SongItem], requests: Int) {
         func allowed(_ song: SongItem) -> Bool {
-            usable(song) && !excludeKeys.contains(RadioBlocklist.key(for: song))
+            usable(song) && !excludeKeys.contains(RadioBlocklist.dedupeKey(for: song))
         }
         var requests = 0
         var anchorSongs: [SongItem] = []
@@ -545,7 +557,7 @@ enum RadioPlanner {
             step += 1
             guard let name = order.first(where: { !(pools[$0] ?? []).isEmpty }), var pool = pools[name] else { continue }
             // La misma cancion con otro id (version de audio y de video) no entra dos veces en la cola.
-            pool.removeAll { usedKeys.contains(RadioBlocklist.key(for: $0)) }
+            pool.removeAll { usedKeys.contains(RadioBlocklist.dedupeKey(for: $0)) }
             guard !pool.isEmpty else {
                 pools[name] = pool
                 continue
@@ -556,7 +568,7 @@ enum RadioPlanner {
                 return key.isEmpty || !recent.contains(key)
             } ?? 0
             let picked = pool.remove(at: index)
-            usedKeys.insert(RadioBlocklist.key(for: picked))
+            usedKeys.insert(RadioBlocklist.dedupeKey(for: picked))
             result.append(picked)
             pools[name] = pool
         }

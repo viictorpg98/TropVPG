@@ -217,9 +217,15 @@ final class RadioSession {
         // 3) La receta, mientras suena una frase de relleno guardada.
         let taste = await RadioPlanner.taste()
         let recipeStarted = Date()
-        let recipeTask = Task { try? await RadioPlanner.recipe(for: spoken, taste: taste.text) }
+        // Si Gemini no responde a la primera (timeout de 8 s o error), se reintenta una vez.
+        let recipeTask = Task { () async -> RadioRecipe? in
+            if let first = try? await RadioPlanner.recipe(for: spoken, taste: taste.text) { return first }
+            if Task.isCancelled { return nil }
+            self.report("receta: primer intento sin respuesta; se reintenta una vez")
+            return try? await RadioPlanner.recipe(for: spoken, taste: taste.text)
+        }
         let fillerTask = Task { await self.playFiller() }
-        let recipe = await SonarMix.withTimeout(seconds: 10) { () async -> RadioRecipe? in await recipeTask.value }
+        let recipe = await SonarMix.withTimeout(seconds: 20) { () async -> RadioRecipe? in await recipeTask.value }
         guard let recipe else {
             _ = await fillerTask.value
             resume = false
@@ -395,7 +401,7 @@ final class RadioSession {
             ? nil
             : Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: newRecipe) }
         let exclude = Set(np.queueSongs.map(\.videoId))
-        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.key(for: $0) })
+        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
         let built = await SonarMix.withTimeout(seconds: 15) { () async -> (songs: [SongItem], requests: Int)? in
             await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude, excludeKeys: excludeKeys)
         }
@@ -1294,7 +1300,7 @@ final class RadioSession {
         toppingUp = true
         topUps += 1
         let exclude = Set(np.queueSongs.map(\.videoId))
-        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.key(for: $0) })
+        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
         let familiar = self.familiar
         let epoch = queueEpoch
         Task { [weak self] in
