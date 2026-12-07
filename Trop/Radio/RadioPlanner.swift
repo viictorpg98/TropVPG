@@ -56,6 +56,36 @@ enum RadioBlocklist {
     }
 }
 
+/// Las ultimas canciones que la radio ha puesto o encolado (por titulo y artista): al armar una cola nueva pasan al final de cada lista, asi que solo
+/// suenan si no quedan otras. No es una exclusion dura: una radio nunca se queda corta de canciones.
+enum RadioMemory {
+    private static let storageKey = "radio.recentSongs.v1"
+    private static let limit = 150
+
+    static var recentKeys: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: storageKey) ?? [])
+    }
+
+    static func note(_ songs: [SongItem]) {
+        var entries = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
+        for song in songs {
+            let key = RadioBlocklist.key(for: song)
+            entries.removeAll { $0 == key }
+            entries.append(key)
+        }
+        UserDefaults.standard.set(Array(entries.suffix(limit)), forKey: storageKey)
+    }
+
+    /// Al azar, con lo que no ha salido hace poco primero.
+    static func prioritized(_ songs: [SongItem]) -> [SongItem] {
+        let recent = recentKeys
+        let shuffled = songs.shuffled()
+        let fresh = shuffled.filter { !recent.contains(RadioBlocklist.key(for: $0)) }
+        let stale = shuffled.filter { recent.contains(RadioBlocklist.key(for: $0)) }
+        return fresh + stale
+    }
+}
+
 @MainActor
 enum RadioPlanner {
     private static let recipeSystem = """
@@ -178,9 +208,9 @@ enum RadioPlanner {
         func unseen(_ songs: [SongItem]) -> [SongItem] {
             songs.filter { usable($0) && seen.insert($0.videoId).inserted }
         }
-        let known = Array(unseen(taste.familiar.shuffled()).prefix(30))
+        let known = Array(unseen(RadioMemory.prioritized(taste.familiar)).prefix(30))
         let forgottenEntities = (try? await DatabaseService.shared.fetchForgottenFavorites(days: 60, limit: 30)) ?? []
-        let forgotten = Array(unseen(forgottenEntities.map { SongItem(entity: $0) }.shuffled()).prefix(10))
+        let forgotten = Array(unseen(RadioMemory.prioritized(forgottenEntities.map { SongItem(entity: $0) })).prefix(10))
         let released = await newReleaseSongs()
         let fresh = Array(unseen(released.songs).prefix(4))
         PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades \(released.songs.count) (elegidas \(fresh.count))")
@@ -384,7 +414,11 @@ enum RadioPlanner {
     /// La cola de la radio (hasta 30 canciones) y cuantas peticiones a YouTube hizo. `exclude`: lo que ya sono o esta en la cola.
     /// `anchors`: busca primero las canciones concretas de la receta (solo al empezar; en las ampliaciones de la cola ya estan). Antes solo con epoca: sin ella la cola
     /// salia de busquedas por palabras y de radios sembradas con sus primeros resultados (a menudo relleno).
-    static func buildQueue(recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, anchors useAnchors: Bool = true, seed startSeed: SongItem? = nil) async -> (songs: [SongItem], requests: Int) {
+    /// `excludeKeys`: lo mismo por titulo y artista (la misma cancion con otro id, como la version de audio y la del video, no entra).
+    static func buildQueue(recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, excludeKeys: Set<String> = [], anchors useAnchors: Bool = true, seed startSeed: SongItem? = nil) async -> (songs: [SongItem], requests: Int) {
+        func allowed(_ song: SongItem) -> Bool {
+            usable(song) && !excludeKeys.contains(RadioBlocklist.key(for: song))
+        }
         var requests = 0
         var anchorSongs: [SongItem] = []
         var found: [SongItem] = []
@@ -411,8 +445,8 @@ enum RadioPlanner {
             }
         }
         var seen = exclude
-        let anchorPool = anchorSongs.filter { usable($0) && seen.insert($0.videoId).inserted }
-        var searchPool = found.filter { usable($0) && seen.insert($0.videoId).inserted }
+        let anchorPool = anchorSongs.filter { allowed($0) && seen.insert($0.videoId).inserted }
+        var searchPool = found.filter { allowed($0) && seen.insert($0.videoId).inserted }
 
         // Radios: dos semillas de artistas distintos (primero de las canciones de la receta, que son las mas seguras).
         var seeds: [(id: String, title: String)] = []
@@ -429,7 +463,7 @@ enum RadioPlanner {
         if !seeds.isEmpty {
             requests += seeds.count
             let radios = await ParaTiMix.loadRadios(seeds)
-            radioPool = radios.songs.filter { usable($0) && seen.insert($0.videoId).inserted }
+            radioPool = radios.songs.filter { allowed($0) && seen.insert($0.videoId).inserted }
         }
 
         // Filtro final: Gemini descarta lo que claramente no encaja con lo pedido (otra epoca, otro genero).
@@ -440,7 +474,7 @@ enum RadioPlanner {
         // Conocidas tuyas cuyo artista encaja con la receta.
         let wanted = Set(recipe.artists.map { HiddenArtists.normalize($0) })
         let familiarPool = familiar.filter { song in
-            usable(song) && song.artists.contains { wanted.contains(HiddenArtists.normalize($0.name)) } && seen.insert(song.videoId).inserted
+            allowed(song) && song.artists.contains { wanted.contains(HiddenArtists.normalize($0.name)) } && seen.insert(song.videoId).inserted
         }
         let songs = compose(search: searchPool, radio: radioPool, familiar: familiarPool, first: anchorPool)
         return (songs, requests)
@@ -485,20 +519,34 @@ enum RadioPlanner {
     /// Reparte las tres fuentes en un patron fijo (mas busquedas que radios y de vez en cuando una conocida) sin repetir artista en 3 seguidas.
     private static func compose(search: [SongItem], radio: [SongItem], familiar: [SongItem], first: [SongItem] = []) -> [SongItem] {
         // `first`: las canciones concretas de la receta (con epoca) salen antes que el resto de las busquedas.
-        var pools: [String: [SongItem]] = ["a": first.shuffled() + search.shuffled(), "b": radio.shuffled(), "c": familiar.shuffled()]
+        // Al azar, pero lo que la radio puso hace poco (ver RadioMemory) va al final de cada lista.
+        var pools: [String: [SongItem]] = [
+            "a": RadioMemory.prioritized(first) + RadioMemory.prioritized(search),
+            "b": RadioMemory.prioritized(radio),
+            "c": RadioMemory.prioritized(familiar)
+        ]
         let pattern = ["a", "b", "a", "c", "b", "a"]
         var result: [SongItem] = []
+        var usedKeys = Set<String>()
         var step = 0
         while result.count < 30, pools.values.contains(where: { !$0.isEmpty }) {
             let order = (0..<pattern.count).map { pattern[(step + $0) % pattern.count] }
             step += 1
             guard let name = order.first(where: { !(pools[$0] ?? []).isEmpty }), var pool = pools[name] else { continue }
+            // La misma cancion con otro id (version de audio y de video) no entra dos veces en la cola.
+            pool.removeAll { usedKeys.contains(RadioBlocklist.key(for: $0)) }
+            guard !pool.isEmpty else {
+                pools[name] = pool
+                continue
+            }
             let recent = result.suffix(3).map(artistKey)
             let index = pool.firstIndex { song in
                 let key = artistKey(song)
                 return key.isEmpty || !recent.contains(key)
             } ?? 0
-            result.append(pool.remove(at: index))
+            let picked = pool.remove(at: index)
+            usedKeys.insert(RadioBlocklist.key(for: picked))
+            result.append(picked)
             pools[name] = pool
         }
         return result

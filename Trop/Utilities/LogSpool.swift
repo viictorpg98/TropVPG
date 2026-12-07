@@ -200,11 +200,14 @@ enum PlayLog {
     static func began(videoId: String, at date: Date) {
         let np = NowPlaying.shared
         let song = np.queueSongs.first(where: { $0.videoId == videoId })
+        // Algunas canciones de la cola no traen su duracion: entonces se usa la que dio el reproductor.
+        var length = Double(song?.duration ?? 0)
+        if length <= 0, np.videoId == videoId, np.duration.isFinite { length = max(0, np.duration) }
         let info = Info(
             videoId: videoId,
             title: song?.title ?? "?",
             artist: song?.artistNamesDisplay ?? "?",
-            duration: Double(song?.duration ?? 0),
+            duration: length,
             startedAt: date,
             origin: song.map { RadioSession.shared.logOrigin(for: $0) } ?? "",
             source: DownloadManager.shared.isDownloaded(videoId: videoId) ? "descarga" : "stream",

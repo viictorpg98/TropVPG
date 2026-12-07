@@ -264,6 +264,7 @@ final class RadioSession {
         let queue = startSong.map { [$0] + built.songs.filter { RadioBlocklist.key(for: $0) != startKey } } ?? built.songs
         report("cola: \(queue.count) canciones, peticiones a YouTube \(built.requests)")
         SonarLog.queue("radio: cola inicial", queue)
+        RadioMemory.note(queue)
 
         // 5) La musica empieza ya (bajita) y la confirmacion suena por encima.
         let controller = PlayerController.shared
@@ -333,6 +334,7 @@ final class RadioSession {
         activate(songs: built.songs, recipe: built.recipe, familiar: taste.familiar)
         origins = built.origins
         SonarLog.queue("radio: para ti", built.songs) { SonarLog.originTag(built.origins[RadioBlocklist.key(for: $0)]?.text ?? "") }
+        RadioMemory.note(built.songs)
         PlaybackQueue.play(built.songs, startIndex: 0, log: Log.nowPlaying, context: "radio")
         let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask?.value }
         if let confirmation {
@@ -393,8 +395,9 @@ final class RadioSession {
             ? nil
             : Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: newRecipe) }
         let exclude = Set(np.queueSongs.map(\.videoId))
+        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.key(for: $0) })
         let built = await SonarMix.withTimeout(seconds: 15) { () async -> (songs: [SongItem], requests: Int)? in
-            await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude)
+            await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude, excludeKeys: excludeKeys)
         }
         guard isActive, let built, built.songs.count >= 5 else {
             report("cambio de ambiente: \(built?.songs.count ?? 0) canciones; la radio sigue como estaba")
@@ -434,6 +437,7 @@ final class RadioSession {
         RadioRecents.add(spoken)
         report("cambio de ambiente: \(newRecipe.summary); \(built.songs.count) canciones nuevas detras de la que suena (peticiones a YouTube \(built.requests))")
         SonarLog.queue("radio: cambio de ambiente", built.songs)
+        RadioMemory.note(built.songs)
         if let confirmationTask {
             let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask.value }
             if let confirmation, isActive, !breakActive, !speaking {
@@ -1290,10 +1294,11 @@ final class RadioSession {
         toppingUp = true
         topUps += 1
         let exclude = Set(np.queueSongs.map(\.videoId))
+        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.key(for: $0) })
         let familiar = self.familiar
         let epoch = queueEpoch
         Task { [weak self] in
-            let built = await RadioPlanner.buildQueue(recipe: recipe, familiar: familiar, exclude: exclude, anchors: false)
+            let built = await RadioPlanner.buildQueue(recipe: recipe, familiar: familiar, exclude: exclude, excludeKeys: excludeKeys, anchors: false)
             guard let self, self.isActive, self.queueEpoch == epoch else { return }
             self.toppingUp = false
             guard !built.songs.isEmpty else {
@@ -1305,6 +1310,7 @@ final class RadioSession {
             self.radioKeys.formUnion(built.songs.map { RadioBlocklist.key(for: $0) })
             self.report("cola ampliada: +\(built.songs.count) canciones (peticiones a YouTube \(built.requests))")
             SonarLog.queue("radio: ampliacion", built.songs)
+            RadioMemory.note(built.songs)
         }
     }
 }
