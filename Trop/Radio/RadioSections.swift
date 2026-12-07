@@ -399,10 +399,8 @@ enum RadioSections {
         }
         guard !hostTurns.isEmpty else { return nil }
         // El grito de entrada se escribe y se dice NUEVO cada vez, a la vez que el resto (si no sale, la seccion entra solo con su musiquita).
-        // Cada seccion entra con su CARETA fija (cortinilla de emisora: la misma frase y musica cada vez, dos variantes); si falta el archivo, con un grito nuevo como antes.
-        // La variante (a/b) manda tambien en la musiquita de la seccion: la careta va sobre un trozo de ese mismo fondo.
-        let variant = Bool.random() ? "a" : "b"
-        let careta = RadioSounds.careta(for: kind, variant: variant)
+        // Cada seccion entra con su CARETA fija (cortinilla de emisora: la misma frase cada vez, solo voz, dos variantes); si falta el archivo, con un grito nuevo como antes.
+        let careta = RadioSounds.careta(for: kind)
         let shoutTask = Task { () -> RadioClip? in
             if let careta { return careta }
             return await RadioIdent.make(.section(kind))
@@ -442,7 +440,7 @@ enum RadioSections {
         Task { await RadioGuestPool.replenish() }
         RadioNotebook.add("la seccion de \(kind.name)")
         var assets = RadioSectionAssets(
-            kind: kind, turns: hostTurns, voice: voice, shout: await shoutTask.value, bed: RadioSounds.bed(for: kind, variant: variant), outro: nil
+            kind: kind, turns: hostTurns, voice: voice, shout: await shoutTask.value, bed: RadioSounds.bed(for: kind), outro: nil
         )
         assets.note = note
         assets.noteTurns = noteTurns

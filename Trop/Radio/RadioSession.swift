@@ -1080,8 +1080,7 @@ final class RadioSession {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         // El grito (nuevo cada vez) entra cuando la cancion ya se ha apagado, con la musiquita arriba; en cuanto habla, la musiquita baja bajo la voz.
-        // Una careta lleva su propio trozo de la musiquita de la seccion: mientras suena, el fondo calla (si no, dos capas de la misma pista); luego vuelve.
-        if !Task.isCancelled, let shout = section.shout { _ = await playClipOverBed(shout, bedScale: shout.hasMusic ? 0 : 1) }
+        if !Task.isCancelled, let shout = section.shout { _ = await playClipOverBed(shout) }
         guard !Task.isCancelled else { return }
 
         // 2) La seccion, con la musiquita por debajo (sube un poco en las pausas entre frases).

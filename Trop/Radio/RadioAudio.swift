@@ -23,8 +23,6 @@ struct RadioClip {
     let seconds: Double
     /// `false` para los audios ya preparados a su nivel (las cuñas): no se les sube el volumen al reproducirlos.
     var needsBoost: Bool = true
-    /// El audio ya lleva su propia musica (las caretas de las secciones): la musiquita de la seccion calla mientras suena, para no tener dos capas de la misma pista.
-    var hasMusic: Bool = false
     /// El texto que dice (solo para el informe de la sesion; los gritos lo rellenan).
     var label: String = ""
     /// Las frases del grito, para iluminar en pantalla a quien lo dice (los demas audios llevan sus turnos aparte).
