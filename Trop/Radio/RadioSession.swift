@@ -603,6 +603,7 @@ final class RadioSession {
         plannedKind = [:]
         generating = []
         report("termina (\(reason))")
+        Task { await LogUploader.shared.upload() }
     }
 
     /// "Esto no, en la radio": la cancion no vuelve a salir en la radio y pasa a la siguiente si es la que suena.

@@ -9,6 +9,10 @@ import SwiftUI
 
 struct AboutSettingsView: View {
     @Environment(\.settingsStore) private var settings
+    @AppStorage(LogUploadSettings.enabledKey) private var uploadLog = false
+    @AppStorage(LogUploadSettings.repoKey) private var logRepo = LogUploadSettings.defaultRepo
+    @State private var logToken = RadioSettings.githubLogToken
+    @State private var logStatus = LogUploadSettings.status
 
     var body: some View {
         @Bindable var settings = settings
@@ -32,6 +36,34 @@ struct AboutSettingsView: View {
                 SettingsToggleRow("Detailed Log", icon: "waveform.path.ecg", isOn: $settings.detailedLog)
             } footer: {
                 Text("Records screens, network requests, freezes, CPU, memory and battery while you use the app, and sums it up in the report. It uses a little extra battery: turn it off when you don't need it.")
+            }
+
+            Section {
+                Toggle("Upload Log to GitHub", isOn: $uploadLog)
+                if uploadLog {
+                    TextField("Repository (owner/name)", text: $logRepo)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    SecureField("GitHub Token", text: $logToken)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onChange(of: logToken) {
+                            RadioSettings.githubLogToken = logToken
+                        }
+                    Button("Upload Now") {
+                        Task {
+                            await LogUploader.shared.upload(manual: true)
+                            logStatus = LogUploadSettings.status
+                        }
+                    }
+                    if !logStatus.isEmpty {
+                        Text(logStatus)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("Sends the detailed log to a private GitHub repository every 5 minutes, when the app goes to the background and when the radio stops, so past sessions can be reviewed. The token stays on this phone.")
             }
 
             Section {

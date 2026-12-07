@@ -468,7 +468,8 @@ final class DiagLog: @unchecked Sendable {
     // MARK: - Informe
 
     /// El informe: un resumen con numeros, los eventos destacados y los ultimos eventos.
-    func report() -> String {
+    /// `full`: todos los eventos destacados de la sesion (para subirlos al repo de registros), no solo los ultimos 350.
+    func report(full: Bool = false) -> String {
         lock.lock()
         let entries = self.entries
         let samples = self.samples
@@ -553,7 +554,8 @@ final class DiagLog: @unchecked Sendable {
         lines.append("Errores y avisos: \(issueCount)")
         for issue in firstIssues { lines.append("  " + issue) }
 
-        let important = entries.filter(\.important).suffix(350)
+        let allImportant = entries.filter(\.important)
+        let important = full ? allImportant[...] : allImportant.suffix(350)
         lines.append("")
         lines.append("== EVENTOS DESTACADOS (\(important.count)) ==")
         for entry in important { lines.append(format(entry)) }

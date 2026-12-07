@@ -945,3 +945,15 @@
 "subscribers" = "suscriptores";
 "tempo left alone" = "tempo sin tocar";
 "tempo matched" = "tempo igualado";
+"Upload Log to GitHub" = "Subir el registro a GitHub";
+"Repository (owner/name)" = "Repositorio (usuario/nombre)";
+"GitHub Token" = "Token de GitHub";
+"Upload Now" = "Subir ahora";
+"Sends the detailed log to a private GitHub repository every 5 minutes, when the app goes to the background and when the radio stops, so past sessions can be reviewed. The token stays on this phone." = "Envía el registro detallado a un repositorio privado de GitHub cada 5 minutos, al pasar la app a segundo plano y al parar la radio, para poder revisar sesiones pasadas. El token se queda en este móvil.";
+"Turn it on and add the token first." = "Primero actívalo y añade el token.";
+"There is nothing to upload yet." = "Todavía no hay nada que subir.";
+"Uploaded at %@." = "Subido a las %@.";
+"Upload failed: %@" = "No se pudo subir: %@";
+"the token is not valid or has no permission." = "el token no vale o no tiene permiso.";
+"repository not found (or the token cannot see it)." = "no se encuentra el repositorio (o el token no lo ve).";
+"the repository name is not valid." = "el nombre del repositorio no es válido.";

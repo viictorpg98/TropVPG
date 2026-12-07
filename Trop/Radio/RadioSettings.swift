@@ -37,6 +37,7 @@ enum RadioSettings {
     static let fishPitirreVoiceKey = "radio.fish.voice.pitirre"
     static let fishChuletaVoiceKey = "radio.fish.voice.chuleta"
     private static let fishKeyFallbackKey = "radio.fish.key.fallback"
+    private static let githubKeyFallbackKey = "logs.github.key.fallback"
     private static let statusKey = "radio.status"
     private static let spendKey = "radio.spend.v1"
     private static let keyService = "sonar.radio"
@@ -238,6 +239,12 @@ enum RadioSettings {
     static var fishKey: String {
         get { readKey(account: "fish", fallback: fishKeyFallbackKey) }
         set { writeKey(newValue, account: "fish", fallback: fishKeyFallbackKey) }
+    }
+
+    /// El token de GitHub con el que la app sube sus registros al repo privado (misma proteccion que las otras claves).
+    static var githubLogToken: String {
+        get { readKey(account: "github-logs", fallback: githubKeyFallbackKey) }
+        set { writeKey(newValue, account: "github-logs", fallback: githubKeyFallbackKey) }
     }
 
     /// Borra la clave y los ajustes de la antigua voz de Speechify (se quito de la app).
