@@ -32,7 +32,8 @@ final class HistoryView {
 
     func loadLocal() async {
         do {
-            let raw = try await db.fetchHistory(limit: 100)
+            // La musica de dormir (ver SleepSession) no sale en el historial.
+            let raw = try await db.fetchHistory(limit: 100).filter { !SleepFilter.shared.isSleep(videoId: $0.event.songId) }
             groupedEntries = Self.groupByDate(raw)
         } catch {
             Log.historyView.error("Failed to load local history: \(error)")
@@ -127,8 +128,9 @@ final class HistoryView {
                 }
             }
 
-            if !songs.isEmpty {
-                sections.append((title, songs))
+            let visible = songs.filter { !SleepFilter.shared.isSleep(videoId: $0.videoId) }
+            if !visible.isEmpty {
+                sections.append((title, visible))
             }
         }
 

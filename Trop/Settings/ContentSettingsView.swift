@@ -43,7 +43,7 @@ struct ContentSettingsView: View {
                     "Songs for Sleeping", icon: "moon.zzz",
                     value: SleepFilter.shared.allMarks.isEmpty ? nil : String(SleepFilter.shared.allMarks.count)
                 ) {
-                    SleepMarksView()
+                    SleepView()
                 }
             }
 

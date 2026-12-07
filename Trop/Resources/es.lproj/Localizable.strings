@@ -957,3 +957,16 @@
 "the token is not valid or has no permission." = "el token no vale o no tiene permiso.";
 "repository not found (or the token cannot see it)." = "no se encuentra el repositorio (o el token no lo ve).";
 "the repository name is not valid." = "el nombre del repositorio no es válido.";
+"Sleep Session" = "Sesión de dormir";
+"Sleep session" = "Sesión de dormir";
+"On: what plays is marked for sleeping and teaches nothing." = "Activada: lo que suena se marca como de dormir y no enseña nada.";
+"Turn it on when you go to bed. Every song that plays gets marked for sleeping and stays out of Home, History, For You, widgets and the radio. It turns off by itself after 30 minutes without music." = "Actívala al irte a la cama. Cada canción que suena se marca como de dormir y deja de salir en Inicio, Historial, Para ti, widgets y radios. Se apaga sola a los 30 minutos sin música.";
+"No songs for sleeping yet. Turn on the sleep session and they will show up here." = "Aún no hay canciones de dormir. Activa la sesión de dormir y irán saliendo aquí.";
+"Review Detected Songs" = "Revisar las detectadas";
+"What the app left out on its own, and your exceptions." = "Lo que la app ha dejado fuera por su cuenta y tus excepciones.";
+"Start Sleep Session" = "Empezar sesión de dormir";
+"End Sleep Session" = "Terminar sesión de dormir";
+"What plays is marked for sleeping" = "Lo que suena se marca como de dormir";
+"Marks what plays for sleeping and teaches nothing" = "Marca lo que suena como de dormir y no enseña nada";
+"Sleep session off." = "Sesión de dormir desactivada.";
+"Sleep session on. Good night!" = "Sesión de dormir activada. ¡Buenas noches!";

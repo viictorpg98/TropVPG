@@ -42,13 +42,18 @@ enum RadioBlocklist {
     /// Para no repetir la misma cancion con otra version: como `key`, pero sin lo que va entre parentesis o corchetes en el titulo
     /// ("(feat. ...)", "(Remastered)"): "HIJO DE VOLCAN" y "HIJO DE VOLCAN (feat. Los Gofiones)" son la misma.
     static func dedupeKey(for song: SongItem) -> String {
-        var title = song.title
+        dedupeKey(title: song.title, artist: song.artists.first?.name ?? "")
+    }
+
+    /// Lo mismo con el titulo y el primer artista sueltos (para el registro de lo escuchado).
+    static func dedupeKey(title fullTitle: String, artist: String) -> String {
+        var title = fullTitle
         while let open = title.firstIndex(where: { $0 == "(" || $0 == "[" }),
               let close = title[open...].firstIndex(where: { $0 == ")" || $0 == "]" }) {
             title.removeSubrange(open...close)
         }
         let base = title.trimmingCharacters(in: .whitespaces)
-        return HiddenArtists.normalize(base.isEmpty ? song.title : base) + "|" + HiddenArtists.normalize(song.artists.first?.name ?? "")
+        return HiddenArtists.normalize(base.isEmpty ? fullTitle : base) + "|" + HiddenArtists.normalize(artist)
     }
 
     private static var saved: [String] {
@@ -94,14 +99,29 @@ enum RadioMemory {
         return parts.fresh + parts.stale
     }
 
-    /// Al azar, separadas en las que no han salido hace poco y las que si.
+    /// Separadas en las "nuevas" y las "ya vistas", cada grupo en orden aleatorio ponderado por lo que te gusta (ver TasteMemory: lo que no se sabe pesa 1).
+    /// Las "ya vistas" van al final y solo suenan si no quedan otras: primero las que la radio puso hace poco sin que las oyeras, y detras las que
+    /// oiste ENTERAS en los ultimos 14 dias, las que saltaste dos veces y las de un artista con muy mala nota.
     static func split(_ songs: [SongItem]) -> (fresh: [SongItem], stale: [SongItem]) {
         let recent = recentKeys
-        let shuffled = songs.shuffled()
-        return (
-            shuffled.filter { !recent.contains(RadioBlocklist.dedupeKey(for: $0)) },
-            shuffled.filter { recent.contains(RadioBlocklist.dedupeKey(for: $0)) }
-        )
+        let skips = SkipLog.recentCounts()
+        let memory = TasteMemory.shared
+        var fresh: [SongItem] = []
+        var queued: [SongItem] = []
+        var heard: [SongItem] = []
+        for song in memory.weightedShuffle(songs) {
+            let key = RadioBlocklist.dedupeKey(for: song)
+            if memory.heardRecently(key: key, days: 14)
+                || (skips[song.videoId] ?? 0) >= 2
+                || memory.isDisfavored(artist: song.artists.first?.name ?? "") {
+                heard.append(song)
+            } else if recent.contains(key) {
+                queued.append(song)
+            } else {
+                fresh.append(song)
+            }
+        }
+        return (fresh, queued + heard)
     }
 }
 
@@ -408,8 +428,8 @@ enum RadioPlanner {
         song.artists.first?.name.lowercased() ?? ""
     }
 
-    private static func usable(_ song: SongItem) -> Bool {
-        !ParaTiMix.isBlocked(song)
+    private static func usable(_ song: SongItem, allowSleep: Bool = false) -> Bool {
+        !ParaTiMix.isBlocked(song, allowSleep: allowSleep)
             && !RadioBlocklist.contains(song)
             && song.musicVideoType != "MUSIC_VIDEO_TYPE_UGC"
             && song.musicVideoType != "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
@@ -435,9 +455,14 @@ enum RadioPlanner {
     /// salia de busquedas por palabras y de radios sembradas con sus primeros resultados (a menudo relleno).
     /// `excludeKeys`: lo mismo por titulo y artista (la misma cancion con otro id, como la version de audio y la del video, no entra).
     static func buildQueue(recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, excludeKeys: Set<String> = [], anchors useAnchors: Bool = true, seed startSeed: SongItem? = nil) async -> (songs: [SongItem], requests: Int) {
+        // La musica de dormir solo entra si lo pedido va de dormir/relajar o si la radio parte de una cancion de dormir.
+        let sleepWanted = SleepFilter.keywordLevel(title: recipe.request + " " + recipe.summary, artist: "") != .none
+            || (startSeed.map { SleepFilter.shared.isSleep(videoId: $0.videoId) } ?? false)
         func allowed(_ song: SongItem) -> Bool {
-            usable(song) && !excludeKeys.contains(RadioBlocklist.dedupeKey(for: song))
+            usable(song, allowSleep: sleepWanted) && !excludeKeys.contains(RadioBlocklist.dedupeKey(for: song))
         }
+        // Los artistas de lo que ya escuchas dan un pequeño empuje a sus canciones al ordenar (ver TasteMemory).
+        TasteMemory.shared.noteFamiliar(familiar)
         var requests = 0
         var anchorSongs: [SongItem] = []
         var found: [SongItem] = []

@@ -473,6 +473,18 @@ struct ListeningStat: Sendable {
 }
 
 extension DatabaseService {
+    /// Cuantas veces se ha oido una cancion de dia (entre las 6:00 y las 23:00). Las noches no cuentan: son justo lo que se quiere distinguir.
+    func daytimeEventCount(songId: String) async throws -> Int {
+        try await dbPool.read { db -> Int in
+            let dates = try Date.fetchAll(db, sql: "SELECT timestamp FROM event WHERE song_id = ?", arguments: [songId])
+            let calendar = Calendar.current
+            return dates.filter { date in
+                let hour = calendar.component(.hour, from: date)
+                return hour >= 6 && hour < 23
+            }.count
+        }
+    }
+
     func fetchListeningStats(days: Int = 365, limit: Int = 300) async throws -> (stats: [ListeningStat], eventsRead: Int) {
         try await dbPool.read { db -> (stats: [ListeningStat], eventsRead: Int) in
             let now = Date()

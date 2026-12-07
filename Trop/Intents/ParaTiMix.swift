@@ -59,15 +59,24 @@ enum ParaTiMix {
 
     // MARK: - Filtros
 
-    static func isBlocked(_ song: SongItem) -> Bool {
+    /// `allowSleep`: la radio puede dejar pasar la musica de dormir cuando lo pedido va de dormir o parte de una cancion de dormir.
+    static func isBlocked(_ song: SongItem, allowSleep: Bool = false) -> Bool {
         if LikeStore.shared.disliked.contains(song.videoId) { return true }
         if HiddenArtists.shared.isHidden(song) { return true }
         if SettingsStore.shared.hideExplicit && song.isExplicit { return true }
         if song.musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" { return true }
         // Musica para dormir: marcada a mano, detectada en el historial local o con palabras de dormir en el titulo. Vale tambien para
         // "Listen again", las semillas, las radios de descubrimiento y la mezcla guardada, que no pasan por el historial local.
-        if SleepFilter.shared.isSleep(song) { return true }
+        if !allowSleep, SleepFilter.shared.isSleep(song) { return true }
         return false
+    }
+
+    /// Lo que oiste ENTERO hace menos de 3 dias pesa un 70 % menos en "Para ti" (sigue pudiendo salir, pero no lo de hoy); la nota de lo que te gusta o saltas
+    /// (TasteMemory) lo ajusta entre 0,3 y 1,5.
+    private static func tasteFactor(_ song: SongItem) -> Double {
+        var factor = min(1.5, max(0.3, TasteMemory.shared.weight(for: song)))
+        if TasteMemory.shared.heardRecently(key: RadioBlocklist.dedupeKey(for: song), days: 3) { factor *= 0.3 }
+        return factor
     }
 
     private static func artistKey(_ song: SongItem) -> String {
@@ -104,6 +113,7 @@ enum ParaTiMix {
             if entity.liked { weight *= 1.15 }
             if now.timeIntervalSince(stat.lastPlayed) < 86_400 { weight *= 0.4 }
             if recentPicks.contains(entity.id) { weight *= 0.35 }
+            weight *= tasteFactor(song)
             profile.familiar.append(Candidate(song: song, weight: max(weight, 0.02)))
         }
         return profile
@@ -121,7 +131,7 @@ enum ParaTiMix {
         let recentPicks = Set(UserDefaults.standard.stringArray(forKey: recentPicksKey) ?? [])
         var used = 0
         for song in listenAgain where !isBlocked(song) {
-            let weight = recentPicks.contains(song.videoId) ? base * 0.35 : base
+            let weight = (recentPicks.contains(song.videoId) ? base * 0.35 : base) * tasteFactor(song)
             if let position = index[song.videoId] {
                 list[position].weight = max(list[position].weight, weight)
             } else {

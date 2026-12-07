@@ -55,6 +55,7 @@ actor PlaybackStateService {
         pausedSince = nil
         pausedTotal = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
+        SleepSession.shared.touch()
         let startedAt = Date()
         Task { @MainActor in PlayLog.began(videoId: videoId, at: startedAt) }
 
@@ -65,6 +66,8 @@ actor PlaybackStateService {
                 guard let self, let start = await self.playbackStartTime, await self.isTracking else { return }
                 let elapsed = await self.playedElapsed(from: start)
                 let current = await self.currentVideoId ?? ""
+                // Sonando (no en pausa): la sesion de dormir, si la hay, sigue viva.
+                if await self.pausedSince == nil { SleepSession.shared.touch() }
                 // Bank every 5s chunk so skipped tracks still count toward Top 100.
                 await self.bankPlayTime(videoId: current, elapsedMs: Int64(elapsed * 1000), minimumMs: 5_000)
                 if elapsed >= self.historyDurationThreshold, !(await self.hasRecordedPlayback) {
@@ -95,7 +98,7 @@ actor PlaybackStateService {
             await firePlayback(videoId: videoId, playTimeMs: Int64(elapsed * 1000))
         } else if elapsed < historyDurationThreshold {
             // Una cancion que se deja de oir entre los 2 y los 20 s es un salto: no entra en el historial (30 s o mas), asi que se apunta aparte.
-            if elapsed >= 2, elapsed < 20 { SkipLog.record(videoId: videoId) }
+            if elapsed >= 2, elapsed < 20, !SleepSession.shared.isActive { SkipLog.record(videoId: videoId) }
             Log.playbackState.debug(
                 "Elapsed \(String(format: "%.1f", elapsed))s below threshold \(self.historyDurationThreshold)s — skipping history recording"
             )
@@ -104,12 +107,17 @@ actor PlaybackStateService {
 
     private func firePlayback(videoId: String, playTimeMs: Int64) async {
         hasRecordedPlayback = true
+        // En una sesion de dormir (ver SleepSession) la cancion se marca como de dormir y NO se registra en el historial, el Top 100 ni la cuenta de YouTube.
+        if SleepSession.shared.isActive {
+            await SleepSession.shared.markPlaying(videoId: videoId)
+            return
+        }
         await recordPlayback(videoId: videoId, playTimeMs: playTimeMs)
     }
 
     @discardableResult
     private func bankPlayTime(videoId: String, elapsedMs: Int64, minimumMs: Int64) async -> Int64 {
-        guard SettingsStore.shared.trackPlayHistory else { return 0 }
+        guard SettingsStore.shared.trackPlayHistory, !SleepSession.shared.isActive else { return 0 }
         let delta = elapsedMs - bankedPlayTimeMs
         guard delta >= minimumMs, delta > 0, !videoId.isEmpty else { return 0 }
         do {

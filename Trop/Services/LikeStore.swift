@@ -43,6 +43,7 @@ class LikeStore: ObservableObject {
         let videoId = song.videoId
         let target = !isDisliked(videoId: videoId)
         setDisliked(target, videoId: videoId)
+        if target, !SleepFilter.shared.isSleep(videoId: videoId) { TasteMemory.shared.recordDislike(song) }
 
         do {
             if target {
@@ -79,6 +80,7 @@ class LikeStore: ObservableObject {
         updated[videoId] = target
         liked = updated
         if target { setDisliked(false, videoId: videoId) }
+        if target, !SleepFilter.shared.isSleep(videoId: videoId) { TasteMemory.shared.recordLike(song) }
 
         do {
             if target {

@@ -32,6 +32,7 @@ struct PlayerMenuSheet: View {
     @State private var isResolvingArtist = false
     @ObservedObject private var downloadManager = DownloadManager.shared
     @ObservedObject private var likeStore = LikeStore.shared
+    @ObservedObject private var sleepSession = SleepSession.shared
     @State private var showRemoveDownload = false
     @State private var showHideDialog = false
     @State private var sleepMarked = false
@@ -70,6 +71,23 @@ struct PlayerMenuSheet: View {
                     ) {
                         if sleepMarked { SleepFilter.shared.unmark(song.videoId) } else { SleepFilter.shared.mark(song) }
                         sleepMarked.toggle()
+                    }
+                    Divider()
+                    MenuRow(
+                        icon: sleepSession.isActive ? "moon.stars.fill" : "moon.stars",
+                        title: sleepSession.isActive ? "End Sleep Session" : "Start Sleep Session",
+                        subtitle: sleepSession.isActive
+                            ? "What plays is marked for sleeping"
+                            : "Marks what plays for sleeping and teaches nothing"
+                    ) {
+                        if sleepSession.isActive {
+                            sleepSession.stop()
+                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""))
+                        } else {
+                            sleepSession.startFromButton()
+                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session on. Good night!", comment: ""))
+                        }
+                        dismiss()
                     }
                     if RadioSession.shared.isActive {
                         Divider()

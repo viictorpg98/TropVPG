@@ -22,6 +22,7 @@ enum DetailRoute: Hashable, Identifiable {
         case .settings: return "settings"
         case .downloads: return "downloads"
         case .matchPlaylist: return "matchPlaylist"
+        case .sleep: return "sleep"
         }
     }
 
@@ -35,6 +36,8 @@ enum DetailRoute: Hashable, Identifiable {
     case downloads
     /// "Lista del partido": la lista de canciones del equipo (se llena desde la web de Franciscans).
     case matchPlaylist
+    /// "Dormir": las canciones de dormir y la sesion de dormir.
+    case sleep
 }
 
 /// Shared view resolving a `DetailRoute` to its target destination view.
@@ -72,6 +75,8 @@ struct DetailRouteDestinationView: View {
             DownloadsView()
         case .matchPlaylist:
             MatchPlaylistView()
+        case .sleep:
+            SleepView()
         }
     }
 }

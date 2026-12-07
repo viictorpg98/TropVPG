@@ -599,7 +599,7 @@ final class HomeViewModel {
     private func applyFilters(_ section: HomeSection) -> HomeSection {
         let disliked = LikeStore.shared.disliked
         let filteredItems = section.items.filter { item in
-            if case .song(let s) = item, disliked.contains(s.videoId) { return false }
+            if case .song(let s) = item, disliked.contains(s.videoId) || SleepFilter.shared.isSleep(videoId: s.videoId) { return false }
             if HiddenArtists.shared.blocks(item) { return false }
             if hideExplicit {
                 switch item {
@@ -617,7 +617,7 @@ final class HomeViewModel {
         case .forgottenFavorites: return .forgottenFavorites(items: filteredItems)
         case .homePageSection(let sectionData, let index):
             let filteredSectionItems = sectionData.items.filter { item in
-                if case .song(let s) = item, disliked.contains(s.videoId) { return false }
+                if case .song(let s) = item, disliked.contains(s.videoId) || SleepFilter.shared.isSleep(videoId: s.videoId) { return false }
                 if HiddenArtists.shared.blocks(item) { return false }
                 if hideExplicit {
                     switch item {

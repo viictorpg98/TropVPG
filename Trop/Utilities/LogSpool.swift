@@ -174,7 +174,7 @@ final class LogSpool: @unchecked Sendable {
 // MARK: - Lo que suena
 
 /// Una linea por cancion que ha sonado, al acabar (en `reproducciones.tsv`): para ver repeticiones, saltos y de donde sale cada cancion.
-/// Columnas: inicio, id, titulo, artista, duracion, origen, fuente, posicion en la cola, segundos oidos, como acabo.
+/// Columnas: inicio, id, titulo, artista, duracion, origen, fuente, posicion en la cola, segundos oidos, como acabo, "dormir" (vacio si no fue en una sesion de dormir).
 @MainActor
 enum PlayLog {
     private struct Info {
@@ -186,6 +186,10 @@ enum PlayLog {
         let origin: String
         let source: String
         let position: String
+        /// El primer artista, para la clave de gustos (el de arriba es el texto de pantalla con todos).
+        let firstArtist: String
+        /// Sono con la sesion de dormir en marcha: no cuenta para los gustos y se marca en el registro.
+        let sleep: Bool
     }
 
     private static var current: Info?
@@ -211,7 +215,9 @@ enum PlayLog {
             startedAt: date,
             origin: song.map { RadioSession.shared.logOrigin(for: $0) } ?? "",
             source: DownloadManager.shared.isDownloaded(videoId: videoId) ? "descarga" : "stream",
-            position: "\(np.queueIndex + 1)/\(np.queueSongs.count)"
+            position: "\(np.queueIndex + 1)/\(np.queueSongs.count)",
+            firstArtist: song?.artists.first?.name ?? "",
+            sleep: SleepSession.shared.isActive
         )
         current = info
         PlaybackReport.record("reproduccion: empieza \(videoId) «\(info.title)» de \(info.artist) (\(Int(info.duration)) s; \(info.source); \(info.origin.isEmpty ? "cola" : info.origin); puesto \(info.position))")
@@ -239,8 +245,14 @@ enum PlayLog {
         }
         let line = [
             stamp.string(from: info.startedAt), info.videoId, clean(info.title), clean(info.artist), String(Int(info.duration)),
-            info.origin.isEmpty ? "cola" : clean(info.origin), info.source, info.position, String(Int(elapsed)), reason
+            info.origin.isEmpty ? "cola" : clean(info.origin), info.source, info.position, String(Int(elapsed)), reason,
+            info.sleep ? "dormir" : ""
         ].joined(separator: "\t")
+        // Lo que sabe la app de tus gustos (TasteMemory) sale de como acaba cada cancion. Nada de esto depende de la subida de registros.
+        // Una sesion de dormir, o una cancion marcada como de dormir, no enseña nada.
+        if !info.sleep, !SleepFilter.shared.isSleep(videoId: videoId) {
+            TasteMemory.shared.recordPlay(title: info.title, artist: info.firstArtist, duration: info.duration, elapsed: elapsed, reason: reason)
+        }
         LogSpool.shared.appendPlay(line)
         PlaybackReport.record("reproduccion: acaba \(videoId) tras \(Int(elapsed)) s de \(Int(info.duration)) s (\(reason))")
     }

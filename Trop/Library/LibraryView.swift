@@ -44,7 +44,9 @@ struct LibraryView: View {
             // Con subtitulo, como las demas: sin el la tarjeta sale mas ancha (el cuadrado se estira a la altura de la fila).
             AutoPlaylistInfo(id: "match", title: "Match Playlist", icon: "sportscourt.fill",
                              subtitle: MatchPlaylist.cachedCount > 0 ? CountText.songs(MatchPlaylist.cachedCount) : "Team playlist",
-                             route: nil, detailRoute: .matchPlaylist)
+                             route: nil, detailRoute: .matchPlaylist),
+            AutoPlaylistInfo(id: "sleep", title: "Sleep", icon: "moon.zzz.fill",
+                             subtitle: sleepSubtitle, route: nil, detailRoute: .sleep)
         ]
     }
 
@@ -56,6 +58,11 @@ struct LibraryView: View {
         guard request == "podcasts" else { return }
         selectedFilter = .podcasts
         router.libraryFilterRequest = nil
+    }
+
+    private var sleepSubtitle: String {
+        let count = SleepFilter.shared.allMarks.count
+        return count == 0 ? NSLocalizedString("Sleep session", comment: "") : CountText.songs(count)
     }
 
     private var downloadsSubtitle: String {

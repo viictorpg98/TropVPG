@@ -1,0 +1,133 @@
+//
+//  SleepSession.swift
+//  Trop
+//
+//  "Sesion de dormir": un boton que se pulsa a mano cada noche. Mientras esta en marcha:
+//  - Cada cancion que lleva 30 s sonando se marca como "de dormir" (SleepFilter): deja de salir en Inicio, historial, "Para ti", widgets y radios, y solo
+//    se ve en la pantalla Dormir (y en la busqueda y las listas). Se marca por cancion, nunca por artista.
+//  - Lo que suena NO enseña nada: ni Top 100, ni historial, ni notas de gustos, ni saltos, ni se apunta en tu cuenta de YouTube Music.
+//  - Excepcion: una cancion con "me gusta", o que ya oias de dia (2 veces o mas entre las 6:00 y las 23:00), no se marca (esa vez simplemente no cuenta).
+//    Tampoco se marca una que dijiste "no es de dormir".
+//  Se acaba sola a los 30 min sin sonar nada (lo que pasa cuando el temporizador te para la musica) o a las 10 h; tambien se apaga a mano.
+//  Va sin Timer: cuando la musica para, la app queda suspendida y un Timer no dispararia; la caducidad se calcula al preguntar.
+//
+
+import Combine
+import Foundation
+
+final class SleepSession: ObservableObject, @unchecked Sendable {
+    static let shared = SleepSession()
+
+    private static let startedKey = "sleepSession.startedAt.v1"
+    private static let activityKey = "sleepSession.lastActivity.v1"
+    private static let idleLimit: TimeInterval = 30 * 60
+    private static let maxLength: TimeInterval = 10 * 3600
+
+    private let lock = NSLock()
+    private var startedAt: Double
+    private var lastActivity: Double
+    private var lastPersisted: Double = 0
+
+    private init() {
+        let defaults = UserDefaults.standard
+        startedAt = defaults.double(forKey: Self.startedKey)
+        lastActivity = defaults.double(forKey: Self.activityKey)
+    }
+
+    /// ¿Hay una sesion en marcha? Si ya caduco, la cierra.
+    var isActive: Bool {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        let result = Self.activeLocked(startedAt: startedAt, lastActivity: lastActivity, now: now)
+        var expired = false
+        if !result, startedAt > 0 {
+            startedAt = 0
+            expired = true
+        }
+        lock.unlock()
+        if expired {
+            UserDefaults.standard.set(0.0, forKey: Self.startedKey)
+            PlaybackReport.record("dormir: la sesion de dormir se cierra sola (30 min sin sonar o 10 h)")
+            notifyChange()
+        }
+        return result
+    }
+
+    private static func activeLocked(startedAt: Double, lastActivity: Double, now: Double) -> Bool {
+        startedAt > 0 && now - startedAt < maxLength && now - lastActivity < idleLimit
+    }
+
+    func start() {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        startedAt = now
+        lastActivity = now
+        lastPersisted = now
+        lock.unlock()
+        let defaults = UserDefaults.standard
+        defaults.set(now, forKey: Self.startedKey)
+        defaults.set(now, forKey: Self.activityKey)
+        PlaybackReport.record("dormir: empieza la sesion de dormir")
+        notifyChange()
+    }
+
+    func stop() {
+        lock.lock()
+        let wasActive = startedAt > 0
+        startedAt = 0
+        lock.unlock()
+        UserDefaults.standard.set(0.0, forKey: Self.startedKey)
+        if wasActive { PlaybackReport.record("dormir: se acaba la sesion de dormir (a mano)") }
+        notifyChange()
+    }
+
+    /// Hay musica sonando: la sesion sigue viva. No revive una caducada. Se guarda en disco como mucho una vez por minuto.
+    func touch() {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        let active = Self.activeLocked(startedAt: startedAt, lastActivity: lastActivity, now: now)
+        if active {
+            lastActivity = now
+        }
+        let persist = active && now - lastPersisted >= 60
+        if persist { lastPersisted = now }
+        lock.unlock()
+        if persist { UserDefaults.standard.set(now, forKey: Self.activityKey) }
+    }
+
+    private func notifyChange() {
+        DispatchQueue.main.async { [self] in objectWillChange.send() }
+    }
+
+    // MARK: - Marcar
+
+    /// Una cancion de la sesion lleva 30 s sonando (o se pulso el boton con ella sonando): se marca como de dormir salvo las excepciones.
+    func markIfFits(_ song: SongItem) async {
+        let id = song.videoId
+        guard !id.isEmpty, isActive else { return }
+        if SleepFilter.shared.isMarked(id) { return }
+        if SleepFilter.shared.isAllowed(id) {
+            PlaybackReport.record("dormir: «\(song.title)» no se marca (dijiste que no es de dormir)")
+            return
+        }
+        let liked = await MainActor.run { LikeStore.shared.isLiked(videoId: id) }
+        if liked {
+            PlaybackReport.record("dormir: «\(song.title)» no se marca (tiene me gusta)")
+            return
+        }
+        let daytime = (try? await DatabaseService.shared.daytimeEventCount(songId: id)) ?? 0
+        if daytime >= 2 {
+            PlaybackReport.record("dormir: «\(song.title)» no se marca (la oyes de dia: \(daytime) veces)")
+            return
+        }
+        SleepFilter.shared.mark(song)
+        PlaybackReport.record("dormir: marcada «\(song.title)» de \(song.artistNamesDisplay)")
+    }
+
+    /// Lo mismo, a partir del id (la cancion se busca en la cola que suena).
+    func markPlaying(videoId: String) async {
+        let song: SongItem? = await MainActor.run { NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId }) }
+        guard let song else { return }
+        await markIfFits(song)
+    }
+}

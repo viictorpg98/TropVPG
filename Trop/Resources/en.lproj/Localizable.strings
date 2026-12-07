@@ -957,3 +957,16 @@
 "the token is not valid or has no permission." = "the token is not valid or has no permission.";
 "repository not found (or the token cannot see it)." = "repository not found (or the token cannot see it).";
 "the repository name is not valid." = "the repository name is not valid.";
+"Sleep Session" = "Sleep Session";
+"Sleep session" = "Sleep session";
+"On: what plays is marked for sleeping and teaches nothing." = "On: what plays is marked for sleeping and teaches nothing.";
+"Turn it on when you go to bed. Every song that plays gets marked for sleeping and stays out of Home, History, For You, widgets and the radio. It turns off by itself after 30 minutes without music." = "Turn it on when you go to bed. Every song that plays gets marked for sleeping and stays out of Home, History, For You, widgets and the radio. It turns off by itself after 30 minutes without music.";
+"No songs for sleeping yet. Turn on the sleep session and they will show up here." = "No songs for sleeping yet. Turn on the sleep session and they will show up here.";
+"Review Detected Songs" = "Review Detected Songs";
+"What the app left out on its own, and your exceptions." = "What the app left out on its own, and your exceptions.";
+"Start Sleep Session" = "Start Sleep Session";
+"End Sleep Session" = "End Sleep Session";
+"What plays is marked for sleeping" = "What plays is marked for sleeping";
+"Marks what plays for sleeping and teaches nothing" = "Marks what plays for sleeping and teaches nothing";
+"Sleep session off." = "Sleep session off.";
+"Sleep session on. Good night!" = "Sleep session on. Good night!";

@@ -2,8 +2,9 @@
 //  SleepFilter.swift
 //  Trop
 //
-//  Musica para dormir: un solo filtro para "Para ti", los widgets (y, mas adelante, la radio). NO afecta a Inicio, a la busqueda, a las
-//  radios de una cancion, a las listas ni a lo que pidas por voz: la musica de dormir sigue ahi cuando la quieras.
+//  Musica para dormir: un solo filtro para "Para ti", los widgets, las radios (Sonar FM; salvo si lo pedido va de dormir), Inicio y el historial.
+//  NO afecta a la busqueda, a las listas, a la radio "Iniciar radio" de una cancion ni a lo que pidas por voz: la musica de dormir sigue ahi cuando
+//  la quieras, y tiene su propia pantalla (Biblioteca > Dormir). La "Sesion de dormir" (SleepSession) marca sola lo que suena mientras esta en marcha.
 //
 //  Todo es reversible y por cancion (nunca por artista):
 //  - Marca manual ("Es para dormir"): siempre manda, y se quita desde Ajustes.
@@ -63,6 +64,8 @@ final class SleepFilter: @unchecked Sendable {
 
     private let lock = NSLock()
     private var marks: [SleepMark]
+    /// Los mismos ids que `marks`, para preguntar por muchos a la vez (Inicio, historial) sin recorrer la lista.
+    private var markedIds: Set<String>
     private var allowed: [SleepMark]
     private var detected: [String: SleepDetected]
     private var timerLog: [String: Double]
@@ -72,7 +75,9 @@ final class SleepFilter: @unchecked Sendable {
 
     private init() {
         let defaults = UserDefaults.standard
-        marks = Self.decode([SleepMark].self, defaults.data(forKey: Self.marksKey)) ?? []
+        let loadedMarks = Self.decode([SleepMark].self, defaults.data(forKey: Self.marksKey)) ?? []
+        marks = loadedMarks
+        markedIds = Set(loadedMarks.map { $0.id })
         allowed = Self.decode([SleepMark].self, defaults.data(forKey: Self.allowedKey)) ?? []
         let log = Self.decode([SleepDetected].self, defaults.data(forKey: Self.logKey)) ?? []
         detected = Dictionary(log.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -97,7 +102,7 @@ final class SleepFilter: @unchecked Sendable {
     func isMarked(_ videoId: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return marks.contains { $0.id == videoId }
+        return markedIds.contains(videoId)
     }
 
     /// Marcar manda sobre una excepcion anterior y la saca de la lista de "detectadas".
@@ -106,6 +111,7 @@ final class SleepFilter: @unchecked Sendable {
         lock.lock()
         if !marks.contains(where: { $0.id == song.videoId }) {
             marks.append(SleepMark(id: song.videoId, title: song.title, artist: song.artistNamesDisplay))
+            markedIds.insert(song.videoId)
         }
         allowed.removeAll { $0.id == song.videoId }
         detected.removeValue(forKey: song.videoId)
@@ -121,6 +127,7 @@ final class SleepFilter: @unchecked Sendable {
     func unmark(_ videoId: String) {
         lock.lock()
         marks.removeAll { $0.id == videoId }
+        markedIds.remove(videoId)
         let snapshot = marks
         lock.unlock()
         persist(snapshot, key: Self.marksKey)
@@ -335,7 +342,7 @@ final class SleepFilter: @unchecked Sendable {
     func isSleep(videoId: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        if marks.contains(where: { $0.id == videoId }) { return true }
+        if markedIds.contains(videoId) { return true }
         if allowed.contains(where: { $0.id == videoId }) { return false }
         return autoReasons[videoId] != nil
     }
