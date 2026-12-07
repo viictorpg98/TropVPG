@@ -263,6 +263,7 @@ final class RadioSession {
         let startKey = startSong.map { RadioBlocklist.key(for: $0) }
         let queue = startSong.map { [$0] + built.songs.filter { RadioBlocklist.key(for: $0) != startKey } } ?? built.songs
         report("cola: \(queue.count) canciones, peticiones a YouTube \(built.requests)")
+        SonarLog.queue("radio: cola inicial", queue)
 
         // 5) La musica empieza ya (bajita) y la confirmacion suena por encima.
         let controller = PlayerController.shared
@@ -331,6 +332,7 @@ final class RadioSession {
         }
         activate(songs: built.songs, recipe: built.recipe, familiar: taste.familiar)
         origins = built.origins
+        SonarLog.queue("radio: para ti", built.songs) { SonarLog.originTag(built.origins[RadioBlocklist.key(for: $0)]?.text ?? "") }
         PlaybackQueue.play(built.songs, startIndex: 0, log: Log.nowPlaying, context: "radio")
         let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask?.value }
         if let confirmation {
@@ -431,6 +433,7 @@ final class RadioSession {
         RadioDiary.recordSession(request: spoken, summary: newRecipe.summary)
         RadioRecents.add(spoken)
         report("cambio de ambiente: \(newRecipe.summary); \(built.songs.count) canciones nuevas detras de la que suena (peticiones a YouTube \(built.requests))")
+        SonarLog.queue("radio: cambio de ambiente", built.songs)
         if let confirmationTask {
             let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask.value }
             if let confirmation, isActive, !breakActive, !speaking {
@@ -604,6 +607,15 @@ final class RadioSession {
         generating = []
         report("termina (\(reason))")
         Task { await LogUploader.shared.upload() }
+    }
+
+    /// Para el registro: de donde sale una cancion de la radio ("" si no es de la radio).
+    func logOrigin(for song: SongItem) -> String {
+        guard isActive else { return "" }
+        let key = RadioBlocklist.key(for: song)
+        guard radioKeys.contains(key) || radioIds.contains(song.videoId) else { return "" }
+        if let origin = origins[key] { return "radio-" + SonarLog.originTag(origin.text) }
+        return "radio"
     }
 
     /// "Esto no, en la radio": la cancion no vuelve a salir en la radio y pasa a la siguiente si es la que suena.
@@ -1292,6 +1304,7 @@ final class RadioSession {
             np.persistQueueState()
             self.radioKeys.formUnion(built.songs.map { RadioBlocklist.key(for: $0) })
             self.report("cola ampliada: +\(built.songs.count) canciones (peticiones a YouTube \(built.requests))")
+            SonarLog.queue("radio: ampliacion", built.songs)
         }
     }
 }

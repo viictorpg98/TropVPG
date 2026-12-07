@@ -109,12 +109,14 @@ final class DiagLog: @unchecked Sendable {
         }
         if repeatCount > 0 {
             entries.append(Entry(ms: now, category: lastCategory, text: "(la misma linea, \(repeatCount) veces mas)", important: lastImportant))
+            LogSpool.shared.append(ms: now, category: lastCategory, text: "(la misma linea, \(repeatCount) veces mas)")
         }
         lastKey = key
         lastCategory = category
         lastImportant = important
         repeatCount = 0
         entries.append(entry)
+        LogSpool.shared.append(ms: now, category: category, text: text)
         if entries.count > maxEntries { entries.removeFirst(entries.count - maxEntries) }
         lock.unlock()
     }
@@ -469,7 +471,7 @@ final class DiagLog: @unchecked Sendable {
 
     /// El informe: un resumen con numeros, los eventos destacados y los ultimos eventos.
     /// `full`: todos los eventos destacados de la sesion (para subirlos al repo de registros), no solo los ultimos 350.
-    func report(full: Bool = false) -> String {
+    func report(full: Bool = false, summaryOnly: Bool = false) -> String {
         lock.lock()
         let entries = self.entries
         let samples = self.samples
@@ -553,6 +555,8 @@ final class DiagLog: @unchecked Sendable {
         lines.append("")
         lines.append("Errores y avisos: \(issueCount)")
         for issue in firstIssues { lines.append("  " + issue) }
+        // Solo el resumen (sin listas de eventos): es lo que se reescribe en el repo de registros cada 5 minutos.
+        if summaryOnly { return lines.joined(separator: "\n") }
 
         let allImportant = entries.filter(\.important)
         let important = full ? allImportant[...] : allImportant.suffix(350)

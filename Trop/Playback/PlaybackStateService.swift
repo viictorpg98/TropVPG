@@ -55,6 +55,8 @@ actor PlaybackStateService {
         pausedSince = nil
         pausedTotal = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
+        let startedAt = Date()
+        Task { @MainActor in PlayLog.began(videoId: videoId, at: startedAt) }
 
         periodicCheckTask?.cancel()
         periodicCheckTask = Task { [weak self] in
@@ -82,6 +84,8 @@ actor PlaybackStateService {
             return
         }
         let elapsed = playedElapsed(from: start)
+        let endedAt = Date()
+        Task { @MainActor in PlayLog.ended(videoId: videoId, elapsed: elapsed, at: endedAt) }
         Log.playbackState.debug("Stopped tracking videoId=\(videoId) totalElapsed=\(String(format: "%.1f", elapsed))s")
         defer { reset() }
 

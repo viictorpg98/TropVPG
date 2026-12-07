@@ -16,6 +16,7 @@ enum PlaybackQueue {
     static func play(_ songs: [SongItem], startIndex: Int = 0, log: AppLogger, context: String) {
         guard !songs.isEmpty else { return }
         let index = min(max(startIndex, 0), songs.count - 1)
+        SonarLog.action("reproducir (\(context)): «\(songs[index].title)», puesto \(index + 1) de \(songs.count)")
         let store = AudioCounterpartStore.shared
         // Un video que tiene version de audio suena como audio (como hace YouTube Music). Si aun no se ha mirado, se mira ahora,
         // con un limite de espera para no retrasar el sonido.

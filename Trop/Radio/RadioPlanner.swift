@@ -183,6 +183,7 @@ enum RadioPlanner {
         let forgotten = Array(unseen(forgottenEntities.map { SongItem(entity: $0) }.shuffled()).prefix(10))
         let released = await newReleaseSongs()
         let fresh = Array(unseen(released.songs).prefix(4))
+        PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades \(released.songs.count) (elegidas \(fresh.count))")
 
         var origins: [String: (text: String, history: Bool)] = [:]
         func note(_ songs: [SongItem], _ reason: String, history: Bool) {

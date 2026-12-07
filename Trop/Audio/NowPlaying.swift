@@ -390,7 +390,10 @@ final class NowPlaying {
                 return
             }
         }
-        if !automatic { lastManualSkipTime = Date() }
+        if !automatic {
+            lastManualSkipTime = Date()
+            SonarLog.action("siguiente desde «\(queueSongs.indices.contains(queueIndex) ? queueSongs[queueIndex].title : "?")» a los \(SonarLog.seconds(currentTime)) s")
+        }
         if automatic { lastAutomaticChange = Date() }
         queueIndex = target
         playCurrentSong(logContext: "playNext")
@@ -429,12 +432,14 @@ final class NowPlaying {
         // Pasados unos segundos, "anterior" vuelve al principio de la cancion (como en Apple Music y YouTube Music).
         if currentTime > 3, loadingTrackId == nil, PlayerController.shared.currentVideoId == videoId,
            queueSongs.indices.contains(queueIndex) {
+            SonarLog.action("anterior: vuelve al principio de la cancion (iba por los \(SonarLog.seconds(currentTime)) s)")
             PlayerController.shared.seek(to: 0)
             currentTime = 0
             PlayerController.shared.updateNowPlayingProgress()
             return
         }
         guard hasPrevious else { return }
+        SonarLog.action("anterior desde «\(queueSongs.indices.contains(queueIndex) ? queueSongs[queueIndex].title : "?")» a los \(SonarLog.seconds(currentTime)) s")
         lastManualSkipTime = Date()
         queueIndex -= 1
         playCurrentSong(logContext: "playPrevious")

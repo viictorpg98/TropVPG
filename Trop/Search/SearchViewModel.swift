@@ -268,6 +268,7 @@ final class SearchViewModel {
         guard !query.isEmpty else { return }
 
         Log.search.debug("Submit query='\(query)' sort=\(sort.title)")
+        SonarLog.action("busqueda: \"\(query)\"")
 
         // Enter .loading FIRST so clearing the field below is treated as part
         // of the submission rather than as new composition input.

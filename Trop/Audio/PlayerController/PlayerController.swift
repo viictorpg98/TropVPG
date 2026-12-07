@@ -370,6 +370,7 @@ extension PlayerController {
             np.playCurrentSong(logContext: "togglePlay")
             return
         }
+        SonarLog.action(playState.value == .playing ? "pausa" : "reanudar")
         setPaused(playState.value == .playing)
     }
 
