@@ -48,7 +48,8 @@ struct AboutSettingsView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .onChange(of: logToken) {
-                            RadioSettings.githubLogToken = logToken
+                            // Solo si cambio de verdad: nunca se borra el guardado por abrir la pantalla.
+                            if logToken != RadioSettings.githubLogToken { RadioSettings.githubLogToken = logToken }
                         }
                     Button("Upload Now") {
                         Task {
@@ -83,6 +84,11 @@ struct AboutSettingsView: View {
             }
         }
         .sonarSettingsList()
+        .onAppear {
+            // Se lee el token guardado cada vez que se abre la pantalla (no el que habia al crear la vista).
+            logToken = RadioSettings.githubLogToken
+            logStatus = LogUploadSettings.status
+        }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
