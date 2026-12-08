@@ -94,6 +94,9 @@ enum ParaTiMix {
         // Musica para dormir (ver SleepFilter): se evalua TODO el historial y el resultado se guarda para que tambien lo use lo que no viene
         // de el (Listen again, semillas, radios, widgets). Una cancion de duracion normal solo se quita con la marca manual.
         let sleepEval = SleepFilter.shared.evaluate(stats: stats)
+        // Lo que escuchas de cada artista (sin dormir, bloqueadas ni saltadas): la base de la nota de artista de TasteMemory, que asi funciona desde el primer dia.
+        var artistSums: [String: Double] = [:]
+        defer { TasteMemory.shared.updateBase(artistSums: artistSums) }
         for stat in stats {
             let entity = stat.entity
             if now.timeIntervalSince(stat.lastPlayed) < 3 * 86_400 { profile.recentlyPlayed.insert(entity.id) }
@@ -110,6 +113,10 @@ enum ParaTiMix {
                 continue
             }
             var weight = stat.score
+            if let artist = song.artists.first?.name {
+                let key = HiddenArtists.normalize(artist)
+                if !key.isEmpty { artistSums[key, default: 0] += stat.score }
+            }
             if entity.liked { weight *= 1.15 }
             if now.timeIntervalSince(stat.lastPlayed) < 86_400 { weight *= 0.4 }
             if recentPicks.contains(entity.id) { weight *= 0.35 }

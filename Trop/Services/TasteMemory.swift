@@ -28,7 +28,12 @@ final class TasteMemory: @unchecked Sendable {
     private static let artistLimit = 400
     private static let heardLimit = 700
 
+    private static let baseKey = "taste.base.v1"
+    private static let baseLimit = 300
+
     private let lock = NSLock()
+    /// Lo que ya escuchas de cada artista (del historial local, se recalcula en cada "Para ti" o radio y no se olvida solo): da la nota de artista desde el primer dia.
+    private var base: [String: Double]
     private var songs: [String: Score]
     private var artists: [String: Score]
     private var heard: [String: [Double]]
@@ -41,6 +46,23 @@ final class TasteMemory: @unchecked Sendable {
         songs = Self.decode([String: Score].self, defaults.data(forKey: Self.songsKey)) ?? [:]
         artists = Self.decode([String: Score].self, defaults.data(forKey: Self.artistsKey)) ?? [:]
         heard = (defaults.dictionary(forKey: Self.heardKey) as? [String: [Double]]) ?? [:]
+        base = (defaults.dictionary(forKey: Self.baseKey) as? [String: Double]) ?? [:]
+    }
+
+    /// El historial local dice cuanto escuchas a cada artista (`artistSums`: reproducciones con mas peso las recientes, por artista normalizado).
+    /// Nota de base entre 0 y 1,6: con 3 reproducciones recientes de un artista pesa x1,3 al ordenar una radio, con 40 x2,2, y el tope es x2,6.
+    func updateBase(artistSums: [String: Double]) {
+        guard !artistSums.isEmpty else { return }
+        let top = artistSums
+            .map { (artist: $0.key, value: min(1.6, 0.35 * log(1 + $0.value))) }
+            .sorted { $0.value > $1.value }
+            .prefix(Self.baseLimit)
+        var next: [String: Double] = [:]
+        for entry in top { next[entry.artist] = entry.value }
+        lock.lock()
+        base = next
+        lock.unlock()
+        UserDefaults.standard.set(next, forKey: Self.baseKey)
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, _ data: Data?) -> T? {
@@ -147,8 +169,9 @@ final class TasteMemory: @unchecked Sendable {
         let artistKey = Self.artistKey(song.artists.first?.name ?? "")
         lock.lock()
         let songScore = Self.decayed(songs[key], now: now)
-        let artistScore = Self.decayed(artists[artistKey], now: now)
-        let known = !artistKey.isEmpty && familiarArtists.contains(artistKey)
+        let baseScore = base[artistKey]
+        let artistScore = Self.decayed(artists[artistKey], now: now) + (baseScore ?? 0)
+        let known = baseScore == nil && !artistKey.isEmpty && familiarArtists.contains(artistKey)
         lock.unlock()
         var weight = exp(0.4 * songScore + 0.6 * artistScore)
         if known { weight *= 1.25 }
