@@ -17,6 +17,7 @@ enum PlaybackQueue {
         guard !songs.isEmpty else { return }
         let index = min(max(startIndex, 0), songs.count - 1)
         SonarLog.action("reproducir (\(context)): «\(songs[index].title)», puesto \(index + 1) de \(songs.count)")
+        PlayLog.setQueueLabel("lista:" + context, seed: songs[index].videoId)
         let store = AudioCounterpartStore.shared
         // Un video que tiene version de audio suena como audio (como hace YouTube Music). Si aun no se ha mirado, se mira ahora,
         // con un limite de espera para no retrasar el sonido.
@@ -70,6 +71,8 @@ enum PlaybackQueue {
     /// then replaces the queue with the fetched radio. Used by the song and
     /// player "Start Radio" menu actions.
     static func startRadio(for song: SongItem, options: RadioOptions = .default) {
+        SonarLog.action("iniciar radio de YouTube desde «\(song.title)»")
+        PlayLog.setQueueLabel("iniciar-radio", seed: song.videoId)
         let isCurrentSong = NowPlaying.shared.videoId == song.videoId
         if !NetworkMonitor.shared.hasConnection {
             if !isCurrentSong {
@@ -87,6 +90,7 @@ enum PlaybackQueue {
             guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId, options: options),
                   radio.songs.count > 1 else { return }
             guard NowPlaying.shared.videoId == song.videoId else { return }
+            SonarLog.queue("radio de YouTube de «\(song.title)»", radio.songs)
             NowPlaying.shared.queueSongs = preservingArtists(radio.songs, over: NowPlaying.shared.queueSongs)
             NowPlaying.shared.queueIndex = radio.currentIndex
             NowPlaying.shared.applyAudioVersions()
@@ -119,6 +123,8 @@ enum PlaybackQueue {
     }
 
     private static func startSingleWithRadio(_ song: SongItem, log: AppLogger) {
+        SonarLog.action("tocar «\(song.title)» (con la radio de YouTube de esa cancion)")
+        PlayLog.setQueueLabel("toque-youtube", seed: song.videoId)
         NowPlaying.shared.setQueue([song], startIndex: 0)
         NowPlaying.shared.beginLoadingFeedback(videoId: song.videoId)
         AnimatedArtworkService.shared.prefetch(song)
@@ -133,6 +139,7 @@ enum PlaybackQueue {
             guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId),
                   radio.songs.count > 1,
                   NowPlaying.shared.videoId == song.videoId else { return }
+            SonarLog.queue("radio de YouTube de «\(song.title)»", radio.songs)
             NowPlaying.shared.queueSongs = preservingArtists(radio.songs, over: NowPlaying.shared.queueSongs)
             NowPlaying.shared.queueIndex = radio.currentIndex
             NowPlaying.shared.applyAudioVersions()

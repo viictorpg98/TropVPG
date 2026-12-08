@@ -306,6 +306,7 @@ enum SonarMix {
 
         for index in 0..<min(3, songs.count) {
             let song = songs[index]
+            PlayLog.setQueueLabel("para-ti:" + context, seed: song.videoId)
             NowPlaying.shared.setQueue(songs, startIndex: index)
             trace("\(context): intento \(index + 1), pidiendo la cancion")
             do {

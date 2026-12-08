@@ -99,6 +99,27 @@ enum RadioMemory {
         return parts.fresh + parts.stale
     }
 
+    /// Una lista de radio de YouTube (la de "Iniciar radio", la de tocar una cancion en Inicio, la de "Para ti"): lo que ya oiste ENTERO en los ultimos 14 dias, lo que
+    /// saltaste dos veces y lo de un artista con muy mala nota pasan al FINAL, sin tocar el resto del orden (lo mas parecido sigue primero). Nada se quita:
+    /// si no hay otras, suenan. `keeping`: las primeras canciones (hasta la elegida) no se mueven.
+    static func demoteStale(_ songs: [SongItem], keeping: Int) -> (songs: [SongItem], demoted: Int) {
+        guard songs.count > keeping, keeping >= 0 else { return (songs, 0) }
+        let skips = SkipLog.recentCounts()
+        let memory = TasteMemory.shared
+        var good: [SongItem] = []
+        var stale: [SongItem] = []
+        for song in songs.dropFirst(keeping) {
+            if memory.heardRecently(key: RadioBlocklist.dedupeKey(for: song), days: 14)
+                || (skips[song.videoId] ?? 0) >= 2
+                || memory.isDisfavored(artist: song.artists.first?.name ?? "") {
+                stale.append(song)
+            } else {
+                good.append(song)
+            }
+        }
+        return (Array(songs.prefix(keeping)) + good + stale, stale.count)
+    }
+
     /// Separadas en las "nuevas" y las "ya vistas", cada grupo en orden aleatorio ponderado por lo que te gusta (ver TasteMemory: lo que no se sabe pesa 1).
     /// Las "ya vistas" van al final y solo suenan si no quedan otras: primero las que la radio puso hace poco sin que las oyeras, y detras las que
     /// oiste ENTERAS en los ultimos 14 dias, las que saltaste dos veces y las de un artista con muy mala nota.

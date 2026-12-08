@@ -193,6 +193,13 @@ enum PlayLog {
     }
 
     private static var current: Info?
+    /// De que boton sale la cola que suena (si no es la Sonar FM): "toque-youtube" (tocar una cancion en Inicio), "iniciar-radio", "lista:<contexto>", "para-ti"...
+    /// Solo vale mientras la cancion de la que parte siga en la cola.
+    private static var queueLabel: (text: String, seed: String)?
+
+    static func setQueueLabel(_ text: String, seed: String) {
+        queueLabel = (text, seed)
+    }
     private static let stamp: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -207,13 +214,15 @@ enum PlayLog {
         // Algunas canciones de la cola no traen su duracion: entonces se usa la que dio el reproductor.
         var length = Double(song?.duration ?? 0)
         if length <= 0, np.videoId == videoId, np.duration.isFinite { length = max(0, np.duration) }
+        var origin = song.map { RadioSession.shared.logOrigin(for: $0) } ?? ""
+        if origin.isEmpty, let label = queueLabel, np.queueSongs.contains(where: { $0.videoId == label.seed }) { origin = label.text }
         let info = Info(
             videoId: videoId,
             title: song?.title ?? "?",
             artist: song?.artistNamesDisplay ?? "?",
             duration: length,
             startedAt: date,
-            origin: song.map { RadioSession.shared.logOrigin(for: $0) } ?? "",
+            origin: origin,
             source: DownloadManager.shared.isDownloaded(videoId: videoId) ? "descarga" : "stream",
             position: "\(np.queueIndex + 1)/\(np.queueSongs.count)",
             firstArtist: song?.artists.first?.name ?? "",

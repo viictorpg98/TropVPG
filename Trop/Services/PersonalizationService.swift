@@ -331,6 +331,13 @@ actor PersonalizationService {
         }
         // Los artistas ocultos no salen en las radios (salvo la cancion de la que parte).
         resultSongs = resultSongs.filter { $0.videoId == videoId || !HiddenArtists.shared.isHidden($0) }
+        // Lo que ya oiste entero hace poco, lo que saltas y los artistas con mala nota van al final (ver RadioMemory.demoteStale).
+        let keeping = resultSongs.firstIndex(where: { $0.videoId == videoId }).map { $0 + 1 } ?? min(currentIndex + 1, resultSongs.count)
+        let demotion = RadioMemory.demoteStale(resultSongs, keeping: keeping)
+        resultSongs = demotion.songs
+        if demotion.demoted > 0 {
+            PlaybackReport.record("radio de YouTube de \(videoId): \(demotion.demoted) de \(resultSongs.count) canciones al final (oidas enteras hace poco, saltadas o de un artista con mala nota)")
+        }
         resultSongs = Array(resultSongs.prefix(max(1, options.limit)))
         guard !resultSongs.isEmpty else { throw NSError(domain: "fetchRadio", code: 1, userInfo: [:]) }
         let clampedIndex = min(currentIndex, resultSongs.count - 1)
