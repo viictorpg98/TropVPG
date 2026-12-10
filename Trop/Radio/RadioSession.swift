@@ -468,7 +468,7 @@ final class RadioSession {
         // Con golpe musical (la entrada de una charla): suena junto al grito, baja mientras se habla y sube en las pausas, como la musica de una radio.
         if let golpe { bedPlayer.start(url: golpe, volume: 0.5) }
         let shownTurns = turns ?? clip.turns
-        let starts = shownTurns.map { RadioAudio.turnStarts(of: clip.wav, turns: $0) } ?? []
+        let starts = shownTurns.map { RadioAudio.starts(of: clip, turns: $0) } ?? []
         let follower = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -930,15 +930,18 @@ final class RadioSession {
             guard let self else { return }
             await self.duck(to: self.duckLevel, over: 0.6)
             if !Task.isCancelled, let entry = piece.entry { _ = await self.playClipDucked(entry, golpe: piece.golpe) }
+            var cutShort = false
             if !Task.isCancelled, self.speaking {
                 let began = Date()
                 let finished = await self.playClipDucked(piece.clip, turns: piece.turns)
+                cutShort = !finished
                 self.report(String(format: "voz terminada: %@ a los %.1f s de %.1f s; volumen de la musica %.2f; suena %@", finished ? "entera" : "cortada", Date().timeIntervalSince(began), piece.clip.seconds, PlayerController.shared.volumeScale, NowPlaying.shared.videoId ?? "?"))
             }
             if !Task.isCancelled, self.speaking, let outro = piece.outro { _ = await self.playClipDucked(outro) }
             guard !Task.isCancelled, self.speaking else { return }
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            await self.duck(to: 1, over: 1.0)
+            // Con la voz cortada a medias no se espera: la musica vuelve enseguida (en el informe del 2026-12-10 se quedaba bajada varios segundos).
+            if !cutShort { try? await Task.sleep(nanoseconds: 700_000_000) }
+            await self.duck(to: 1, over: cutShort ? 0.4 : 1.0)
             self.speaking = false
             self.speakingToKey = nil
         }
@@ -1197,7 +1200,7 @@ final class RadioSession {
     private func playClipOverBed(_ clip: RadioClip, turns: [RadioTurn]? = nil, bedScale: Float = 1) async -> Bool {
         let map = RadioAudio.activity(of: clip.wav)
         let shownTurns = turns ?? clip.turns
-        let starts = shownTurns.map { RadioAudio.turnStarts(of: clip.wav, turns: $0) } ?? []
+        let starts = shownTurns.map { RadioAudio.starts(of: clip, turns: $0) } ?? []
         followerTask?.cancel()
         let follower = Task { [weak self] in
             while !Task.isCancelled {

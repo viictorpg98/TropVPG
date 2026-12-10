@@ -212,20 +212,80 @@ enum FishAudio {
         }
         guard rate > 0 else { throw Failure(code: 0, message: "la respuesta de Fish no traia audio") }
         var joined: [Int16] = []
-        let gap = [Int16](repeating: 0, count: Int(0.3 * Double(rate)))
+        var starts: [Double] = []
+        var overlaps = 0
+        var shortest = Double.greatestFiniteMagnitude
         for (index, turn) in turns.enumerated() {
-            let piece = pieces[index]
             // Lo mismo que en una peticion entera: una frase larga dicha a mas de 28 caracteres por segundo es que Fish la corto.
             let characters = turn.text.replacingOccurrences(of: "<laugh>", with: "").count
-            let seconds = Double(piece.count) / Double(rate)
+            let seconds = Double(pieces[index].count) / Double(rate)
             if characters >= 60, Double(characters) / max(seconds, 0.1) > Self.maxCharactersPerSecond {
                 throw Failure(code: Self.truncatedCode, message: "frase cortada (\(characters) caracteres en \(String(format: "%.1f", seconds)) s): Fish la corto")
             }
-            if index > 0 { joined += gap }
-            joined += leveled(piece)
+            // Sin el silencio que Fish deja alrededor de cada frase: el hueco entre locutores lo decide `pause`, no el audio.
+            let piece = trimmed(leveled(pieces[index]), rate: rate)
+            if index == 0 || joined.isEmpty {
+                starts.append(0)
+                joined += piece
+                continue
+            }
+            let pause = Self.pause(after: turns[index - 1], before: turn, nextSeconds: Double(piece.count) / Double(rate))
+            if pause >= 0 {
+                joined += [Int16](repeating: 0, count: Int(pause * Double(rate)))
+                starts.append(Double(joined.count) / Double(rate))
+                joined += piece
+                shortest = min(shortest, pause)
+            } else {
+                // Se pisan: la frase nueva entra antes de que acabe la anterior, y la anterior baja al final (como cuando alguien te corta).
+                let overlap = min(Int(-pause * Double(rate)), joined.count / 2, piece.count / 2)
+                let begin = joined.count - overlap
+                let cut = Self.endsCut(turns[index - 1].text)
+                for offset in 0..<overlap {
+                    let progress = Double(offset) / Double(max(1, overlap))
+                    let fade = cut ? 1 - 0.85 * progress : 1 - 0.4 * progress
+                    let mixed = Double(joined[begin + offset]) * fade + Double(piece[offset])
+                    joined[begin + offset] = Int16(max(-32_768, min(32_767, mixed.rounded())))
+                }
+                starts.append(Double(begin) / Double(rate))
+                joined += piece[overlap...]
+                overlaps += 1
+                shortest = min(shortest, -Double(overlap) / Double(rate))
+            }
         }
-        PlaybackReport.record("radio: voz Fish por frases (\(turns.count) peticiones)")
-        return RadioClip(wav: RadioAudio.wav(leveled(joined), rate: rate), seconds: Double(joined.count) / Double(rate))
+        PlaybackReport.record("radio: voz Fish por frases (\(turns.count) peticiones; \(overlaps) con solape; hueco mas corto \(String(format: "%.2f", shortest == .greatestFiniteMagnitude ? 0 : shortest)) s)")
+        return RadioClip(wav: RadioAudio.wav(leveled(joined), rate: rate), seconds: Double(joined.count) / Double(rate), starts: starts.count == turns.count ? starts : nil)
+    }
+
+    /// `true` si la frase queda cortada a medias (acaba en "—", "-" o "…"): el otro locutor entra encima.
+    private static func endsCut(_ text: String) -> Bool {
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ["—", "-", "…", "..."].contains { trimmedText.hasSuffix($0) }
+    }
+
+    /// El silencio (en segundos) que va entre una frase y la siguiente; un valor NEGATIVO es que la siguiente entra antes de que acabe la anterior (se pisan).
+    /// Misma persona: una pausa normal de respiracion. Frase cortada: la nueva entra 0,3 s encima. Reaccion muy corta ("Ja", "Ey"): entra casi pegada. Tras una pregunta, un
+    /// poco mas de aire; en lo demas, un hueco corto de conversacion.
+    private static func pause(after previous: RadioTurn, before next: RadioTurn, nextSeconds: Double) -> Double {
+        if previous.speaker == next.speaker { return 0.2 }
+        if endsCut(previous.text) { return -0.3 }
+        if nextSeconds <= 1.3 { return -0.12 }
+        let text = previous.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasSuffix("?") { return 0.2 }
+        return 0.12
+    }
+
+    /// Quita el silencio del principio y del final de una frase (Fish deja medio segundo o mas), con un pequeño margen para que no suene a corte seco.
+    private static func trimmed(_ samples: [Int16], rate: Int) -> [Int16] {
+        guard !samples.isEmpty, rate > 0 else { return samples }
+        let peak = samples.reduce(UInt(0)) { max($0, Int($1).magnitude) }
+        guard peak > 0 else { return samples }
+        let threshold = Double(peak) * 0.03
+        guard let first = samples.firstIndex(where: { Double(Int($0).magnitude) > threshold }),
+              let last = samples.lastIndex(where: { Double(Int($0).magnitude) > threshold }) else { return samples }
+        let from = max(0, first - Int(0.03 * Double(rate)))
+        let to = min(samples.count, last + 1 + Int(0.08 * Double(rate)))
+        guard to > from else { return samples }
+        return Array(samples[from..<to])
     }
 
     /// Iguala el nivel de los dos locutores de un clip: se mide cada uno donde habla (los cambios de hablante se estiman con `RadioAudio.turnStarts`) y se BAJA al mas alto

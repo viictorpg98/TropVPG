@@ -27,6 +27,8 @@ struct RadioClip {
     var label: String = ""
     /// Las frases del grito, para iluminar en pantalla a quien lo dice (los demas audios llevan sus turnos aparte).
     var turns: [RadioTurn]? = nil
+    /// En que segundo empieza cada frase, si se sabe exacto (el audio de varias voces unido frase por frase); si no, se estima mirando los silencios.
+    var starts: [Double]? = nil
 }
 
 enum RadioAudio {
@@ -209,6 +211,12 @@ enum RadioAudio {
         return starts
     }
 
+    /// Donde empieza cada frase de un clip: los segundos exactos si el clip los trae (voz unida frase por frase) y, si no, la estimacion por silencios.
+    static func starts(of clip: RadioClip, turns: [RadioTurn]) -> [Double] {
+        if let exact = clip.starts, exact.count == turns.count { return exact }
+        return turnStarts(of: clip.wav, turns: turns)
+    }
+
     static func duration(of wavData: Data) -> Double {
         guard let parsed = samples(from: wavData), parsed.rate > 0 else { return 0 }
         return Double(parsed.samples.count) / Double(parsed.rate)
@@ -310,18 +318,48 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
                 return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + player.duration + 3) { [weak self] in
-                if self?.currentToken == token { self?.finish(false) }
+                guard self?.currentToken == token else { return }
+                // Informe 2026-12-10: la voz se quedo a medias con la musica bajada hasta este plazo. Se anota como estaba el reproductor para ver que lo provoca.
+                if self?.continuation != nil {
+                    let session = AVAudioSession.sharedInstance()
+                    PlaybackReport.record("radio: la voz no acabo a tiempo (suena \(player.isPlaying), a los \(String(format: "%.1f", player.currentTime)) s de \(String(format: "%.1f", player.duration)) s; sesion de audio: \(session.category.rawValue), otra app sonando \(session.isOtherAudioPlaying))")
+                }
+                self?.finish(false)
             }
-            self.watch(player, token: token, resumes: 0, started: Date())
+            self.watch(player, token: token, resumes: 0, started: Date(), lastTime: 0, stalledSince: nil, kicks: 0)
         }
     }
 
     /// Si el audio se para SOLO antes de acabar (el sistema o el reproductor de musica tocan la sesion de audio justo cuando entra la siguiente cancion), se reanuda donde
     /// iba (hasta 3 veces) y queda anotado en el informe. Si se paro porque alguien lo corto (`stop`, o ya acabo), no se hace nada.
-    private func watch(_ player: AVAudioPlayer, token: UUID, resumes: Int, started: Date) {
+    private func watch(_ player: AVAudioPlayer, token: UUID, resumes: Int, started: Date, lastTime: TimeInterval, stalledSince: Date?, kicks: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self, self.currentToken == token, self.continuation != nil else { return }
             var count = resumes
+            // Atascada: dice que suena pero la posicion no avanza (pasa cuando el reproductor de musica recarga o cambia de cancion y toca la sesion de audio justo ahora).
+            // Primero se intenta reanudar; si sigue igual, se da por cortada ya (antes se esperaban 3 s mas con la musica bajada).
+            let now = player.currentTime
+            var stalled = stalledSince
+            var kickCount = kicks
+            if player.isPlaying, now == lastTime, now < player.duration - 0.2 {
+                let since = stalled ?? Date()
+                stalled = since
+                let waited = Date().timeIntervalSince(since)
+                if kickCount == 0, waited >= 0.7 {
+                    kickCount = 1
+                    PlaybackReport.record("radio: la voz se atasco a los \(String(format: "%.1f", now)) s de \(String(format: "%.1f", player.duration)) s (suena pero no avanza); se intenta reanudar")
+                    player.pause()
+                    _ = player.play()
+                } else if kickCount == 1, waited >= 1.8 {
+                    PlaybackReport.record("radio: la voz sigue atascada a los \(String(format: "%.1f", now)) s; se da por cortada y se devuelve el volumen a la musica")
+                    player.stop()
+                    self.finish(false)
+                    return
+                }
+            } else if now != lastTime {
+                stalled = nil
+                kickCount = 0
+            }
             if !player.isPlaying, player.currentTime > 0.05, player.currentTime < player.duration - 0.2, count < 3 {
                 count += 1
                 PlaybackReport.record("radio: la voz se paro sola a los \(String(format: "%.1f", player.currentTime)) s de \(String(format: "%.1f", player.duration)) s; se reanuda (\(count))")
@@ -334,7 +372,7 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
                 self.finish(finishedWell)
                 return
             }
-            self.watch(player, token: token, resumes: count, started: started)
+            self.watch(player, token: token, resumes: count, started: started, lastTime: now, stalledSince: player.isPlaying ? stalled : nil, kicks: kickCount)
         }
     }
 
