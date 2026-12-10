@@ -215,7 +215,7 @@ enum RadioContent {
     )
 
     /// Lo que sobra en una pieza segun lo permitido en esta ocasion (hora, nombre de la emisora); `nil` si esta bien. Solo sirve para reintentar.
-    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false, invented: Bool = false, closer: Bool = false) -> String? {
+    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false, invented: Bool = false, album: Bool = false, closer: Bool = false) -> String? {
         var problems: [String] = []
         if !allowHour, let clockPattern, clockPattern.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil {
             problems.append("menciona la hora o el momento del dia (en esta pieza no se habla de eso)")
@@ -229,6 +229,7 @@ enum RadioContent {
         if bridge { problems.append("cierra con la formula \"Para [problema], entra/suena [artista] con «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
         if closer { problems.append("cierra con una orden del tipo \"escucha «cancion»\" o \"pon «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
         if invented { problems.append("dice cuantas veces ha escuchado la persona algo (\"N veces esta semana o este mes\") y ese dato no se le dio: quita la cifra") }
+        if album { problems.append("nombra un disco o album que no se le dio (se lo ha inventado): no nombres ningun disco, solo el titulo y el artista que se te dan") }
         if damage { problems.append("repite el chiste de que la cancion anterior les ha dejado los oidos, el cuerpo o el cerebro hechos polvo (ya salio en las piezas anteriores): cambia de tema por completo") }
         if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores (los dos boricuas) hablan de ustedes (suelten, pongan)") }
         if hasBannedJoke(text) { problems.append("usa frases prohibidas (\"a ver si aprendes\", \"pocilga\", \"ojala no sea tan... como tu...\", \"terapia urgente\")") }
@@ -320,6 +321,42 @@ enum RadioContent {
                     let digits = countWords[word] ?? word
                     if !real.contains(digits + " veces") { return true }
                 }
+            }
+        }
+        return false
+    }
+
+    /// "del disco X", "su álbum X", "el álbum «X»": un disco con nombre detras.
+    private static let albumNamePattern = try? NSRegularExpression(
+        pattern: "(?:\\b(?:del|de su|su|el|este|ese|aquel|nuevo|[uú]ltimo|primer)\\s+(?:nuevo\\s+|[uú]ltimo\\s+|primer\\s+)?(?:disco|[aá]lbum|album)\\s+(?:llamado\\s+|titulado\\s+)?|\\b(?:disco|[aá]lbum|album)\\s+(?:llamado\\s+|titulado\\s+)?(?=[«\"“]))[«\"“]?([\\p{L}0-9ñÑ'’]+)",
+        options: [.caseInsensitive]
+    )
+    /// Palabras que van detras de "disco" sin ser el nombre de uno ("el disco de oro", "su disco entero").
+    private static let albumStopWords: Set<String> = [
+        "de", "del", "que", "y", "con", "en", "no", "se", "es", "era", "ha", "hay", "completo", "entero", "entera", "nuevo", "anterior", "favorito", "rayado", "a", "la", "lo", "los", "las",
+        "por", "para", "ya", "mas", "si", "pero", "como", "cuando", "donde", "al", "un", "una", "o", "ni", "me", "te", "le", "les", "nos", "tambien", "tampoco", "solo", "ese", "este", "ultimo", "primer"
+    ]
+
+    /// ¿Nombra un disco o album que no viene en los datos reales (`realText`)? Los locutores se lo inventan ("de su disco X") cuando no se les da; con el disco en los datos vale.
+    static func hasInventedAlbum(_ turns: [RadioTurn], realText: String) -> Bool {
+        guard let albumNamePattern else { return false }
+        func fold(_ text: String) -> String { text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES")) }
+        // Solo cuentan los discos que se le dieron ("disco: X"), no el resto de los datos: el titulo de la cancion tambien sale ahi y el invento suele repetirlo.
+        var given = ""
+        if let givenPattern = try? NSRegularExpression(pattern: "disco: ([^;)\\n]+)", options: []) {
+            for match in givenPattern.matches(in: realText, options: [], range: NSRange(realText.startIndex..., in: realText)) {
+                if let albumRange = Range(match.range(at: 1), in: realText) { given += " " + realText[albumRange] }
+            }
+        }
+        let real = fold(given)
+        for turn in turns {
+            let text = turn.text
+            let range = NSRange(text.startIndex..., in: text)
+            for match in albumNamePattern.matches(in: text, options: [], range: range) {
+                guard let wordRange = Range(match.range(at: 1), in: text) else { continue }
+                let word = fold(String(text[wordRange]))
+                if albumStopWords.contains(word) { continue }
+                if !real.contains(word) { return true }
             }
         }
         return false
@@ -588,14 +625,17 @@ enum RadioContent {
             let damageRepeat = hasBodyDamage(turns) && recentPieces.contains(where: hasBodyDamage)
             let vosotrosHit = hasVosotros(in: turns)
             let closerRepeat = hasCloser(turns) && recentPieces.contains(where: hasCloser)
-            let inventedHit = hasInventedCounts(turns, realText: (extras + [facts]).joined(separator: " "))
+            let realText = (extras + [facts]).joined(separator: " ")
+            let albumHit = hasInventedAlbum(turns, realText: realText)
+            let inventedHit = hasInventedCounts(turns, realText: realText)
             let styleNotice = styleProblem(
                 all, allowHour: allowHour, allowStation: allowStation, tagInsults: level != .mild && hasTagInsults(in: turns),
-                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit, invented: inventedHit, closer: closerRepeat
+                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit, invented: inventedHit, album: albumHit, closer: closerRepeat
             )
-            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit || inventedHit || closerRepeat {
+            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit || inventedHit || albumHit || closerRepeat {
                 var motives: [String] = []
                 if inventedHit { motives.append("inventa escuchas") }
+                if albumHit { motives.append("inventa el nombre de un disco") }
                 if closerRepeat { motives.append("cierre con orden «escucha/pon» repetido") }
                 if bridgeRepeat { motives.append("formula de presentar la cancion repetida") }
                 if damageRepeat { motives.append("chiste de oidos hechos polvo repetido") }
@@ -616,10 +656,17 @@ enum RadioContent {
             best = plan.length.trimmed(lengthFallback)
             bestTopic = fallbackTopic
         }
-        // Una cifra de escuchas inventada no sale al aire aunque se acaben los intentos: mejor ese hueco solo con musica.
-        if !best.isEmpty, hasInventedCounts(best, realText: (extras + [facts]).joined(separator: " ")) {
-            PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando cuantas veces has escuchado algo")
-            return []
+        // Una cifra de escuchas o un disco inventado no salen al aire aunque se acaben los intentos: mejor ese hueco solo con musica.
+        if !best.isEmpty {
+            let realText = (extras + [facts]).joined(separator: " ")
+            if hasInventedCounts(best, realText: realText) {
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando cuantas veces has escuchado algo")
+                return []
+            }
+            if hasInventedAlbum(best, realText: realText) {
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando el nombre de un disco")
+                return []
+            }
         }
         if !best.isEmpty {
             RadioHistory.add(best)
