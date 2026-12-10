@@ -33,6 +33,9 @@ enum RadioGuestPool {
     static let minimumToUse = 4
     nonisolated(unsafe) private static var creating = false
 
+    /// Todos los nombres de pila que puede tener un oyente con voz (las tarjetas de oyentes no los usan como destinatarios de otras notas).
+    static var knownNames: [String] { femaleNames + maleNames }
+
     /// El estilo de cada frase: lo permanente (edad, acento, timbre) va en la descripcion de la voz; aqui solo la situacion.
     private static let turnStyle = "recording a quick WhatsApp voice message on the phone, casual and natural"
 

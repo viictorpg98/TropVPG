@@ -97,6 +97,8 @@ enum RadioSections {
         var noteAsk: ClosedRange<Int> = 15...45
         /// La llamada en directo: tres bloques seguidos (locutores, oyente, locutores).
         var isCall = false
+        /// Mensajes de oyentes y llamada (con o sin oyente con voz): usan las reglas de oyentes y su tarjeta.
+        var listeners = false
         /// La Historia de medianoche: relato inventado en tres bloques seguidos (locutores, Narrador, locutores). El bloque del Narrador es la "nota" de la seccion.
         var story = false
         /// El Narrador puede cerrar la seccion con UNA linea suelta (la letra pequeña de los anuncios): es un extra, sin ella la seccion sale igual.
@@ -158,7 +160,7 @@ enum RadioSections {
     }
 
     /// Lo que pide cada seccion y con que datos; `nil` si no hay datos suficientes para esa seccion.
-    private static func spec(for kind: RadioSectionKind, world: RadioWorldData?, top: [String]?, next: SongItem?, guest: RadioGuest?) -> Spec? {
+    private static func spec(for kind: RadioSectionKind, world: RadioWorldData?, top: [String]?, next: SongItem?, guest: RadioGuest?, card: RadioListenerCard?) -> Spec? {
         switch kind {
         case .noticiero:
             guard let world, world.headlines.count >= 6 else { return nil }
@@ -229,19 +231,36 @@ enum RadioSections {
                 minWords: 40, maxWords: 100, minTurns: 5, rules: storyRules, noteWords: 45...125, noteAsk: 60...100, story: true
             )
         case .llamada:
-            guard let guest, let next else { return nil }
+            guard let guest, let next, let card else { return nil }
+            let short = card.format == .short
             return Spec(
-                instruction: "Haz una LLAMADA EN DIRECTO de unos 60 a 75 segundos. NO es un audio de WhatsApp: es una llamada de telefono en vivo al estudio. Va en TRES BLOQUES, EN ESTE ORDEN: (1) Los dos locutores presentan la llamada en 2 o 3 lineas cortas (hay un oyente en linea: \(guest.profile)) y le dan paso. (2) El OYENTE (speaker \"\(guest.name)\") dice TODAS sus lineas SEGUIDAS, sin que nadie le interrumpa, de 40 a 80 palabras en total: arranca con un \"¿hola? ¿me oyen?\" o parecido, se presenta de pasada (nombre y pueblo), cuenta UNA historia o queja absurda, concreta y creible (inventada) que se complica frase a frase y acaba pidiendo o dedicando la cancion de abajo a alguien de su vida (un nombre de pila inventado); habla con nervios, muletillas, frases a medias, español de Catalunya (\"poned\", \"porfa\", \"tio\" o \"tia\"). (3) Los locutores REACCIONAN a lo que ha dicho, en 3 o 4 lineas, citando algo concreto de su historia, con humor y picandose entre si, se despiden de el y devuelven a la musica. El oyente NO vuelve a hablar despues de los locutores.",
+                instruction: card.instruction(guest: guest),
                 data: "La cancion que suena a continuacion (la que pide el oyente): «\(next.title)»\(byArtist(next)).",
-                minWords: 55, maxWords: 130, minTurns: 6, guest: guest, rules: listenerRules, noteWords: 30...100, noteAsk: 40...80, isCall: true
+                minWords: short ? 45 : 55, maxWords: short ? 120 : 130, minTurns: 6, guest: guest, rules: listenerRules,
+                noteWords: short ? 14...60 : 30...100, noteAsk: short ? 20...40 : 40...80, isCall: true, listeners: true
             )
         case .whatsapp:
-            guard let guest, let next else { return nil }
-            return Spec(
-                instruction: "Haz los MENSAJES DE OYENTES de unos 30 a 40 segundos (el WhatsApp de la emisora). Primero, los dos locutores leen 1 o 2 mensajes de texto de oyentes inventados (nombre de pila y pueblo; piden una cancion o mandan un saludo) y comentan con naturalidad; despues anuncian una NOTA DE VOZ de \(guest.profile) y ahi acaban sus lineas (no hablan despues de anunciarla). Despues escribe la NOTA DE VOZ como lineas con speaker \"\(guest.name)\": de 15 a 45 palabras en total, se presenta de pasada con su nombre y su pueblo y pide o dedica la cancion de abajo a alguien de su vida (un nombre de pila inventado). Tiene que sonar a un AUDIO DE WHATSAPP de verdad, no a un guion: arranca sin ceremonia (\"eh, hola, que soy...\"), con muletillas (eh, bueno, o sea, vale, tio o tia), alguna frase a medias o repetida, quiza una risa <laugh>, español de Catalunya (\"poned\", \"ponedme\", \"porfa\"; NUNCA \"pongan\") y se despide de forma informal (\"vale, un beso, chao\").",
-                data: "La cancion que suena a continuacion (la de la nota de voz): «\(next.title)»\(byArtist(next)).",
-                minWords: 45, maxWords: 95, minTurns: 3, guest: guest, rules: listenerRules
-            )
+            guard let next, let card else { return nil }
+            let data = "La cancion que suena a continuacion (\(card.format == .messages ? "la que presentan los locutores al final" : "la de la nota de voz")): «\(next.title)»\(byArtist(next))."
+            switch card.format {
+            case .messages:
+                return Spec(
+                    instruction: card.instruction(guest: nil), data: data,
+                    minWords: 70, maxWords: 135, minTurns: 6, guest: nil, rules: listenerRules, listeners: true
+                )
+            case .reacted:
+                guard let guest else { return nil }
+                return Spec(
+                    instruction: card.instruction(guest: guest), data: data,
+                    minWords: 45, maxWords: 105, minTurns: 4, guest: guest, rules: listenerRules, noteWords: 12...60, noteAsk: 15...45, isCall: true, listeners: true
+                )
+            default:
+                guard let guest else { return nil }
+                return Spec(
+                    instruction: card.instruction(guest: guest), data: data,
+                    minWords: 45, maxWords: 95, minTurns: 3, guest: guest, rules: listenerRules, listeners: true
+                )
+            }
         }
     }
 
@@ -264,14 +283,25 @@ enum RadioSections {
     /// Prepara todo lo de una seccion: el texto, la voz (varios segundos de audio), el grito de entrada, la musiquita y la cuña de salida. `nil` si falta
     /// lo imprescindible (datos, texto o voz); sin musiquita o cuña, la seccion sale igual. `next` es la cancion que viene (para los mensajes de oyentes).
     /// `humor`: solo para reescribir en suave una seccion que Google ha bloqueado; normalmente es el nivel elegido en Ajustes.
-    static func make(kind: RadioSectionKind, next: SongItem? = nil, humor: RadioHumorLevel? = nil) async -> RadioSectionAssets? {
+    static func make(kind: RadioSectionKind, next: SongItem? = nil, playing: String? = nil, humor: RadioHumorLevel? = nil) async -> RadioSectionAssets? {
         let level = humor ?? RadioHumor.current
         let world = await RadioWorld.snapshot()
         var top: [String]?
         // Tu top 5 sale de tu historial: va con "La radio recuerda" (con la memoria apagada, esta seccion se salta).
         if kind == .top5, RadioSettings.memoryEnabled { top = await RadioSongFacts.weeklyTop() }
-        let guest = kind == .whatsapp || kind == .llamada ? RadioGuestPool.pick() : nil
-        guard let spec = spec(for: kind, world: world, top: top, next: next, guest: guest) else { return nil }
+        // Mensajes de oyentes y llamada: la app sortea la TARJETA (formato, motivo, destinatario, como empieza y como acaba, registro, gancho...) antes de escribir nada,
+        // evitando lo de las secciones anteriores; el modelo solo la escribe (ver `RadioListenerCards`).
+        var guest: RadioGuest?
+        var card: RadioListenerCard?
+        if kind == .whatsapp || kind == .llamada {
+            let format = RadioListenerCards.format(for: kind)
+            if RadioListenerCards.needsGuest(format) { guest = RadioGuestPool.pick() }
+            let drawn = RadioListenerCards.draw(kind: kind, format: format, guest: guest, playing: playing)
+            card = drawn
+            PlaybackReport.record("radio: tarjeta de oyentes: " + drawn.summary)
+        }
+        guard let spec = spec(for: kind, world: world, top: top, next: next, guest: guest, card: card) else { return nil }
+        let songWords = Set(RadioListenerCards.words((next?.title ?? "") + " " + (next.map { byArtist($0) } ?? "")))
         var notice = ""
         var hostTurns: [RadioTurn] = []
         var noteTurns: [RadioTurn] = []
@@ -300,7 +330,7 @@ enum RadioSections {
         let dataHeader: String
         if spec.story {
             dataHeader = "\n\nPUNTO DE PARTIDA:\n"
-        } else if spec.guest == nil {
+        } else if spec.guest == nil && !spec.listeners {
             dataHeader = "\n\nDATOS REALES DE HOY (unica fuente de hechos):\n"
         } else {
             dataHeader = "\n\nDATOS DE HOY (unica fuente de hechos):\n"
@@ -313,12 +343,12 @@ enum RadioSections {
             let json: String
             do {
                 json = try await RadioContent.humorText(
-                    system: RadioContent.fichaWith(humor: level) + "\n\n" + adapted(spec.rules, guest: spec.guest != nil, story: spec.story, level: level), prompt: prompt,
+                    system: RadioContent.fichaWith(humor: level) + "\n\n" + adapted(spec.rules, guest: spec.listeners, story: spec.story, level: level), prompt: prompt,
                     temperature: level == .mild ? 1.1 : 1.0, strong: strong, strongTimeout: 35, timeout: 20, label: "seccion \(kind.name)"
                 )
             } catch let failure as Gemini.Failure where failure.isBlocked && level != .mild {
                 PlaybackReport.record("radio: seccion \(kind.name) bloqueada por Google con humor \(RadioHumor.name(level)); se reescribe en suave")
-                return await make(kind: kind, next: next, humor: .mild)
+                return await make(kind: kind, next: next, playing: playing, humor: .mild)
             } catch {
                 break
             }
@@ -351,7 +381,8 @@ enum RadioSections {
             let structureOK = hosts.count >= minLines && words >= lowWords && words <= highWords && noteOK && (!threeBlocks || call != nil)
             // Comida y muletillas repetidas: suave (un reintento y, si sigue, sale igual, para no quedarse sin seccion).
             let shapeProblem = shape.problem(in: hosts)
-            if structureOK, (!foodHit && slangHit.isEmpty && !styleHit && !vosotrosHit && shapeProblem == nil) || attempt == 1 {
+            let listenerProblem = card.flatMap { RadioListenerCards.problem(for: $0, note: note, all: turns, songWords: songWords) }
+            if structureOK, (!foodHit && slangHit.isEmpty && !styleHit && !vosotrosHit && shapeProblem == nil && listenerProblem == nil) || attempt == 1 {
                 hostTurns = call?.intro ?? hosts
                 noteTurns = note
                 reactionTurns = call?.reaction ?? []
@@ -369,6 +400,8 @@ enum RadioSections {
                     notice = "\n\nTU INTENTO ANTERIOR CERRABA VARIAS LINEAS CON UN INSULTO SUELTO (\", pendejo\") O USABA FRASES PROHIBIDAS (\"a ver si aprendes\", \"pocilga\"). Reescribelo con insultos ingeniosos y concretos DENTRO de la frase."
                 } else if vosotrosHit {
                     notice = "\n\nTU INTENTO ANTERIOR USABA FORMAS DE VOSOTROS (soltad, poned, sois...). Los locutores (los dos boricuas) hablan de ustedes (suelten, pongan). Reescribelo."
+                } else if let listenerProblem {
+                    notice = "\n\nTU INTENTO ANTERIOR NO CUMPLE LA TARJETA: \(listenerProblem). Reescribelo siguiendo la tarjeta al pie de la letra."
                 } else {
                     notice = "\n\nLA FORMA NO SE CUMPLE: " + (shapeProblem ?? "") + ". Reescribelo respetandola."
                 }
@@ -386,7 +419,7 @@ enum RadioSections {
                     if spec.story {
                         text += " LA HISTORIA TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores presentandola, luego el Narrador con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
                     } else {
-                        text += " LA LLAMADA TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores, luego el oyente con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
+                        text += " ESTA SECCION TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores, luego el oyente con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
                     }
                 }
                 notice = text
@@ -413,7 +446,7 @@ enum RadioSections {
             let madeNote = await RadioVoice.attempt(noteTurns, timeout: 25)
             if madeNote.blocked, level != .mild {
                 PlaybackReport.record("radio: la voz de Google ha bloqueado la seccion \(kind.name) con humor \(RadioHumor.name(level)); se reescribe en suave")
-                return await make(kind: kind, next: next, humor: .mild)
+                return await make(kind: kind, next: next, playing: playing, humor: .mild)
             }
             if let made = madeNote.clip {
                 // La nota de un oyente suena a audio de WhatsApp (sin graves ni agudos, comprimida), no a estudio; el Narrador suena limpio.
@@ -432,10 +465,11 @@ enum RadioSections {
         let madeReaction = await reactionTask?.value
         if madeVoice.blocked || madeReaction?.blocked == true, level != .mild {
             PlaybackReport.record("radio: la voz de Google ha bloqueado la seccion \(kind.name) con humor \(RadioHumor.name(level)); se reescribe en suave")
-            return await make(kind: kind, next: next, humor: .mild)
+            return await make(kind: kind, next: next, playing: playing, humor: .mild)
         }
         guard let voice = madeVoice.clip else { return nil }
         RadioHistory.add(hostTurns + noteTurns + reactionTurns)
+        if let card { RadioListenerCards.record(kind: kind, card: card, note: noteTurns) }
         // Con la seccion ya lista, se crea (en segundo plano) una voz nueva para el banco de oyentes.
         Task { await RadioGuestPool.replenish() }
         RadioNotebook.add("la seccion de \(kind.name)")

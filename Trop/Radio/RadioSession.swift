@@ -1027,10 +1027,18 @@ final class RadioSession {
         refillSections(avoiding: first)
         // "Luego" sigue mostrando la seccion que esta a punto de sonar (la que se prepara ahora) hasta que sale al aire; antes saltaba ya a la siguiente.
         nextSectionKind = first
+        // Lo que suena ahora, por si la seccion de oyentes lo usa de gancho ("acaba de sonar...").
+        var playingNow: String?
+        let nowPlaying = NowPlaying.shared
+        if nowPlaying.queueSongs.indices.contains(nowPlaying.queueIndex), nowPlaying.queueSongs[nowPlaying.queueIndex].videoId != next.videoId {
+            let current = nowPlaying.queueSongs[nowPlaying.queueIndex]
+            playingNow = "«\(current.title)» de \(current.artistNamesDisplay)"
+        }
+        let playingText = playingNow
         Task { [weak self] in
             var assets: RadioSectionAssets?
             for kind in order {
-                assets = await RadioSections.make(kind: kind, next: next)
+                assets = await RadioSections.make(kind: kind, next: next, playing: playingText)
                 if assets != nil { break }
             }
             if let made = assets, let self, let index = self.sectionQueue.firstIndex(of: made.kind) {

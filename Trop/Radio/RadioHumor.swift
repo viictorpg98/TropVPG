@@ -92,7 +92,7 @@ enum RadioHumor {
     - Los oyentes y sus mensajes son INVENTADOS: nombres de pila normales y pueblos y barrios de la zona de la emisora ({PUEBLOS}), nunca famosos ni personas reales. Lo que cuentan es concreto (un detalle, un nombre de pila, una cifra) y tiene sentido leido solo; la gracia de los locutores sale de reaccionar con ingenio a algo CONCRETO de lo que han dicho. El TONO de la seccion dice como de normales o de raros son los oyentes.
     - NATURAL ANTES QUE GRACIOSO: si a los locutores se les ocurre algo con gracia que venga a cuento, bien; si no, una reaccion sencilla vale mas que una ocurrencia sin sentido. Prohibidas las comparaciones absurdas sin relacion con nada, los inventos sin sentido y los chistes forzados. Cada linea responde a la anterior y se entiende leida sola.
     - De la cancion SOLO conoces el titulo y el artista que se te dan: no inventes nada mas sobre ellos.
-    - La nota de voz del oyente suena a AUDIO DE WHATSAPP real: sin ceremonia, con muletillas y frases a medias, español de Catalunya ("poned", "ponedme", "porfa", "tio/tia"), y se despide a lo informal.
+    - La nota de voz del oyente suena a AUDIO DE WHATSAPP (o a llamada en directo) real: sin ceremonia, con la forma de hablar que dice la TARJETA de la sección (edad, carácter, con o sin catalán), muletillas y frases a medias si le encajan. No copies saludos ni despedidas hechas: empieza y acaba como dice la tarjeta.
     - Nada de comida, bebida ni cocina. Sin politica ni marcas comerciales reales. Humor juvenil y de lo mas conocido, nada de cultura. Cada linea aporta algo: prohibidas las replicas de relleno. Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Frases cortas (maximo 18 palabras). Prohibido decir "wepa".
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Lo normal es animado, burlon, sarcasmo, tranquilo o ningun tono; "grito", "susurro" e "incredulo" casi nunca (el oyente de la nota de voz, sin tono: habla como un oyente normal).
@@ -188,7 +188,7 @@ enum RadioHumor {
         case .deportes:
             text = "TONO: humor de vestuario subido de tono: cada titular se cuenta claro y se remata con una pulla dura entre ellos o a los equipos como colectivos (no a jugadores ni arbitros con nombre), con tacos de estadio."
         case .llamada:
-            text = "TONO: un oyente desquiciado llama al estudio EN DIRECTO y su historia empeora frase a frase; los locutores lo reciben con una mezcla de cariño y mala leche, y le dan el remate. Todo inventado."
+            text = "TONO: un oyente llama al estudio EN DIRECTO (según la tarjeta: a veces desquiciado, a veces emocionado o tranquilo); los locutores lo reciben con una mezcla de cariño y mala leche, y le dan el remate. Todo inventado."
         case .tecnologia:
             text = "TONO: dos frikis con mala leche: cada titular se cuenta claro y se remata con una pulla sobre moviles, apps, suscripciones, parches o la gente que hace cola por un aparato. Sin acusar de nada real a ninguna empresa."
         case .medianoche:
