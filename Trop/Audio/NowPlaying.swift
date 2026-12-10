@@ -106,6 +106,14 @@ final class NowPlaying {
     private var timerInterval: TimeInterval = 0.25
     private var tickCount = 0
     var lastManualSkipTime: Date?
+    /// "Siguiente" con mezcla: la cancion de la que se pidio saltar, por donde iba y cuando. La mezcla tarda unos segundos en cerrar la saliente, asi que el registro de
+    /// reproducciones y la memoria de gustos usan esto para contarlo como salto (antes salia "automatica" y no se aprendia nada).
+    struct MixSkip {
+        let videoId: String
+        let position: TimeInterval
+        let at: Date
+    }
+    @ObservationIgnored var lastMixSkip: MixSkip?
     /// Cuantas canciones se estan cargando a la vez (si se salta rapido puede haber varias; la ultima es la que cuenta).
     private var resolvingCount = 0
     private var isResolvingNext: Bool { resolvingCount > 0 }

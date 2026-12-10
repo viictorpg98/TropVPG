@@ -711,7 +711,18 @@ final class RadioSession {
         // Una seccion: se prepara con la cancion sonando y se emite como un corte justo al final de esta (no se come ninguna cancion).
         if kind == .section {
             if ready[key] == nil, !generating.contains(key), !played.contains(key) {
-                if np.currentTime >= 8 { generateSection(key: key, next: next) }
+                if np.currentTime >= 8 {
+                    // No se prepara nada hasta que falta poco para la voz: si saltas de cancion antes, no se ha gastado ninguna peticion (informe 2026-12-10: ~1 de cada 4 piezas se tiraba).
+                    let sectionClock = PlayerController.shared
+                    let sectionTotal = sectionClock.duration > 0 ? sectionClock.duration : np.duration
+                    let budget = generationBudget(for: .section)
+                    if sectionTotal > 0 {
+                        let until = sectionEntryTime(for: id, total: sectionTotal) - sectionClock.currentTime
+                        if until > budget { return }
+                        report("preparando seccion a los \(Int(sectionClock.currentTime)) s de la cancion (faltan \(Int(until)) s para el corte; margen \(Int(budget)) s)")
+                    }
+                    generateSection(key: key, next: next)
+                }
                 return
             }
             let clock = PlayerController.shared
@@ -730,7 +741,14 @@ final class RadioSession {
 
         // Se pide el comentario cuando la cancion lleva un rato sonando (si la saltas enseguida, no se gasta).
         if ready[key] == nil, !generating.contains(key), !played.contains(key) {
-            if np.currentTime >= 8 { generate(key: key, kind: kind, previous: song, next: next) }
+            if np.currentTime >= 8 {
+                // Igual que en las secciones: se espera a que falte poco para la voz (antes se pedia a los 8 s y, si saltabas de cancion, se tiraba).
+                let budget = generationBudget(for: kind)
+                let until = secondsUntilCut(of: id)
+                if let until, until > budget { return }
+                report("preparando \(kind == .charla ? "charla" : "mini") a los \(Int(np.currentTime)) s de la cancion (faltan \(until.map { String(Int($0)) } ?? "?") s para el corte; margen \(Int(budget)) s)")
+                generate(key: key, kind: kind, previous: song, next: next)
+            }
             return
         }
         guard let piece = ready[key], !played.contains(key), !speaking else { return }
@@ -754,6 +772,31 @@ final class RadioSession {
                 report("comentario descartado: llego tarde (faltaban \(Int(remaining)) s)")
             }
         }
+    }
+
+    /// Lo que tardo en prepararse la ultima pieza de cada tipo (texto + voz), para saber con cuanta antelacion pedir la siguiente.
+    @ObservationIgnored private var generationTimes: [RadioPieceKind: Double] = [:]
+
+    /// Con cuantos segundos de antelacion (antes del corte de esta cancion) hay que empezar a preparar una pieza: el doble de lo que tardo la ultima de ese tipo (por si Gemini
+    /// o Fish van lentos), no menos de 45 s, mas lo que se oye de la voz sobre el final de esta cancion (unos 35 s; en una seccion, 8 s del fundido). Con canciones cortas la cuenta
+    /// sale ya desde el principio y se pide a los 8 s como antes.
+    private func generationBudget(for kind: RadioPieceKind) -> Double {
+        let last = generationTimes[kind] ?? (kind == .section ? 30 : 15)
+        return min(110, max(45, last * 2) + (kind == .section ? 8 : 35))
+    }
+
+    private func noteGeneration(_ kind: RadioPieceKind, seconds: Double) {
+        let old = generationTimes[kind] ?? seconds
+        generationTimes[kind] = max(seconds, old * 0.7)
+    }
+
+    /// Cuanto falta para que acabe esta cancion o, si AutoMix ya tiene planeada la mezcla, para el corte; `nil` si no se sabe lo que dura.
+    private func secondsUntilCut(of id: String) -> Double? {
+        let np = NowPlaying.shared
+        var end = np.duration
+        if let planned = AutoMixEngine.shared.plannedMixStart(for: id), planned > np.currentTime { end = planned }
+        guard end > 0 else { return nil }
+        return end - np.currentTime
     }
 
     /// El segundo de la cancion en que empieza el fundido hacia una seccion. Sin analisis de la cancion, a 7,5 s del final (como siempre). Con analisis, el fundido (7 s) acaba donde
@@ -901,6 +944,7 @@ final class RadioSession {
                 self.played.insert(key)
                 return
             }
+            self.noteGeneration(kind, seconds: Date().timeIntervalSince(started))
             // Si ya se cambio de cancion, ese comentario ya no vale.
             guard key.hasPrefix((self.currentId ?? "") + ">") else {
                 self.report("\(name): llego con la cancion ya cambiada")
@@ -1006,6 +1050,7 @@ final class RadioSession {
                 self.advanceNextSection()
                 return
             }
+            self.noteGeneration(.section, seconds: Date().timeIntervalSince(started))
             guard key.hasPrefix((self.currentId ?? "") + ">") else {
                 self.report("\(assets.kind.title): llego con la cancion ya cambiada")
                 self.advanceNextSection()

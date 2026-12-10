@@ -233,12 +233,21 @@ enum PlayLog {
     }
 
     /// La cancion deja de sonar tras `elapsed` segundos oidos (sin las pausas).
-    static func ended(videoId: String, elapsed: TimeInterval, at date: Date) {
+    static func ended(videoId: String, elapsed realElapsed: TimeInterval, at date: Date) {
         guard let info = current, info.videoId == videoId else { return }
         current = nil
         let np = NowPlaying.shared
-        let manual = np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false
+        // "Siguiente" con mezcla: la cancion sigue sonando unos segundos mientras se mezcla, pero el salto fue al pulsar (no vale si ya estaba acabando).
+        var mixSkip: NowPlaying.MixSkip?
+        if let skip = np.lastMixSkip, skip.videoId == videoId, date.timeIntervalSince(skip.at) < 60, info.duration <= 0 || skip.position < info.duration - 15 {
+            mixSkip = skip
+        }
+        let elapsed = mixSkip.map { min(realElapsed, $0.position + 1) } ?? realElapsed
+        let manual = mixSkip != nil || (np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false)
         let automatic = date.timeIntervalSince(np.lastAutomaticChange) < 3
+        // Un salto entre los 2 y los 20 s se apunta en SkipLog al dejar de sonar la cancion (PlaybackStateService); con mezcla la cancion suena mas de 20 s en total y no se
+        // apuntaba. Si el tiempo real aun cae en 2-20 s, ya lo apunto el otro: no se duplica.
+        if let skip = mixSkip, skip.position >= 2, skip.position < 20, realElapsed >= 20, !info.sleep { SkipLog.record(videoId: videoId) }
         let reason: String
         if manual {
             reason = "saltada"
@@ -263,7 +272,7 @@ enum PlayLog {
             TasteMemory.shared.recordPlay(title: info.title, artist: info.firstArtist, duration: info.duration, elapsed: elapsed, reason: reason)
         }
         LogSpool.shared.appendPlay(line)
-        PlaybackReport.record("reproduccion: acaba \(videoId) tras \(Int(elapsed)) s de \(Int(info.duration)) s (\(reason))")
+        PlaybackReport.record("reproduccion: acaba \(videoId) tras \(Int(elapsed)) s de \(Int(info.duration)) s (\(reason))" + (mixSkip != nil ? "; salto con mezcla (sonaron \(Int(realElapsed)) s en total)" : ""))
     }
 }
 

@@ -539,7 +539,14 @@ final class AutoMixEngine {
     /// en unos segundos); si no se puede mezclar ahora, es el salto de siempre. Un segundo toque mientras la mezcla se prepara salta de golpe.
     func skipToNext() {
         let np = NowPlaying.shared
+        let skippedId = np.videoId
+        let skippedAt = np.currentTime
+        let skippedFrom = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex].title : "?"
+        let wasIdle = phase == .idle && prepared == nil && preparingKey == nil
         if SettingsStore.shared.mixOnSkip, np.hasNext, np.isPlaying, mixNow(announceFailure: false) {
+            // Cuenta como salto aunque la cancion siga unos segundos (los de la mezcla): se guarda por donde iba al pulsar.
+            if wasIdle, let skippedId { np.lastMixSkip = NowPlaying.MixSkip(videoId: skippedId, position: skippedAt, at: Date()) }
+            SonarLog.action("siguiente (con mezcla) desde «\(skippedFrom)» a los \(SonarLog.seconds(skippedAt)) s")
             PlaybackReport.record("automix: siguiente pedido, se pasa a ella con una mezcla")
             return
         }
