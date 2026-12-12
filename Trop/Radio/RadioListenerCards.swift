@@ -57,7 +57,8 @@ struct RadioListenerCard {
 
     /// Una linea para el informe de la sesion.
     var summary: String {
-        var parts = ["formato \(format.rawValue)", "para \(dest) (\(relation))"]
+        var parts = ["formato \(format.rawValue)"]
+        if hasGuest { parts.append("para \(dest) (\(relation))") }
         if hasGuest { parts.append("apertura: \(opening)"); parts.append("cierre: \(closing)") }
         parts.append(catalan ? "con catalan" : "sin catalan")
         if !senders.isEmpty { parts.append("mensajes de " + senders.map { "\($0.name) (\($0.town))" }.joined(separator: ", ")) }
@@ -103,7 +104,7 @@ struct RadioListenerCard {
         if let hook {
             lines.append("- Gancho real (OPCIONAL: úsalo solo si encaja de forma natural en UNA frase, no lo fuerces): \(hook)")
         }
-        var forbidden = "- PROHIBIDO en esta sección: las despedidas «un beso, chao» y «vale, un beso»; empezar con «eh, hola, que soy»; que los locutores digan «entra una nota de voz» o «tengo mensaje de X, desde Y» (inventa otra forma)."
+        var forbidden = "- PROHIBIDO en esta sección: las despedidas «un beso, chao» y «vale, un beso»; empezar con «eh, hola, que soy»; que los locutores presenten con «Escribe X desde Y», «entra una nota de voz» o «tengo mensaje de X, desde Y» (inventa otra forma, y no repitas la misma para todos los mensajes)."
         if !bannedShown.isEmpty { forbidden += " Estos nombres de pila ya han salido demasiado, no los uses: \(bannedShown.joined(separator: ", "))." }
         lines.append(forbidden)
         return lines.joined(separator: "\n")
@@ -224,7 +225,7 @@ enum RadioListenerCards {
         "empieza con un «oye» o un «escucha»",
         "empieza pidiendo perdón por el ruido de fondo o por la cobertura",
         "empieza respondiendo a algo que ha dicho uno de los locutores",
-        "empieza con una pregunta a los locutores",
+        "empieza haciendo él o ella una pregunta directa a los locutores (no respondiendo a ninguna)",
         "empieza riéndose o suspirando",
         "empieza con un «buenas» o un saludo según la hora que es"
     ]
@@ -343,7 +344,7 @@ enum RadioListenerCards {
     /// Todo lo que se sorteo para esta seccion.
     static func draw(kind: RadioSectionKind, format: RadioListenerCard.Format, guest: RadioGuest?, playing: String?) -> RadioListenerCard {
         let history = entries()
-        let recentNames = history.flatMap { [$0.dest] + $0.names }
+        let recentNames = history.flatMap { [$0.dest] + $0.names }.filter { !$0.isEmpty }
         let recentPurposes = history.map(\.purpose)
         let recentSettings = history.suffix(6).map(\.setting)
         let recentOpenings = history.suffix(4).map(\.opening)
@@ -405,7 +406,7 @@ enum RadioListenerCards {
             format: format, dest: destPerson.name, relation: relation, purpose: purpose, purposeKey: rawPurpose,
             setting: pick(settings, avoiding: recentSettings) ?? settings[0], mood: moods.randomElement() ?? moods[0],
             opening: pick(openings, avoiding: recentOpenings) ?? openings[0], closing: pick(closings, avoiding: recentClosings) ?? closings[0],
-            presentation: presentations.randomElement() ?? presentations[0], register: register(for: guest), catalan: Int.random(in: 0..<5) < 2,
+            presentation: presentations.randomElement() ?? presentations[0], register: register(for: guest), catalan: format != .messages && Int.random(in: 0..<5) < 2,
             hook: hook(playing: playing, preferTalk: useTalk), senders: senders, bannedNames: banned, bannedShown: Array(shown.prefix(14))
         )
     }
@@ -418,6 +419,9 @@ enum RadioListenerCards {
         let allWords = words(all.map(\.text).joined(separator: " "))
         let hits = Set(allWords).intersection(card.bannedNames).subtracting(songWords)
         if !hits.isEmpty { problems.append("usa nombres que ya han salido demasiado (\(hits.sorted().joined(separator: ", ")))") }
+        if words(all.map(\.text).joined(separator: " ")).joined(separator: " ").range(of: #"\bescribe \w+ desde\b"#, options: .regularExpression) != nil {
+            problems.append("presenta un mensaje con «Escribe X desde Y» (usa otra forma de presentarlo)")
+        }
         guard card.hasGuest, !note.isEmpty else { return problems.isEmpty ? nil : problems.joined(separator: "; ") }
         let noteWords = words(note.map(\.text).joined(separator: " "))
         let joined = noteWords.joined(separator: " ")
@@ -440,7 +444,7 @@ enum RadioListenerCards {
         let noteWords = words(note.map(\.text).joined(separator: " "))
         var list = entries()
         list.append(Entry(
-            kind: kind.name, format: card.format.rawValue, dest: card.dest, names: card.senders.map(\.name), towns: card.senders.map(\.town),
+            kind: kind.name, format: card.format.rawValue, dest: card.hasGuest ? card.dest : "", names: card.senders.map(\.name), towns: card.senders.map(\.town),
             topics: card.senders.map(\.topic), purpose: card.purposeKey, setting: card.setting, opening: card.opening, closing: card.closing,
             noteOpen: noteWords.prefix(3).joined(separator: " "), noteClose: noteWords.suffix(3).joined(separator: " ")
         ))

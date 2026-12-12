@@ -1067,6 +1067,12 @@ final class NowPlaying {
         Task {
             defer { self.endRecoveryTime(recoveryTime) }
             if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            // Con YouTube pidiendo "confirma que no eres un bot" (tras un cambio de red o de IP) los reintentos cada 0,3-2 s solo empeoran el bloqueo (informe 2026-12-11:
+            // 10 reintentos en 20 s): se espera un poco mas, hasta que el aviso deje de ser reciente.
+            if wait < 5, await PlaybackManager.shared.hadRecentEnvironmentError(within: 30) {
+                PlaybackReport.record("reproductor: YouTube pide confirmar que no es un bot, se espera 5 s antes de reintentar \(videoId)")
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
             // Se comprueba antes de cada reintento (y no solo tras la espera): si ya suena otra cancion, este rescate ya no pinta nada.
             guard self.videoId == videoId else {
                 PlaybackReport.record("reproductor: se abandona el reintento de \(videoId), ahora es \(self.videoId ?? "ninguna")")

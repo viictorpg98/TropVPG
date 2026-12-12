@@ -215,7 +215,7 @@ enum RadioContent {
     )
 
     /// Lo que sobra en una pieza segun lo permitido en esta ocasion (hora, nombre de la emisora); `nil` si esta bien. Solo sirve para reintentar.
-    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false, invented: Bool = false, album: Bool = false, closer: Bool = false) -> String? {
+    private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false, invented: Bool = false, album: Bool = false, selfName: Bool = false, closer: Bool = false) -> String? {
         var problems: [String] = []
         if !allowHour, let clockPattern, clockPattern.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil {
             problems.append("menciona la hora o el momento del dia (en esta pieza no se habla de eso)")
@@ -229,6 +229,7 @@ enum RadioContent {
         if bridge { problems.append("cierra con la formula \"Para [problema], entra/suena [artista] con «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
         if closer { problems.append("cierra con una orden del tipo \"escucha «cancion»\" o \"pon «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
         if invented { problems.append("dice cuantas veces ha escuchado la persona algo (\"N veces esta semana o este mes\") y ese dato no se le dio: quita la cifra") }
+        if selfName { problems.append("hace que un locutor diga su propio nombre (Pitirre dice «Pitirre», Chuleta dice «Chuleta»): cada uno se dirige al OTRO") }
         if album { problems.append("nombra un disco o album que no se le dio (se lo ha inventado): no nombres ningun disco, solo el titulo y el artista que se te dan") }
         if damage { problems.append("repite el chiste de que la cancion anterior les ha dejado los oidos, el cuerpo o el cerebro hechos polvo (ya salio en las piezas anteriores): cambia de tema por completo") }
         if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores (los dos boricuas) hablan de ustedes (suelten, pongan)") }
@@ -326,6 +327,14 @@ enum RadioContent {
         return false
     }
 
+    /// ¿Algun locutor dice su propio nombre (Pitirre llamandose "Pitirre")? Se dirigen siempre al otro.
+    static func hasSelfAddress(_ turns: [RadioTurn]) -> Bool {
+        for turn in turns where turn.speaker == "Pitirre" || turn.speaker == "Chuleta" {
+            if turn.text.range(of: "\\b\(turn.speaker)\\b", options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        }
+        return false
+    }
+
     /// "del disco X", "su álbum X", "el álbum «X»": un disco con nombre detras.
     private static let albumNamePattern = try? NSRegularExpression(
         pattern: "(?:\\b(?:del|de su|su|el|este|ese|aquel|nuevo|[uú]ltimo|primer)\\s+(?:nuevo\\s+|[uú]ltimo\\s+|primer\\s+)?(?:disco|[aá]lbum|album)\\s+(?:llamado\\s+|titulado\\s+)?|\\b(?:disco|[aá]lbum|album)\\s+(?:llamado\\s+|titulado\\s+)?(?=[«\"“]))[«\"“]?([\\p{L}0-9ñÑ'’]+)",
@@ -348,6 +357,8 @@ enum RadioContent {
                 if let albumRange = Range(match.range(at: 1), in: realText) { given += " " + realText[albumRange] }
             }
         }
+        // Los locutores escriben los discos en fonetico («Miusic Tu Bi Morderd Bay»): con algun disco en los datos no se puede comparar nombre a nombre y no se marca nada.
+        if !given.trimmingCharacters(in: .whitespaces).isEmpty { return false }
         let real = fold(given)
         for turn in turns {
             let text = turn.text
@@ -475,7 +486,8 @@ enum RadioContent {
     /// El disco y el año de una cancion, si se saben (para repasar lo que sono con datos seguros).
     private static func songDetail(_ song: SongItem) -> String {
         var parts: [String] = []
-        if let album = song.album, !album.isEmpty, album.lowercased() != song.title.lowercased(),
+        // Solo un disco que lo parezca: guardadas de antes hay canciones con la duracion ("6:20") o un artista como disco.
+        if let album = SongItem.plausibleAlbum(song.album, artists: song.artists.map(\.name)), album.lowercased() != song.title.lowercased(),
            !album.hasSuffix("- Single"), !album.hasSuffix("- EP") {
             parts.append("disco: \(album)")
         }
@@ -627,15 +639,17 @@ enum RadioContent {
             let closerRepeat = hasCloser(turns) && recentPieces.contains(where: hasCloser)
             let realText = (extras + [facts]).joined(separator: " ")
             let albumHit = hasInventedAlbum(turns, realText: realText)
+            let selfHit = hasSelfAddress(turns)
             let inventedHit = hasInventedCounts(turns, realText: realText)
             let styleNotice = styleProblem(
                 all, allowHour: allowHour, allowStation: allowStation, tagInsults: level != .mild && hasTagInsults(in: turns),
-                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit, invented: inventedHit, album: albumHit, closer: closerRepeat
+                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit, invented: inventedHit, album: albumHit, selfName: selfHit, closer: closerRepeat
             )
-            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit || inventedHit || albumHit || closerRepeat {
+            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit || inventedHit || albumHit || selfHit || closerRepeat {
                 var motives: [String] = []
                 if inventedHit { motives.append("inventa escuchas") }
                 if albumHit { motives.append("inventa el nombre de un disco") }
+                if selfHit { motives.append("un locutor dice su propio nombre") }
                 if closerRepeat { motives.append("cierre con orden «escucha/pon» repetido") }
                 if bridgeRepeat { motives.append("formula de presentar la cancion repetida") }
                 if damageRepeat { motives.append("chiste de oidos hechos polvo repetido") }

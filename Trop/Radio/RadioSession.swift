@@ -70,6 +70,8 @@ final class RadioSession {
     @ObservationIgnored private var generating: Set<String> = []
     @ObservationIgnored private var played: Set<String> = []
     @ObservationIgnored private var speaking = false
+    /// Cuando acabo de hablar la ultima pieza: con saltos seguidos las canciones duran segundos y se juntaban dos minis a 30-60 s (informe 2026-12-11).
+    @ObservationIgnored private var lastSpeechEndedAt = Date.distantPast
     @ObservationIgnored private var speakingToKey: String?
     @ObservationIgnored private var radioIds: Set<String> = []
     @ObservationIgnored private var pausedTicks = 0
@@ -719,6 +721,7 @@ final class RadioSession {
                     if sectionTotal > 0 {
                         let until = sectionEntryTime(for: id, total: sectionTotal) - sectionClock.currentTime
                         if until > budget { return }
+                        if tooLate(until, kind: .section, key: key) { return }
                         report("preparando seccion a los \(Int(sectionClock.currentTime)) s de la cancion (faltan \(Int(until)) s para el corte; margen \(Int(budget)) s)")
                     }
                     generateSection(key: key, next: next)
@@ -746,6 +749,9 @@ final class RadioSession {
                 let budget = generationBudget(for: kind)
                 let until = secondsUntilCut(of: id)
                 if let until, until > budget { return }
+                // Una pieza no se prepara si la anterior acaba de acabar (menos de 45 s): saldria otra casi pegada.
+                if Date().timeIntervalSince(lastSpeechEndedAt) < 45 { return }
+                if let until, tooLate(until, kind: kind == .charla ? .charla : .mini, key: key) { return }
                 report("preparando \(kind == .charla ? "charla" : "mini") a los \(Int(np.currentTime)) s de la cancion (faltan \(until.map { String(Int($0)) } ?? "?") s para el corte; margen \(Int(budget)) s)")
                 generate(key: key, kind: kind, previous: song, next: next)
             }
@@ -776,6 +782,8 @@ final class RadioSession {
 
     /// Lo que tardo en prepararse la ultima pieza de cada tipo (texto + voz), para saber con cuanta antelacion pedir la siguiente.
     @ObservationIgnored private var generationTimes: [RadioPieceKind: Double] = [:]
+    /// Piezas que no se prepararon por no llegar a tiempo (para avisarlo una sola vez en el informe).
+    @ObservationIgnored private var skippedLate: Set<String> = []
 
     /// Con cuantos segundos de antelacion (antes del corte de esta cancion) hay que empezar a preparar una pieza: el doble de lo que tardo la ultima de ese tipo (por si Gemini
     /// o Fish van lentos), no menos de 45 s, mas lo que se oye de la voz sobre el final de esta cancion (unos 35 s; en una seccion, 8 s del fundido). Con canciones cortas la cuenta
@@ -783,6 +791,22 @@ final class RadioSession {
     private func generationBudget(for kind: RadioPieceKind) -> Double {
         let last = generationTimes[kind] ?? (kind == .section ? 30 : 15)
         return min(110, max(45, last * 2) + (kind == .section ? 8 : 35))
+    }
+
+    /// `true` si ya falta tan poco para el corte que la pieza no llegaria (tras un salto con mezcla o saltos en cadena la cancion nueva ya tiene el corte a 5-7 s: informe 2026-12-11,
+    /// 3 de 4 charlas asi se tiraron). Las minis (5 s de peticion) aun llegan con poco; una charla necesita unos 18 s y una seccion unos 30.
+    private func tooLate(_ until: Double, kind: RadioPieceKind, key: String) -> Bool {
+        let minimum: Double
+        switch kind {
+        case .mini: minimum = 5
+        case .charla: minimum = 18
+        case .section: minimum = 30
+        }
+        guard until < minimum else { return false }
+        if skippedLate.insert(key).inserted {
+            report("no se prepara \(kind == .section ? "la seccion" : (kind == .charla ? "la charla" : "la mini")): faltan \(Int(max(0, until))) s para el corte y no llegaria (minimo \(Int(minimum)) s)")
+        }
+        return true
     }
 
     private func noteGeneration(_ kind: RadioPieceKind, seconds: Double) {
@@ -988,6 +1012,7 @@ final class RadioSession {
             await self.duck(to: 1, over: cutShort ? 0.4 : 1.0)
             self.speaking = false
             self.speakingToKey = nil
+            self.lastSpeechEndedAt = Date()
         }
     }
 

@@ -284,6 +284,18 @@ struct SongItem: Codable, Hashable {
     /// True for music-video results (subtitle starts with "Video").
     var isMusicVideo: Bool { isVideo == true }
 
+    /// El nombre de disco si lo parece; `nil` si es una duracion ("3:02"), una cifra o año, unas visualizaciones, una etiqueta ("Song", "Video") o el nombre de uno de los artistas.
+    static func plausibleAlbum(_ text: String?, artists: [String]) -> String? {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), raw.count >= 2 else { return nil }
+        if raw.range(of: #"^\d{1,2}(:\d{2}){1,2}$"#, options: .regularExpression) != nil { return nil }
+        if raw.range(of: #"^[\d.,\s]+$"#, options: .regularExpression) != nil { return nil }
+        if raw.range(of: #"\d\s*[kKmMbB]?\s*(views|visualizaciones|reproducciones|vistas|plays)"#, options: [.regularExpression, .caseInsensitive]) != nil { return nil }
+        let lower = raw.lowercased()
+        if ["song", "video", "vídeo", "canción", "cancion", "single", "ep", "album", "álbum", "songs", "videos"].contains(lower) { return nil }
+        if artists.contains(where: { $0.caseInsensitiveCompare(raw) == .orderedSame }) { return nil }
+        return raw
+    }
+
     static func from(_ renderer: [String: Any]) -> SongItem? {
         guard let videoId = extractVideoId(renderer) else {
             return nil
@@ -353,6 +365,9 @@ struct SongItem: Codable, Hashable {
         } else {
             artists = []
         }
+        // Sin el enlace del disco (albumId), el "album" es una suposicion sobre el subtitulo y a menudo es la duracion ("6:20"), las visualizaciones o otro artista
+        // (informe 2026-12-11: «NADIE SABE, del disco Seis Veinte»): solo vale si parece un disco de verdad.
+        if albumId == nil { album = SongItem.plausibleAlbum(album, artists: artists.map(\.name)) }
         let thumbnailUrl = extractResponsiveThumbnail(renderer)
         let stats = extractItemStats(from: segments)
         return SongItem(

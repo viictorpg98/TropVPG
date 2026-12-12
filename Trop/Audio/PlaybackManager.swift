@@ -31,6 +31,8 @@ actor PlaybackManager {
     private var clientCooldowns: [String: Date] = [:]
     private var environmentStrikes: [String: (count: Int, videos: Set<String>)] = [:]
     private var lastCooldownProbe = Date.distantPast
+    /// Cuando fue el ultimo error de entorno de cualquier cliente ("not a bot"...): mientras es reciente, los reintentos de carga esperan mas (no martillear a YouTube).
+    private var lastEnvironmentErrorAt = Date.distantPast
     /// Clientes que dieron alguna direccion (aunque no pasara la comprobacion) en la ultima resolucion de cada cancion: la pasada de DESCARGA
     /// solo se las pide a ellos (solo cambia el formato; antes volvia a pedirselo todo a todos).
     private var clientsWithAddress: [String: Set<String>] = [:]
@@ -532,6 +534,7 @@ actor PlaybackManager {
         let environment = error is CipherError || text.contains("not a bot") || text.contains("no longer supported")
             || text.contains("no direct stream url") || text.contains("needs to be reloaded")
         guard environment else { return }
+        lastEnvironmentErrorAt = Date()
         excludeForSong(videoId, client: name)
         registerStrike(name, videoId: videoId, reason: "error de entorno (excluido 2 min en la cancion)")
     }
@@ -659,6 +662,11 @@ actor PlaybackManager {
     /// El reproductor no pudo abrir la direccion de esta cancion (403...): el cliente que la dio no se vuelve a pedir en esta cancion durante
     /// 2 minutos y se olvidan las direcciones guardadas (pueden ser del mismo cliente). Si la direccion llevaba token, se crea un generador de
     /// tokens nuevo (como Metrolist tras un 403 de CDN).
+    /// `true` si algun cliente dio un error de entorno ("Sign in to confirm you're not a bot"...) en los ultimos `seconds` segundos.
+    func hadRecentEnvironmentError(within seconds: TimeInterval) -> Bool {
+        Date().timeIntervalSince(lastEnvironmentErrorAt) < seconds
+    }
+
     func noteStreamFailure(videoId: String) async {
         if clientUsed[videoId] == nil, let download = downloadClientUsed[videoId] {
             await StreamCache.shared.remove(videoId: videoId)
