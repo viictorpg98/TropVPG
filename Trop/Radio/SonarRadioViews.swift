@@ -28,6 +28,7 @@ struct RadioSettingsView: View {
     @AppStorage(RadioSettings.fallbackModelKey) private var fallbackModel = ""
     @AppStorage(RadioSettings.textModelKey) private var textModel = ""
     @AppStorage(RadioSettings.humorModelKey) private var humorModel = ""
+    @AppStorage(RadioSettings.strongChatsKey) private var strongChats = true
     @AppStorage(RadioSettings.voiceModelKey) private var voiceModel = ""
     @AppStorage(RadioSettings.pitirreVoiceKey) private var pitirreVoice = ""
     @AppStorage(RadioSettings.chuletaVoiceKey) private var chuletaVoice = ""
@@ -198,6 +199,7 @@ struct RadioSettingsView: View {
             }
 
             Section {
+                Toggle("Chats Use the Humor Model", isOn: $strongChats)
                 TextField("Text Model", text: $textModel, prompt: Text(verbatim: RadioSettings.defaultTextModel))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)

@@ -24,6 +24,7 @@ enum RadioSettings {
     static let memoryKey = "radio.memory"
     static let fallbackKey = "radio.voiceFallback"
     static let fallbackModelKey = "radio.voiceFallbackModel"
+    static let strongChatsKey = "radio.strongChats"
     private static let voiceCountKey = "radio.voiceCount.v1"
     static let sectionsKey = "radio.sections"
     static let cityKey = "radio.city"
@@ -163,6 +164,11 @@ enum RadioSettings {
     static var city: City {
         let saved = UserDefaults.standard.string(forKey: cityKey) ?? "Sabadell"
         return cities.first { $0.name == saved } ?? cities[0]
+    }
+
+    /// Si las charlas se escriben con el modelo del humor (mas caro: ~0,003 € por charla) o con el de siempre (~0,0008 €). Por defecto el del humor: con flash-lite las charlas salian flojas (prueba del 14-12).
+    static var strongChats: Bool {
+        UserDefaults.standard.object(forKey: strongChatsKey) as? Bool ?? true
     }
 
     /// Si al llegar al limite del modelo de voz se prueba con el de reserva (que tiene su propia cuota).

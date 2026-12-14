@@ -374,7 +374,7 @@ enum RadioSections {
             // En WhatsApp los locutores leen mensajes de oyentes de Catalunya que pueden decir "poned": no se comprueba ahi.
             let vosotrosHit = kind != .whatsapp && RadioContent.hasVosotros(in: hosts)
             // En el ultimo intento se aceptan hasta un 15 % fuera de la ventana de palabras (una seccion larga falla mas a menudo y cada fallo cuesta otro intento).
-            let slack = attempt == 1 ? 0.15 : 0.0
+            let slack = 0.15
             let lowWords = Int(Double(spec.minWords) * (1 - slack)) - (expectsNote ? 20 : 0)
             let highWords = Int(Double(spec.maxWords) * (1 + slack))
             let call = threeBlocks ? splitCall(turns) : nil
@@ -388,6 +388,15 @@ enum RadioSections {
                 reactionTurns = call?.reaction ?? []
                 break
             }
+            var why: [String] = []
+            if !structureOK { why.append("estructura (\(words) palabras en \(hosts.count) lineas; nota \(noteWords))") }
+            if foodHit { why.append("comida") }
+            if !slangHit.isEmpty { why.append("muletillas") }
+            if styleHit { why.append("insultos o frases prohibidas") }
+            if vosotrosHit { why.append("vosotros") }
+            if shapeProblem != nil { why.append("forma") }
+            if listenerProblem != nil { why.append("tarjeta de oyente") }
+            PlaybackReport.record("radio: seccion \(kind.name) se reescribe (intento \(attempt + 1)): " + why.joined(separator: ", "))
             if structureOK {
                 fallbackHosts = call?.intro ?? hosts
                 fallbackNote = note

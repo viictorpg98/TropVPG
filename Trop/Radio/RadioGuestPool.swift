@@ -151,10 +151,10 @@ enum RadioGuestPool {
         save(list)
     }
 
-    /// Despues de cada seccion: con el banco por llenar se crea una voz; con el banco lleno, de vez en cuando (1 de cada 4) se renueva una. En segundo plano.
+    /// Despues de cada seccion: con el banco por llenar se crea una voz; con el banco lleno, de vez en cuando (1 de cada 12: cada voz nueva cuesta ~0,004 €) se renueva una. En segundo plano.
     static func replenish() async {
         guard !creating, !RadioSettings.apiKey.isEmpty, !RadioSettings.capReached else { return }
-        if all.count >= target, Int.random(in: 0..<4) != 0 { return }
+        if all.count >= target, Int.random(in: 0..<12) != 0 { return }
         creating = true
         defer { creating = false }
         if let made = await createOne() { await add(made) }

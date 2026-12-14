@@ -102,6 +102,11 @@ enum Gemini {
         guard let json = answer else { throw Failure(code: 0, message: "respuesta de texto vacia") }
         // Gasto estimado: el modelo del humor cuesta unas 3 veces mas que el de siempre (con los prompts de ahora, ~2.000 tokens de entrada y ~400 de salida).
         RadioSettings.addSpend(model == nil ? 0.0008 : 0.003)
+        // El uso REAL que devuelve Google (el gasto de arriba es solo una estimacion): sirve para calibrarla y para ver si la cache de prompts funciona.
+        if let usage = json["usageMetadata"] as? [String: Any] {
+            func count(_ key: String) -> Int { (usage[key] as? Int) ?? 0 }
+            PlaybackReport.record("radio: uso de \(model ?? RadioSettings.textModel): entrada \(count("promptTokenCount")) (en cache \(count("cachedContentTokenCount"))), salida \(count("candidatesTokenCount")), pensamiento \(count("thoughtsTokenCount"))")
+        }
         if let reason = blockReason(json) {
             PlaybackReport.record("radio: Google bloquea el texto (\(reason))")
             throw Failure(code: blockedCode, message: "bloqueado por Google: \(reason)")

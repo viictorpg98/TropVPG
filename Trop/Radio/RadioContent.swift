@@ -584,7 +584,7 @@ enum RadioContent {
         var lengthFallback: [RadioTurn] = []
         var fallbackTopic: String?
         // Con picante o negro, las charlas las escribe el modelo del humor (las minis, naturales y sencillas, el de siempre).
-        let strong = kind == .charla && level != .mild
+        let strong = kind == .charla && level != .mild && RadioSettings.strongChats
         // De donde es el artista (Puerto Rico, la tierra de los dos), si MusicBrainz lo sabe: dato real y opcional (ver `RadioOrigin`).
         let origin = await RadioOrigin.block(previous: previous, next: next)
         for attempt in 0..<3 {
@@ -620,6 +620,7 @@ enum RadioContent {
                     lengthFallback = turns
                     fallbackTopic = parseTopic(json)
                 }
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: longitud (\(words) palabras en \(turns.count) lineas)")
                 notice = "\n\nTU INTENTO ANTERIOR " + problem
                 continue
             }
@@ -657,6 +658,7 @@ enum RadioContent {
                 PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + motives.joined(separator: ", "))
             }
             if attempt < 2, shapeProblem != nil || styleNotice != nil {
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + (shapeProblem != nil ? "forma (\(String((shapeProblem ?? "").prefix(70))))" : "aviso de estilo"))
                 best = turns  // si los reintentos fallan por otra cosa, esta vale
                 bestTopic = parseTopic(json)
                 notice = (styleNotice ?? "") + (shapeProblem.map { "\n\nLA FORMA NO SE CUMPLE: " + $0 + "." } ?? "")

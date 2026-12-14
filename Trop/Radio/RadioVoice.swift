@@ -34,6 +34,9 @@ enum RadioVoice {
         // charla de unos 30 s de audio y Gemini, con los 6 s que quedaban, tampoco llegaba (informe 243: la charla se perdio). El plazo crece con el texto, hasta 40 s.
         let characters = turns.reduce(0) { $0 + $1.text.count }
         let timeout = max(requested, min(40, 6 + Double(characters) / 15 * 0.6))
+        // Fish a veces tarda 15-25 s en empezar a contestar (informe del 14-12: desde las 14:14, 10 primeros intentos sin respuesta y 7 de 25 clips caidos a Gemini con 11 s de plazo).
+        // Las piezas se preparan con 60-80 s de margen, asi que Fish espera al menos 22 s por intento.
+        let fishTimeout = max(timeout * 0.75, 22)
         var fishFailed = false
         if FishAudio.isPrimary, FishAudio.handles(turns) {
             let fishKey = cacheKey(turns, style: style, engine: .fish)
@@ -43,11 +46,11 @@ enum RadioVoice {
                     // Fish usa como mucho el 75 % del plazo (una seccion larga tarda 20-30 s en generarse): si falla, a Gemini le queda al menos el 40 % para hacer el clip.
                     let generated: RadioClip
                     do {
-                        generated = try await FishAudio.speech(turns, style: style, timeout: timeout * 0.75)
+                        generated = try await FishAudio.speech(turns, style: style, timeout: fishTimeout)
                     } catch let failure as FishAudio.Failure where failure.code == FishAudio.truncatedCode {
                         // Fish dejo parte del texto sin decir: se repite una vez (la peticion no cuesta nada) antes de recurrir a Gemini.
                         PlaybackReport.record("radio: voz Fish: audio cortado (\(failure.message)); se repite una vez")
-                        generated = try await FishAudio.speech(turns, style: style, timeout: timeout * 0.75)
+                        generated = try await FishAudio.speech(turns, style: style, timeout: fishTimeout)
                     }
                     RadioAudio.store(generated, key: fishKey, fixed: fixed)
                     PlaybackReport.record("radio: voz Fish (\(String(format: "%.1f", Date().timeIntervalSince(started))) s para \(Int(generated.seconds.rounded())) s de audio)")
@@ -67,7 +70,7 @@ enum RadioVoice {
         let (geminiTurns, geminiStyle) = forGemini(turns, style: style)
         let key = cacheKey(geminiTurns, style: geminiStyle, engine: .gemini)
         if let cached = RadioAudio.cached(key: key, fixed: fixed) { return (cached, false) }
-        let geminiTimeout = fishFailed ? max(timeout - Date().timeIntervalSince(started), timeout * 0.4) : timeout
+        let geminiTimeout = fishFailed ? max(timeout - Date().timeIntervalSince(started), max(timeout * 0.4, 12)) : timeout
         do {
             let generated: RadioClip
             do {
