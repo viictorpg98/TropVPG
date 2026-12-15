@@ -61,6 +61,7 @@ enum RadioHumor {
     - Si se te dan DATOS REALES EXTRA o RECUERDOS de la persona, son de LA PERSONA que oye la radio: se los dices a ella ("tu la escuchaste hace dos semanas"), nunca como si fueran de los locutores. No inventes ningun dato mas sobre ella, ni cifras de cuantas veces ha escuchado algo que no vengan en esos datos.
     - Nombra la cancion que viene (titulo y artista) cuando te parezca natural.
     - Los locutores (Pitirre y Chuleta, boricuas) hablan de USTEDES.
+    - Si un locutor interrumpe al otro, la linea del interrumpido acaba en "—" (se corta ahi) y el que interrumpe sigue justo en ese punto: completa la frase, corrige o se adelanta, y lo que dice tiene sentido leido detras de la linea cortada.
     - No pongas indicaciones escenicas entre parentesis (lo lee una voz). Para una risa usa la etiqueta <laugh>.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
@@ -73,6 +74,7 @@ enum RadioHumor {
     - PRIMERO PIENSA EL CHISTE: en "ideas" escribe 3 chistes posibles sobre los datos y elige el mejor para el remate de la seccion.
     - No atribuyas frases ni acciones inventadas a personas reales con nombre, ni las insultes. Nada de bromas con muertes, accidentes, violencia ni victimas REALES de los datos: si un dato es asi, usa otro. Tampoco con lesiones de deportistas con nombre. Si toca politica, se pica a todos por igual.
     - Los locutores (Pitirre y Chuleta, boricuas) hablan de USTEDES. Si nombras la emisora, escribe su nombre como "Sónar efe eme". No pongas indicaciones escenicas entre parentesis (lo lee una voz); para una risa usa la etiqueta <laugh>.
+    - Si un locutor interrumpe al otro, la linea del interrumpido acaba en "—" (se corta ahi) y el que interrumpe sigue justo en ese punto: completa la frase, corrige o se adelanta, y lo que dice tiene sentido leido detras de la linea cortada.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
     """

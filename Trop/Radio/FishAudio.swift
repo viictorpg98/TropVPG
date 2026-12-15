@@ -74,7 +74,9 @@ enum FishAudio {
 
     /// Lo que se manda para una frase: el tono (o el de locutor de cuñas) delante y la risa en la sintaxis de Fish.
     private static func spoken(_ turn: RadioTurn, announcer: Bool) -> String {
-        let text = turn.text.replacingOccurrences(of: "<laugh>", with: "[laughing]")
+        var text = turn.text.replacingOccurrences(of: "<laugh>", with: "[laughing]")
+        // Una frase cortada va sin el guion final (con el, Fish alarga la ultima palabra y suena a que da paso al otro). El guion sigue en el texto de la pieza.
+        if endsDash(text) { text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).dropLast()).trimmingCharacters(in: .whitespacesAndNewlines) }
         // El Narrador ya suena a narrador de cine: sin indicacion de tono (en la prueba sonaba bien asi), salvo el susurro.
         let cue: String? = announcer ? "[upbeat]" : (turn.speaker == "Narrador" ? (turn.tone == "susurro" ? "[whispering]" : nil) : turn.tone.flatMap { toneCues[$0] })
         guard let cue else { return text }
@@ -214,6 +216,8 @@ enum FishAudio {
         var joined: [Int16] = []
         var starts: [Double] = []
         var overlaps = 0
+        // Donde empieza en `joined` la ultima frase puesta (para poder cortarla si la siguiente la interrumpe).
+        var lastStart = 0
         var shortest = Double.greatestFiniteMagnitude
         for (index, turn) in turns.enumerated() {
             // Lo mismo que en una peticion entera: una frase larga dicha a mas de 28 caracteres por segundo es que Fish la corto.
@@ -226,13 +230,27 @@ enum FishAudio {
             let piece = trimmed(leveled(pieces[index]), rate: rate)
             if index == 0 || joined.isEmpty {
                 starts.append(0)
+                lastStart = 0
                 joined += piece
+                continue
+            }
+            // Frase cortada con guion: se corta mientras aun suena a su nivel (sin la caida natural del final de frase) y el otro entra justo en ese punto (elegido a oido, 2026-12-15).
+            if Self.endsDash(turns[index - 1].text), lastStart < joined.count {
+                let cutEnd = Self.abruptEnd(Array(joined[lastStart...]), rate: rate)
+                joined.removeSubrange(lastStart...)
+                joined += cutEnd
+                starts.append(Double(joined.count) / Double(rate))
+                lastStart = joined.count
+                joined += piece
+                overlaps += 1
+                shortest = min(shortest, 0)
                 continue
             }
             let pause = Self.pause(after: turns[index - 1], before: turn, nextSeconds: Double(piece.count) / Double(rate))
             if pause >= 0 {
                 joined += [Int16](repeating: 0, count: Int(pause * Double(rate)))
                 starts.append(Double(joined.count) / Double(rate))
+                lastStart = joined.count
                 joined += piece
                 shortest = min(shortest, pause)
             } else {
@@ -247,6 +265,7 @@ enum FishAudio {
                     joined[begin + offset] = Int16(max(-32_768, min(32_767, mixed.rounded())))
                 }
                 starts.append(Double(begin) / Double(rate))
+                lastStart = begin
                 joined += piece[overlap...]
                 overlaps += 1
                 shortest = min(shortest, -Double(overlap) / Double(rate))
@@ -254,6 +273,47 @@ enum FishAudio {
         }
         PlaybackReport.record("radio: voz Fish por frases (\(turns.count) peticiones; \(overlaps) con solape; hueco mas corto \(String(format: "%.2f", shortest == .greatestFiniteMagnitude ? 0 : shortest)) s)")
         return RadioClip(wav: RadioAudio.wav(leveled(joined), rate: rate), seconds: Double(joined.count) / Double(rate), starts: starts.count == turns.count ? starts : nil)
+    }
+
+    /// `true` si la frase acaba en guion ("—" o "-"): una interrupcion de verdad (con "…" solo se queda a medias).
+    private static func endsDash(_ text: String) -> Bool {
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedText.hasSuffix("—") || trimmedText.hasSuffix("-")
+    }
+
+    /// Corta una frase interrumpida mientras aun suena a su nivel (donde empieza a caer la voz, mirando los ultimos 1,2 s en trozos de 20 ms) y la apaga en 12 ms: asi se oye que
+    /// le cortan, no que da paso. Misma logica que `corte_brusco` de speechify-prueba\fish-corte.py (variante "muy seco", elegida a oido). Nunca quita mas del 40 % de la frase.
+    private static func abruptEnd(_ samples: [Int16], rate: Int) -> [Int16] {
+        let frame = max(1, Int(0.02 * Double(rate)))
+        let window = min(samples.count, Int(1.2 * Double(rate)))
+        let frames = window / frame
+        guard frames >= 3 else { return samples }
+        let base = samples.count - window
+        var rms: [Double] = []
+        rms.reserveCapacity(frames)
+        for i in 0..<frames {
+            var sum = 0.0
+            for sample in samples[(base + i * frame)..<(base + (i + 1) * frame)] {
+                let value = Double(sample)
+                sum += value * value
+            }
+            rms.append((sum / Double(frame)).squareRoot())
+        }
+        guard let peak = rms.max(), peak > 0 else { return samples }
+        let active = rms.filter { $0 > peak * 0.1 }.sorted()
+        let level = active.isEmpty ? peak : active[active.count / 2]
+        guard let last = rms.lastIndex(where: { $0 >= 0.9 * level }) else { return samples }
+        let end = max(Int(Double(samples.count) * 0.6), min(base + (last + 1) * frame, samples.count))
+        var result = Array(samples[..<end])
+        let fade = min(Int(0.012 * Double(rate)), result.count)
+        if fade > 1 {
+            for k in 0..<fade {
+                let gain = 1.0 - Double(k) / Double(fade - 1)
+                let index = result.count - fade + k
+                result[index] = Int16((Double(result[index]) * gain).rounded())
+            }
+        }
+        return result
     }
 
     /// `true` si la frase queda cortada a medias (acaba en "—", "-" o "…"): el otro locutor entra encima.
