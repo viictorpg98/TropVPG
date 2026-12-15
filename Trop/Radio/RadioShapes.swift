@@ -146,9 +146,9 @@ enum RadioPurpose {
         case .banter:
             return ""
         case .backAnnounce:
-            return "repasan lo que ACABA de sonar con naturalidad (titulo y artista, y el disco o el año solo si se te dan) y presentan la siguiente, como una radio normal; sin chiste o con uno minimo."
+            return "repasan lo que ACABA de sonar (titulo y artista, y el disco o el año solo si se te dan) y presentan la siguiente, como una radio normal."
         case .reaction:
-            return "una reaccion espontanea a lo que acaba de sonar o a la que viene, la que tendria alguien que lo esta oyendo (sin afirmar nada concreto sobre la cancion ni el artista); si no se les ocurre nada que venga a cuento, solo presentan la siguiente."
+            return "una reaccion espontanea a lo que acaba de sonar o a la que viene, la que tendria alguien que lo esta oyendo; si no se les ocurre nada que venga a cuento, solo presentan la siguiente."
         case .local:
             return "comentan UNA cosa de la zona usando SOLO el dato de la zona de abajo, y presentan la siguiente."
         case .dedication:

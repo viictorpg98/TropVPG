@@ -60,7 +60,7 @@ enum RadioNotebook {
         var text = ""
         let topics = todayTopics()
         if !topics.isEmpty {
-            text += "\nLO QUE YA SE HA TRATADO HOY EN EL PROGRAMA (no lo repitas; puedes retomarlo de pasada, por ejemplo \"como decia antes\"): "
+            text += "\nLO QUE YA SE HA TRATADO HOY EN EL PROGRAMA (puedes retomarlo de pasada, por ejemplo \"como decia antes\"): "
                 + topics.suffix(10).joined(separator: "; ") + "."
             if topics.count >= 3, Int.random(in: 0..<5) == 0, let again = topics.dropLast().randomElement() {
                 text += "\nEsta vez puedes retomar de pasada esto de antes: \(again)."

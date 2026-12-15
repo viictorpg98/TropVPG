@@ -28,15 +28,11 @@ struct RadioSectionAssets {
 
 enum RadioSections {
     private static let realRules = """
-    REGLAS CON DATOS REALES (muy importantes):
+    REGLAS CON DATOS REALES:
     - Los DATOS de abajo son la UNICA fuente de hechos reales. No añadas hechos, cifras, citas, lugares ni nombres que no esten en ellos.
-    - No atribuyas frases ni acciones inventadas a personas con nombre. El humor va sobre la situacion, lo absurdo o la reaccion de los locutores; no inventa que alguien haya dicho o hecho algo.
-    - Sin insultos a personas. Si toca politica, trato equilibrado: se pica a todos por igual o al circo de la campaña, sin favorecer ni atacar a un partido.
-    - Nada de bromas con muertes, accidentes, violencia ni victimas: si un dato es asi, usa otro.
-    - Si nombras la emisora, escribe su nombre como "Sónar efe eme" (no hace falta nombrarla en cada frase). Si no estas seguro de algo, no lo digas.
-    - Suena a gente real hablando: frases cortas (maximo 18 palabras), alguna duda o muletilla leve. Sin descripciones entre parentesis; para una risa usa la etiqueta <laugh> (maximo dos).
-    - Lo que dicen suena natural, como en una conversacion de verdad (reaccionan a lo que dice el otro, no recitan), con el tono de dos locutores de radio, el mas natural en cada momento. La jerga puertorriqueña es un condimento escaso: como mucho una expresion en toda la seccion, nunca la misma que en piezas anteriores y nunca para cerrar. Prohibido decir "wepa".
-    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Pon el tono con el que la diria un locutor de radio en ese momento, el mas natural (si el de siempre del personaje encaja, omite el campo); susurro, grito e incredulo solo cuando el contenido lo pida de verdad.
+    - No atribuyas frases ni acciones inventadas a personas con nombre ni las insultes. Si toca politica, se pica a todos por igual. Nada de bromas con muertes, accidentes, violencia ni victimas: si un dato es asi, usa otro.
+    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". No pongas indicaciones escenicas entre parentesis (lo lee una voz); para una risa usa la etiqueta <laugh>.
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}.
     """
 
@@ -45,12 +41,10 @@ enum RadioSections {
 
     private static let listenerBase = """
     REGLAS (MENSAJES DE OYENTES: todo es ficcion evidente):
-    - Los oyentes y sus mensajes son INVENTADOS: nombres de pila normales y pueblos y barrios de la zona de la emisora ({PUEBLOS}), nunca famosos ni personas reales. Peticiones y saludos cotidianos, cariñosos y creibles (un cumpleaños, un dia duro, una apuesta entre amigos...).
+    - Los oyentes y sus mensajes son INVENTADOS: nombres de pila normales y pueblos y barrios de la zona de la emisora ({PUEBLOS}), nunca famosos ni personas reales.
     - De la cancion SOLO conoces el titulo y el artista que se te dan: no inventes nada mas sobre ellos.
-    - Nada de comida, bebida ni cocina. Sin insultos, politica ni marcas comerciales. Sin descripciones entre parentesis; para una risa usa <laugh> (maximo dos).
-    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Frases cortas (maximo 18 palabras).
-    - Lo que dicen suena natural, como en una conversacion de verdad, con el tono de dos locutores de radio. La jerga puertorriqueña casi nunca, y nunca para cerrar. Prohibido decir "wepa".
-    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Pon el tono mas natural para ese momento (el oyente de la nota de voz, sin tono: habla como un oyente normal); si el de siempre encaja, omite el campo; susurro, grito e incredulo solo cuando el contenido lo pida de verdad.
+    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Sin descripciones entre parentesis (lo lee una voz); para una risa usa <laugh>.
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names) (el oyente de la nota de voz, sin tono: habla como un oyente normal).
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}.
     """
 
@@ -59,9 +53,9 @@ enum RadioSections {
     private static let storyRules = """
     REGLAS (HISTORIA DE MEDIANOCHE: relato de terror INVENTADO):
     - La historia es INVENTADA, original y de terror suave y atmosferico: algo inquietante en un sitio cotidiano que se vuelve raro frase a frase y acaba con un giro o un detalle que da escalofrios. Nada de sangre, violencia grafica, torturas, suicidio, autolesiones ni daño a niños o animales. Ningun dato real, ninguna persona real ni famosos, ni marcas ni sitios reales concretos; solo nombres de pila inventados.
-    - El NARRADOR (speaker "Narrador") cuenta TODA la historia SEGUIDA, en una o varias lineas consecutivas: voz grave y serena, frases cortas y claras (maximo 20 palabras), sin muletillas, sin humor ni guiños, sin hablar de la radio ni del estudio, sin saludar ni despedirse. Empieza directo en la historia y acaba en la ultima frase inquietante, sin moraleja ni explicar el final. Sin descripciones entre parentesis ni risas.
-    - Los locutores (Pitirre y Chuleta) PRESENTAN la historia antes (nombran la Historia de medianoche y le dan paso al Narrador, sin contar nada de ella) y REACCIONAN despues a algo CONCRETO de lo que ha contado el Narrador, como dos colegas a los que se les ha puesto la piel de gallina; si algo les hace gracia, que salga solo. Frases cortas (maximo 18 palabras); los dos hablan como boricuas, de USTEDES (nunca de vosotros). Prohibido decir "wepa". La jerga puertorriqueña casi nunca.
-    - Nada de comida, bebida ni cocina. Si nombras la emisora, escribe su nombre como "Sónar efe eme". Para una risa de un locutor usa la etiqueta <laugh> (maximo una).
+    - El NARRADOR (speaker "Narrador") cuenta TODA la historia SEGUIDA, en una o varias lineas consecutivas: voz grave y serena, frases cortas y claras, sin muletillas, sin humor ni guiños, sin hablar de la radio ni del estudio, sin saludar ni despedirse. Empieza directo en la historia y acaba en la ultima frase inquietante, sin moraleja ni explicar el final. Sin descripciones entre parentesis ni risas.
+    - Los locutores (Pitirre y Chuleta) PRESENTAN la historia antes (nombran la Historia de medianoche y le dan paso al Narrador, sin contar nada de ella) y REACCIONAN despues a algo CONCRETO de lo que ha contado el Narrador, como dos colegas a los que se les ha puesto la piel de gallina; si algo les hace gracia, que salga solo. Los dos hablan como boricuas, de USTEDES.
+    - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Para una risa de un locutor usa la etiqueta <laugh>.
     - Cada linea de un locutor puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Si el de siempre encaja, omite el campo. El Narrador nunca lleva tono.
     - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o "Narrador", "text": "...", "tono": "..." (opcional)}.
     """
@@ -103,6 +97,15 @@ enum RadioSections {
         var story = false
         /// El Narrador puede cerrar la seccion con UNA linea suelta (la letra pequeña de los anuncios): es un extra, sin ella la seccion sale igual.
         var narrator = false
+    }
+
+    /// Quita de una instruccion las duraciones y los numeros de palabras ("de unos 55 a 70 segundos", "de 15 a 45 palabras en total"): sin limites, cada seccion dura lo que le salga.
+    private static func unlimited(_ text: String) -> String {
+        var result = text
+        for pattern in [" de unos \\d+ a \\d+ segundos", ", de \\d+ a \\d+ palabras en total", "de \\d+ a \\d+ palabras en total,? ?", " de \\d+ a \\d+ palabras"] {
+            result = result.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+        return result
     }
 
     /// La llamada en directo va en tres bloques SEGUIDOS: locutores (presentan), oyente (todas sus lineas) y locutores (reaccionan, al menos 2 lineas). `nil` si no se cumple.
@@ -309,8 +312,6 @@ enum RadioSections {
         var fallbackNote: [RadioTurn] = []
         var reactionTurns: [RadioTurn] = []
         var fallbackReaction: [RadioTurn] = []
-        // La forma de la conversacion (como en las piezas entre canciones): no siempre "habla uno, habla el otro".
-        let shape = RadioBlueprint.drawShape(from: allowedShapes(for: kind))
         // Con "nota" (la del oyente o el relato del Narrador), las lineas de los locutores son una menos.
         let expectsNote = spec.guest != nil || spec.story
         // Tres bloques seguidos: locutores, nota (oyente o Narrador) y locutores.
@@ -323,7 +324,6 @@ enum RadioSections {
         } else if spec.story || spec.narrator {
             extraSpeakers = ["Narrador"]
         }
-        let minLines = (shape == .solo ? min(spec.minTurns, 2) : spec.minTurns) - (expectsNote ? 1 : 0)
         // Con picante o negro, las secciones las escribe el modelo del humor (con un reintento y, si no responde, el de siempre: ver `RadioContent.humorText`).
         let strong = level != .mild
         // Los datos reales son la unica fuente de hechos; en la Historia de medianoche solo hay un punto de partida inventado.
@@ -336,8 +336,7 @@ enum RadioSections {
             dataHeader = "\n\nDATOS DE HOY (unica fuente de hechos):\n"
         }
         for attempt in 0..<2 {
-            var prompt = spec.instruction + RadioHumor.sectionTone(kind, level: level)
-            prompt += "\n\nFORMA DE LA CONVERSACION (respetala): \(shape.instruction)"
+            var prompt = unlimited(spec.instruction) + RadioHumor.sectionTone(kind, level: level)
             prompt += dataHeader + spec.data
             prompt += RadioHistory.promptBlock(count: 3) + notice
             let json: String
@@ -357,82 +356,36 @@ enum RadioSections {
             let note = turns.filter { $0.speaker != "Pitirre" && $0.speaker != "Chuleta" }
             let words = hosts.reduce(0) { $0 + $1.text.split(separator: " ").count }
             let noteWords = note.reduce(0) { $0 + $1.text.split(separator: " ").count }
-            // La nota del oyente o el relato: obligatorios y de su largo; la letra pequeña del Narrador en los anuncios: opcional, pero corta si esta.
+            // SIN LIMITES (2026-12-15): ni palabras, ni comida, ni muletillas, ni insultos, ni forma, ni tarjeta. Solo la estructura que necesita la voz: locutores, la nota del
+            // oyente o del Narrador cuando toca (la letra pequeña de los anuncios es opcional) y, en la llamada y la historia, los tres bloques seguidos.
             let noteOK: Bool
             if expectsNote {
-                noteOK = spec.noteWords.contains(noteWords)
+                noteOK = !note.isEmpty
             } else if spec.narrator {
-                noteOK = note.isEmpty || (8...70).contains(noteWords)
+                noteOK = true
             } else {
                 noteOK = note.isEmpty
             }
-            let allText = turns.map(\.text).joined(separator: " ")
-            let foodHit = RadioContent.mentionsFood(allText)
-            let slangHit = RadioSlang.violations(in: allText)
-            // Insultos sueltos al final de la linea y frases hechas prohibidas (solo con humor): suave, como la comida y las muletillas.
-            let styleHit = level != .mild && (RadioContent.hasTagInsults(in: turns) || RadioContent.hasBannedJoke(allText))
-            // En WhatsApp los locutores leen mensajes de oyentes de Catalunya que pueden decir "poned": no se comprueba ahi.
-            let vosotrosHit = kind != .whatsapp && RadioContent.hasVosotros(in: hosts)
-            // En el ultimo intento se aceptan hasta un 15 % fuera de la ventana de palabras (una seccion larga falla mas a menudo y cada fallo cuesta otro intento).
-            let slack = 0.15
-            let lowWords = Int(Double(spec.minWords) * (1 - slack)) - (expectsNote ? 20 : 0)
-            let highWords = Int(Double(spec.maxWords) * (1 + slack))
             let call = threeBlocks ? splitCall(turns) : nil
-            let structureOK = hosts.count >= minLines && words >= lowWords && words <= highWords && noteOK && (!threeBlocks || call != nil)
-            // Comida y muletillas repetidas: suave (un reintento y, si sigue, sale igual, para no quedarse sin seccion).
-            let shapeProblem = shape.problem(in: hosts)
-            let listenerProblem = card.flatMap { RadioListenerCards.problem(for: $0, note: note, all: turns, songWords: songWords) }
-            if structureOK, (!foodHit && slangHit.isEmpty && !styleHit && !vosotrosHit && shapeProblem == nil && listenerProblem == nil) || attempt == 1 {
+            let structureOK = !hosts.isEmpty && noteOK && (!threeBlocks || call != nil)
+            if structureOK {
                 hostTurns = call?.intro ?? hosts
                 noteTurns = note
                 reactionTurns = call?.reaction ?? []
                 break
             }
-            var why: [String] = []
-            if !structureOK { why.append("estructura (\(words) palabras en \(hosts.count) lineas; nota \(noteWords))") }
-            if foodHit { why.append("comida") }
-            if !slangHit.isEmpty { why.append("muletillas") }
-            if styleHit { why.append("insultos o frases prohibidas") }
-            if vosotrosHit { why.append("vosotros") }
-            if shapeProblem != nil { why.append("forma") }
-            if listenerProblem != nil { why.append("tarjeta de oyente") }
-            PlaybackReport.record("radio: seccion \(kind.name) se reescribe (intento \(attempt + 1)): " + why.joined(separator: ", "))
-            if structureOK {
-                fallbackHosts = call?.intro ?? hosts
-                fallbackNote = note
-                fallbackReaction = call?.reaction ?? []
-                if foodHit {
-                    notice = "\n\nTU INTENTO ANTERIOR HABLABA DE COMIDA. Reescribelo desde cero sin mencionar nada de comer, beber ni cocina."
-                } else if !slangHit.isEmpty {
-                    notice = "\n\nTU INTENTO ANTERIOR USABA MULETILLAS QUE SE HAN REPETIDO DEMASIADO (\(slangHit.joined(separator: ", "))). Reescribelo sin ellas."
-                } else if styleHit {
-                    notice = "\n\nTU INTENTO ANTERIOR CERRABA VARIAS LINEAS CON UN INSULTO SUELTO (\", pendejo\") O USABA FRASES PROHIBIDAS (\"a ver si aprendes\", \"pocilga\"). Reescribelo con insultos ingeniosos y concretos DENTRO de la frase."
-                } else if vosotrosHit {
-                    notice = "\n\nTU INTENTO ANTERIOR USABA FORMAS DE VOSOTROS (soltad, poned, sois...). Los locutores (los dos boricuas) hablan de ustedes (suelten, pongan). Reescribelo."
-                } else if let listenerProblem {
-                    notice = "\n\nTU INTENTO ANTERIOR NO CUMPLE LA TARJETA: \(listenerProblem). Reescribelo siguiendo la tarjeta al pie de la letra."
+            PlaybackReport.record("radio: seccion \(kind.name) se reescribe (intento \(attempt + 1)): estructura (\(words) palabras en \(hosts.count) lineas; nota \(noteWords))")
+            var text = "\n\nTU INTENTO ANTERIOR NO SIRVE (\(hosts.count) lineas de los locutores"
+            if expectsNote { text += ", \(note.count) lineas de \(noteName)" }
+            text += ")."
+            if threeBlocks && call == nil {
+                if spec.story {
+                    text += " LA HISTORIA TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores presentandola, luego el Narrador con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
                 } else {
-                    notice = "\n\nLA FORMA NO SE CUMPLE: " + (shapeProblem ?? "") + ". Reescribelo respetandola."
+                    text += " ESTA SECCION TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores, luego el oyente con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
                 }
-            } else {
-                var text = "\n\nTU INTENTO ANTERIOR NO SIRVE (\(words) palabras de los locutores en \(hosts.count) lineas"
-                if expectsNote { text += ", \(noteWords) palabras de \(noteName)" }
-                text += "). Los locutores: entre \(spec.minWords) y \(spec.maxWords) palabras"
-                if expectsNote {
-                    text += "; \(noteName): entre \(spec.noteAsk.lowerBound) y \(spec.noteAsk.upperBound) palabras."
-                } else {
-                    text += " en al menos \(spec.minTurns) lineas."
-                }
-                if spec.narrator && !noteOK { text += " La letra pequeña del Narrador, si la hay: UNA sola linea de 12 a 40 palabras." }
-                if threeBlocks && call == nil {
-                    if spec.story {
-                        text += " LA HISTORIA TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores presentandola, luego el Narrador con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
-                    } else {
-                        text += " ESTA SECCION TIENE QUE IR EN TRES BLOQUES SEGUIDOS: primero los locutores, luego el oyente con TODAS sus lineas seguidas (sin que nadie lo interrumpa) y por ultimo los locutores reaccionando (al menos 2 lineas)."
-                    }
-                }
-                notice = text
             }
+            notice = text
         }
         if hostTurns.isEmpty, !fallbackHosts.isEmpty {
             hostTurns = fallbackHosts

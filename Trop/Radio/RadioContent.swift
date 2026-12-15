@@ -59,11 +59,8 @@ enum RadioHistory {
     static func promptBlock(count: Int) -> String {
         let recent = all().suffix(count)
         guard !recent.isEmpty else { return "" }
-        var text = "\n\nYA SE DIJO ANTES (no repitas ideas, chistes, objetos ni giros de esto):\n"
+        var text = "\n\nLO QUE SE DIJO ANTES EN EL PROGRAMA (solo para que suene a una emisora que continua):\n"
         text += recent.map { "- " + $0.map(\.text).joined(separator: " / ") }.joined(separator: "\n")
-        let used = usedWords()
-        if !used.isEmpty { text += "\nPALABRAS YA MUY USADAS (evitalas): " + used.joined(separator: ", ") }
-        text += RadioSlang.promptLine()
         return text
     }
 }
@@ -79,7 +76,7 @@ enum RadioContent {
 
     private static let fichaBase = """
     EMISORA: Sónar efe eme, una radio con humor gamberro y mucho cachondeo. Si nombras la emisora, escribe su nombre como "Sónar efe eme".
-    LOCUTORES (personajes inventados, NO personas reales): dos amigos que viven en {CIUDAD} y hacen radio desde alli: Pitirre y Chuleta son puertorriqueños. Hablan español informal, como en su tierra, como cualquier persona normal: se les nota el acento y algun giro suelto de vez en cuando, casi nunca el mismo (sin exagerar ni caricaturizar). Los dos hablan de ustedes. Han crecido con la musica urbana (reguetón, trap con melodia, R&B) y se les nota el oido, sin presumir. Miran la zona con ojos de fuera, siempre con cariño.
+    LOCUTORES (personajes inventados, NO personas reales): dos amigos que viven en {CIUDAD} y hacen radio desde alli: Pitirre y Chuleta son puertorriqueños. Hablan español informal, como en su tierra, como cualquier persona normal: se les nota el acento y su jerga. Los dos hablan de ustedes. Han crecido con la musica urbana (reguetón, trap con melodia, R&B) y se les nota el oido. Miran la zona con ojos de fuera, siempre con cariño.
     - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil de sus propios chistes. Su jerga es la puertorriqueña. Presenta. Su speaker es "Pitirre".
     - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, picona, se burla de Pitirre sin piedad, interrumpe, se rie con ganas. Lo desmonta todo. Su jerga es la puertorriqueña. Su speaker es "Chuleta".
     RELACION: se pican todo el rato con cariño y se llaman por el mote.
@@ -87,30 +84,21 @@ enum RadioContent {
     """
 
     private static let commonRules = """
-    - Suena a gente real hablando, no a texto escrito: frases cortas (maximo 18 palabras), alguna duda ("pues", "o sea", "mira"). Nada de discursos.
-    - Prefiere una observacion sencilla y concreta sobre algo cotidiano a un chiste: NO todas las intervenciones necesitan gracia, a veces solo presentan la cancion con naturalidad, como una radio normal. Cuando haya humor, que sea pequeño y concreto. Prohibido: chistes de manual con remate y moraleja, listas de tres elementos, eslogan publicitario, frases tipo "porque siempre hay alguien que...", juegos de palabras forzados.
-    - Si se te dan DATOS REALES EXTRA (lo que suena, tu historial, el tiempo), puedes usar UNO solo si cabe natural y SOLO tal cual vienen; no inventes ningun otro dato ni año ni cifra.
-    - Puedes aludir a la cancion SOLO con lo que se te da: jugar con las palabras del titulo, el contraste entre una cancion y la siguiente. NO inventes NADA sobre la cancion, el artista, su vida, su discografia, premios, listas ni anecdotas. Si no estas seguro, no lo digas.
-    - No uses nombres de personas reales ni imites a nadie. No pongas indicaciones escenicas entre parentesis. Para una risa usa exactamente la etiqueta <laugh>.
-    - NO hables de comida, bebida, dieta, cocina ni hambre. Regla estricta.
-    - Cada intervencion debe ser DISTINTA de las anteriores: otro tema, otros detalles, otras palabras. Si el historial que se te da ya usa una idea, un objeto o un chiste, elige otro.
-    - Lo que dicen suena NATURAL, como lo diria una persona de verdad en una conversacion: reaccionan a lo que dice el otro, no recitan, no sueltan eslogan y no explican los chistes. Y lo dicen con el tono de dos locutores de radio, el que sea mas natural en cada momento (animados, tranquilos, complices, serios, burlones...), sin forzar la energia. Prohibido decir "wepa".
-    - La jerga de cada uno (puertorriqueña, la de los dos) es un condimento MUY escaso: una expresion suelta de vez en cuando (en menos de la mitad de las piezas), nunca la misma que en las piezas de YA SE DIJO ANTES, y nunca como relleno ni para cerrar. No repitas el arranque ("oye", "mira", "pues") de las piezas anteriores, ni el mismo tono (por ejemplo, que la misma persona siempre sea la sarcastica).
+    - Suena a gente real hablando, no a texto escrito.
+    - Si se te dan DATOS REALES EXTRA (lo que suena, tu historial, el tiempo), puedes usarlos tal cual; no inventes ningun otro dato.
+    - Puedes aludir a la cancion SOLO con lo que se te da (su titulo y su artista): no inventes nada sobre la cancion, el artista, su vida ni su discografia.
+    - No pongas indicaciones escenicas entre parentesis (lo lee una voz). Para una risa usa exactamente la etiqueta <laugh>.
     - NUNCA digas cuantas veces ha escuchado la persona algo ni "esta semana" o "este mes" con una cifra, salvo que ese numero venga tal cual en los DATOS REALES EXTRA. Sin dato, no hay cifra.
-    - No cierres siempre presentando la cancion con una orden ("escucha «X»", "pon «X»", "dale a «X»"): alterna con una pregunta, un contraste o solo su nombre.
-    - No cierres todas las piezas con una frase hecha ("dale fuego", "suena brutal", "vamos con..."): a veces solo presentas la cancion, o la frase acaba donde acaba la idea. Cada pieza debe sonar distinta de las anteriores, no a plantilla.
-    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Pon en cada linea el tono con el que la diria un locutor de radio en ese momento, el mas natural (no hace falta variarlo por variarlo: si el de siempre del personaje encaja, omite el campo). Reserva susurro, grito e incredulo para cuando el contenido lo pida de verdad.
+    - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
     - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
     """
 
     /// Reglas de las piezas entre canciones; la forma, el proposito y la longitud de cada una vienen en su PLAN (ver `RadioShapes`).
     private static let pieceRules = """
     REGLAS (PIEZA ENTRE CANCIONES):
-    - El PLAN del mensaje dice de que va, la FORMA de la conversacion y la LONGITUD: respetalos. Como mucho un <laugh>.
-    - Nombra la cancion que viene (titulo y artista) cuando sea natural: al principio o al final; en las piezas muy cortas puede bastar con eso.
+    - El PLAN del mensaje dice de que va.
+    - Nombra la cancion que viene (titulo y artista) cuando sea natural.
     - Si se te dan DATOS REALES o RECUERDOS de la persona, puedes usarlos tal cual (solo esos; no inventes ningun otro dato sobre ella).
-    - No todo es chiste: la mayoria de las piezas son radio normal, con calidez. Las pullas entre ellos, como mucho una pequeña, y no en todas las piezas.
-    - Las frases pueden quedar a medias, con dudas o con una interrupcion, como en una conversacion real.
 
     """ + commonRules
 
@@ -216,24 +204,10 @@ enum RadioContent {
 
     /// Lo que sobra en una pieza segun lo permitido en esta ocasion (hora, nombre de la emisora); `nil` si esta bien. Solo sirve para reintentar.
     private static func styleProblem(_ text: String, allowHour: Bool, allowStation: Bool, tagInsults: Bool = false, bridge: Bool = false, damage: Bool = false, vosotros: Bool = false, invented: Bool = false, album: Bool = false, selfName: Bool = false, closer: Bool = false) -> String? {
+        // SIN LIMITES (2026-12-15): ya no se reintenta por la hora, la emisora, muletillas, insultos, formulas ni vosotros; solo por lo que seria mentira.
         var problems: [String] = []
-        if !allowHour, let clockPattern, clockPattern.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)) != nil {
-            problems.append("menciona la hora o el momento del dia (en esta pieza no se habla de eso)")
-        }
-        if !allowStation, text.range(of: "sonar efe eme", options: [.caseInsensitive, .diacriticInsensitive]) != nil {
-            problems.append("nombra la emisora (en esta pieza no se nombra)")
-        }
-        let slang = RadioSlang.violations(in: text)
-        if !slang.isEmpty { problems.append("usa muletillas que se han repetido demasiado (\(slang.joined(separator: ", ")))") }
-        if tagInsults { problems.append("cierra varias lineas con un insulto suelto al final (\", pendejo\", \", cabron\"): el insulto va dentro de la frase y tiene que ser ingenioso y concreto") }
-        if bridge { problems.append("cierra con la formula \"Para [problema], entra/suena [artista] con «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
-        if closer { problems.append("cierra con una orden del tipo \"escucha «cancion»\" o \"pon «cancion»\", que ya se uso en las piezas anteriores: presenta la cancion de otra manera (una pregunta, un contraste o solo su nombre)") }
         if invented { problems.append("dice cuantas veces ha escuchado la persona algo (\"N veces esta semana o este mes\") y ese dato no se le dio: quita la cifra") }
-        if selfName { problems.append("hace que un locutor diga su propio nombre (Pitirre dice «Pitirre», Chuleta dice «Chuleta»): cada uno se dirige al OTRO") }
         if album { problems.append("nombra un disco o album que no se le dio (se lo ha inventado): no nombres ningun disco, solo el titulo y el artista que se te dan") }
-        if damage { problems.append("repite el chiste de que la cancion anterior les ha dejado los oidos, el cuerpo o el cerebro hechos polvo (ya salio en las piezas anteriores): cambia de tema por completo") }
-        if vosotros { problems.append("usa formas de vosotros (soltad, poned, sois...): los locutores (los dos boricuas) hablan de ustedes (suelten, pongan)") }
-        if hasBannedJoke(text) { problems.append("usa frases prohibidas (\"a ver si aprendes\", \"pocilga\", \"ojala no sea tan... como tu...\", \"terapia urgente\")") }
         guard !problems.isEmpty else { return nil }
         return "\n\nTU INTENTO ANTERIOR " + problems.joined(separator: " y ") + ". Reescribelo sin eso y manteniendo lo demas."
     }
@@ -242,6 +216,8 @@ enum RadioContent {
 
     /// Quita "wepa" y parecidos (no se quieren) y deja la frase con mayuscula inicial.
     private static func stripBanned(_ line: String) -> String {
+        // SIN LIMITES (2026-12-15): no se quita nada de lo que escribe el modelo.
+        return line
         guard let slangPattern else { return line }
         let range = NSRange(line.startIndex..., in: line)
         guard slangPattern.firstMatch(in: line, options: [], range: range) != nil else { return line }
@@ -468,8 +444,6 @@ enum RadioContent {
             let clock = DateFormatter()
             clock.dateFormat = "HH:mm"
             text += "Es \(weekday.string(from: spoken)) y son, mas o menos, las \(clock.string(from: spoken)) (hora aproximada: si la dices, di \"sobre las...\" o \"casi las...\", nunca minutos exactos).\n"
-        } else {
-            text += "En esta pieza NO hables de la hora, ni del momento del dia, ni del dia de la semana.\n"
         }
         return text
     }
@@ -537,7 +511,7 @@ enum RadioContent {
         let nearby = RadioWorld.nearbyLines().filter { !usedZoneLines().contains($0) }
         let plan = RadioBlueprint.draw(kind: kind, hasPrevious: previous != nil, hasLocal: !nearby.isEmpty, hasFacts: !facts.isEmpty, humor: level)
         // El nombre de la emisora, solo en una de cada cuatro piezas.
-        let allowStation = Int.random(in: 0..<4) == 0
+        let allowStation = true
         // De que va: el chiste sale de los mazos de formatos de siempre; lo demas, de su texto fijo (con su dato).
         // Los propositos son los de siempre, con naturalidad (con picante o negro ya no piden "pulla": todo salia como una burla).
         var purpose = plan.purpose.instruction
@@ -591,10 +565,7 @@ enum RadioContent {
             var prompt = "Escribe la PIEZA que suena entre dos canciones.\n"
             prompt += dataBlock(previous: previous, next: next, spoken: spoken, allowHour: allowHour)
             prompt += origin
-            prompt += allowStation ? "Puedes nombrar la emisora UNA vez, solo si cabe natural.\n" : "En esta pieza NO nombres la emisora.\n"
-            prompt += "PLAN DE ESTA PIEZA (respetalo):\n- DE QUE VA: \(purpose)\n- FORMA: \(plan.shape.instruction)\n- LONGITUD: \(plan.length.instruction)\n"
-            if !topic.isEmpty { prompt += "TEMA DE ESTA VEZ (opcional): \(topic).\n" }
-            if !mania.isEmpty { prompt += "MANIA DE ESTA VEZ (opcional, solo si cabe natural; no la fuerces): \(mania).\n" }
+            prompt += "PLAN DE ESTA PIEZA:\n- DE QUE VA: \(purpose)\n- ES \(isMini ? "una MINI: una intervencion breve de locutor" : "una CHARLA: una conversacion de los dos locutores") entre dos canciones.\n"
             if let zoneLine { prompt += "DATO DE LA ZONA (usa SOLO este dato, tal cual, sin inventar nada mas): \(zoneLine)\n" }
             prompt += "Recuerda: solo conoces esos datos; no inventes nada mas sobre las canciones ni los artistas."
             if !extras.isEmpty {
@@ -613,55 +584,21 @@ enum RadioContent {
                 break
             }
             let turns = parseTurns(json)
-            let words = turns.reduce(0) { $0 + $1.text.split(separator: " ").count }
+            // SIN LIMITES (2026-12-15): ni longitud, ni forma, ni comida, ni muletillas, ni formulas, ni vosotros. Solo se reintenta si no hay nada que decir o si se inventa
+            // cuantas veces ha escuchado la persona algo o el nombre de un disco (eso seria mentirle).
+            guard !turns.isEmpty else { continue }
             let all = turns.map(\.text).joined(separator: " ")
-            if let problem = plan.length.problem(words: words, lines: turns.count) {
-                if !turns.isEmpty, !mentionsFood(all) {
-                    lengthFallback = turns
-                    fallbackTopic = parseTopic(json)
-                }
-                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: longitud (\(words) palabras en \(turns.count) lineas)")
-                notice = "\n\nTU INTENTO ANTERIOR " + problem
-                continue
-            }
-            if mentionsFood(all) {
-                notice = "\n\nTU INTENTO ANTERIOR HABLABA DE COMIDA. Reescribelo desde cero sin mencionar nada de comer, beber ni cocina."
-                best = []
-                bestTopic = nil
-                continue
-            }
-            // La forma, la hora, la emisora y las muletillas se comprueban "suave": se reintenta y, al ultimo intento, sale igual.
-            let shapeProblem = plan.shape.problem(in: turns)
-            // La formula de presentar la cancion y el chiste del "oidos hechos polvo" solo cuentan si ya salieron en las ultimas 3 piezas (repetirse es lo que cansa).
-            let recentPieces = Array(RadioHistory.all().suffix(3))
-            let bridgeRepeat = hasBridgeFormula(turns) && recentPieces.contains(where: hasBridgeFormula)
-            let damageRepeat = hasBodyDamage(turns) && recentPieces.contains(where: hasBodyDamage)
-            let vosotrosHit = hasVosotros(in: turns)
-            let closerRepeat = hasCloser(turns) && recentPieces.contains(where: hasCloser)
             let realText = (extras + [facts]).joined(separator: " ")
             let albumHit = hasInventedAlbum(turns, realText: realText)
-            let selfHit = hasSelfAddress(turns)
             let inventedHit = hasInventedCounts(turns, realText: realText)
-            let styleNotice = styleProblem(
-                all, allowHour: allowHour, allowStation: allowStation, tagInsults: level != .mild && hasTagInsults(in: turns),
-                bridge: bridgeRepeat, damage: damageRepeat, vosotros: vosotrosHit, invented: inventedHit, album: albumHit, selfName: selfHit, closer: closerRepeat
-            )
-            if attempt < 2, bridgeRepeat || damageRepeat || vosotrosHit || inventedHit || albumHit || selfHit || closerRepeat {
+            if attempt < 2, albumHit || inventedHit {
                 var motives: [String] = []
                 if inventedHit { motives.append("inventa escuchas") }
                 if albumHit { motives.append("inventa el nombre de un disco") }
-                if selfHit { motives.append("un locutor dice su propio nombre") }
-                if closerRepeat { motives.append("cierre con orden «escucha/pon» repetido") }
-                if bridgeRepeat { motives.append("formula de presentar la cancion repetida") }
-                if damageRepeat { motives.append("chiste de oidos hechos polvo repetido") }
-                if vosotrosHit { motives.append("vosotros") }
                 PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + motives.joined(separator: ", "))
-            }
-            if attempt < 2, shapeProblem != nil || styleNotice != nil {
-                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + (shapeProblem != nil ? "forma (\(String((shapeProblem ?? "").prefix(70))))" : "aviso de estilo"))
-                best = turns  // si los reintentos fallan por otra cosa, esta vale
+                best = turns
                 bestTopic = parseTopic(json)
-                notice = (styleNotice ?? "") + (shapeProblem.map { "\n\nLA FORMA NO SE CUMPLE: " + $0 + "." } ?? "")
+                notice = styleProblem(all, allowHour: true, allowStation: true, invented: inventedHit, album: albumHit) ?? ""
                 continue
             }
             best = turns
