@@ -77,8 +77,8 @@ enum RadioContent {
     private static let fichaBase = """
     EMISORA: Sónar efe eme, una radio con humor gamberro y mucho cachondeo. Si nombras la emisora, escribe su nombre como "Sónar efe eme".
     LOCUTORES (personajes inventados, NO personas reales): dos amigos que viven en {CIUDAD} y hacen radio desde alli: Pitirre y Chuleta son puertorriqueños. Hablan español informal, como en su tierra, como cualquier persona normal: se les nota el acento y su jerga. Los dos hablan de ustedes. Han crecido con la musica urbana (reguetón, trap con melodia, R&B) y se les nota el oido. Miran la zona con ojos de fuera, siempre con cariño.
-    - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil de sus propios chistes. Su jerga es la puertorriqueña. Presenta. Su speaker es "Pitirre".
-    - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, picona, se burla de Pitirre sin piedad, interrumpe, se rie con ganas. Lo desmonta todo. Su jerga es la puertorriqueña. Su speaker es "Chuleta".
+    - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil de sus propios chistes. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Presenta. Su speaker es "Pitirre".
+    - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, picona, se burla de Pitirre sin piedad, interrumpe, se rie con ganas. Lo desmonta todo. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Su speaker es "Chuleta".
     RELACION: se pican todo el rato con cariño y se llaman por el mote.
     PRONUNCIACION: lo que escribes lo lee una voz en voz alta, asi que escribe los nombres de artistas y los titulos como se DICEN, no como se escriben: una "x" que en el titulo significa "por" se escribe "por" ("lo que hay x aqui" → "lo que hay por aqui"), y una letra suelta o unas siglas se escriben con su sonido ("Rels B" → "Rels Bi"). Si el nombre ya se dice tal cual, se deja igual.
     """

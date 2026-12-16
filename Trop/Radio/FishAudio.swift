@@ -73,8 +73,10 @@ enum FishAudio {
     ]
 
     /// Lo que se manda para una frase: el tono (o el de locutor de cuñas) delante y la risa en la sintaxis de Fish.
-    private static func spoken(_ turn: RadioTurn, announcer: Bool) -> String {
+    private static func spoken(_ turn: RadioTurn, announcer: Bool, after previous: RadioTurn? = nil) -> String {
         var text = turn.text.replacingOccurrences(of: "<laugh>", with: "[laughing]")
+        // El que interrumpe suele escribir "—o quedarse" repitiendo la ultima palabra del cortado: en la voz sobran la raya y la palabra repetida (sonaria "o... o quedarse").
+        text = continuation(text, after: previous?.text)
         // Una frase cortada va sin el guion final (con el, Fish alarga la ultima palabra y suena a que da paso al otro). El guion sigue en el texto de la pieza.
         if endsDash(text) { text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).dropLast()).trimmingCharacters(in: .whitespacesAndNewlines) }
         // El Narrador ya suena a narrador de cine: sin indicacion de tono (en la prueba sonaba bien asi), salvo el susurro.
@@ -102,11 +104,11 @@ enum FishAudio {
         let voices: [String]
         if order.count == 1 {
             let announcer = style != nil && style == Gemini.announcerStyle
-            text = turns.map { spoken($0, announcer: announcer) }.joined(separator: " ")
+            text = turns.enumerated().map { spoken($1, announcer: announcer, after: $0 > 0 ? turns[$0 - 1] : nil) }.joined(separator: " ")
             voices = [voiceId(for: order[0])]
         } else {
-            text = turns.map { turn in
-                "<|speaker:\(order.firstIndex(of: turn.speaker) ?? 0)|>" + spoken(turn, announcer: false)
+            text = turns.enumerated().map { index, turn in
+                "<|speaker:\(order.firstIndex(of: turn.speaker) ?? 0)|>" + spoken(turn, announcer: false, after: index > 0 ? turns[index - 1] : nil)
             }.joined()
             voices = order.map { voiceId(for: $0) }
         }
@@ -183,7 +185,7 @@ enum FishAudio {
     /// Un clip de varias voces pedido frase por frase (de tres en tres, para no pasar de los limites de peticiones a la vez) y unido con una pausa corta entre frases. Cada frase se
     /// nivela por separado, asi las voces quedan al mismo nivel sin mas ajustes.
     private static func speechPerTurn(_ turns: [RadioTurn], timeout: Double) async throws -> RadioClip {
-        let texts = turns.map { spoken($0, announcer: false) }
+        let texts = turns.enumerated().map { spoken($1, announcer: false, after: $0 > 0 ? turns[$0 - 1] : nil) }
         let voices = turns.map { voiceId(for: $0.speaker) }
         let window = 3
         let (pieces, rate) = try await withThrowingTaskGroup(of: (Int, [Int16], Int).self, returning: ([[Int16]], Int).self) { group in
@@ -273,6 +275,27 @@ enum FishAudio {
         }
         PlaybackReport.record("radio: voz Fish por frases (\(turns.count) peticiones; \(overlaps) con solape; hueco mas corto \(String(format: "%.2f", shortest == .greatestFiniteMagnitude ? 0 : shortest)) s)")
         return RadioClip(wav: RadioAudio.wav(leveled(joined), rate: rate), seconds: Double(joined.count) / Double(rate), starts: starts.count == turns.count ? starts : nil)
+    }
+
+    /// El texto de una frase tal como se dice: sin la raya de dialogo del principio y, si la anterior quedo cortada, sin la palabra con la que el otro "repite" donde le cortaron
+    /// ("o—" / "—o quedarse" se dice "o—" / "quedarse"). Solo toca la voz: el texto de la pieza queda igual.
+    private static func continuation(_ text: String, after previous: String?) -> String {
+        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dashes = CharacterSet(charactersIn: "—–-").union(.whitespaces)
+        var strippedDash = false
+        while let first = result.unicodeScalars.first, dashes.contains(first) {
+            if first != " " { strippedDash = true }
+            result.removeFirst()
+        }
+        guard strippedDash, let previous, endsDash(previous) else { return result }
+        let folded: (String) -> String = { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .punctuationCharacters) }
+        let before = previous.trimmingCharacters(in: .whitespacesAndNewlines).dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let lastWord = before.split(separator: " ").last, let space = result.firstIndex(of: " ") else { return result }
+        let firstWord = String(result[..<space])
+        if !folded(firstWord).isEmpty, folded(firstWord) == folded(String(lastWord)) {
+            return String(result[result.index(after: space)...]).trimmingCharacters(in: .whitespaces)
+        }
+        return result
     }
 
     /// `true` si la frase acaba en guion ("—" o "-"): una interrupcion de verdad (con "…" solo se queda a medias).
