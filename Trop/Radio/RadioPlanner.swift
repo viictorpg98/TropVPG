@@ -22,6 +22,61 @@ struct RadioRecipe {
     var era = ""
     /// Lo que dijo la persona (para que el filtro de la cola sepa que se pidio).
     var request = ""
+    /// Receta nueva (2026-12-17): Gemini interpreta la peticion y ELIGE las canciones (`songs`, "Artista - Titulo"); YouTube Music solo las busca. `interpretation` es lo que entendio.
+    var picked = false
+    var interpretation = ""
+    /// Pide novedades: las canciones salen de los lanzamientos recientes de `artists` (paginas de artista de YouTube Music, con su año), no de la memoria del modelo.
+    var wantsNew = false
+}
+
+/// Lo que devuelve armar una cola: las canciones que ya estan buscadas y lo que falta por buscar de la tanda (se busca despues, con la musica ya sonando).
+struct RadioQueue {
+    var songs: [SongItem]
+    var requests: Int
+    /// Canciones "Artista - Titulo" que Gemini eligio y todavia no se han buscado en YouTube Music.
+    var pendingSongs: [String] = []
+    /// Artistas de los que todavia hay que buscar los lanzamientos recientes (peticiones de novedades).
+    var pendingArtists: [String] = []
+}
+
+/// Lo que haces con cada cancion de la radio desde que empezo (entera, saltada, me gusta): se le cuenta a Gemini al pedir la siguiente tanda, para que siga por lo que te gusta.
+enum RadioReactions {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var entries: [String] = []
+
+    static func reset() {
+        lock.lock()
+        entries = []
+        lock.unlock()
+    }
+
+    private static func append(_ line: String) {
+        lock.lock()
+        entries.append(line)
+        if entries.count > 60 { entries.removeFirst(entries.count - 60) }
+        lock.unlock()
+    }
+
+    /// Una cancion acaba de dejar de sonar (mismos motivos que `TasteMemory.recordPlay`): solo cuentan las oidas enteras y las saltadas.
+    static func notePlay(title: String, artist: String, duration: Double, elapsed: Double, reason: String) {
+        let label = artist.isEmpty ? title : "\(artist) - \(title)"
+        let whole = reason == "entera" || (reason == "automatica" && duration > 0 && elapsed >= duration * 0.7)
+        if whole {
+            append("ENTERA: \(label)")
+        } else if reason == "saltada" {
+            append(elapsed < 60 ? "SALTADA A LOS \(Int(elapsed)) s: \(label)" : "SALTADA tras oirla \(Int(elapsed)) s: \(label)")
+        }
+    }
+
+    static func noteLike(title: String, artist: String) {
+        append("ME GUSTA (le dio al corazon): " + (artist.isEmpty ? title : "\(artist) - \(title)"))
+    }
+
+    static func summary() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.map { "- " + $0 }.joined(separator: "\n")
+    }
 }
 
 struct RadioTaste {
@@ -85,12 +140,22 @@ enum RadioMemory {
 
     static func note(_ songs: [SongItem]) {
         var entries = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
+        var names = UserDefaults.standard.stringArray(forKey: namesKey) ?? []
         for song in songs {
             let key = RadioBlocklist.dedupeKey(for: song)
             entries.removeAll { $0 == key }
             entries.append(key)
+            names.append("\(song.artists.first?.name ?? "") - \(song.title)")
         }
         UserDefaults.standard.set(Array(entries.suffix(limit)), forKey: storageKey)
+        UserDefaults.standard.set(Array(names.suffix(80)), forKey: namesKey)
+    }
+
+    private static let namesKey = "radio.recentNames.v1"
+
+    /// "Artista - Titulo" de lo ultimo que la radio puso o encolo (para que Gemini no lo repita).
+    static var recentNames: [String] {
+        UserDefaults.standard.stringArray(forKey: namesKey) ?? []
     }
 
     /// Al azar, con lo que no ha salido hace poco primero.
@@ -149,18 +214,18 @@ enum RadioMemory {
 @MainActor
 enum RadioPlanner {
     private static let recipeSystem = """
-    Eres el "cerebro musical" de una radio dentro de una app de musica. Una persona acaba de decir en voz alta lo que quiere escuchar (el texto viene de un reconocedor de voz y puede tener errores de transcripcion, sobre todo en nombres propios). Conviertelo en una receta para buscar musica en YouTube Music.
+    Eres el programador musical de una radio dentro de una app de musica (como el DJ de una plataforma de streaming). Una persona acaba de pedir, hablando o escribiendo, lo que quiere escuchar (el texto puede tener errores de transcripcion, sobre todo en nombres propios). Tu trabajo es INTERPRETAR la peticion y ELEGIR TU las canciones que de verdad encajan con ella.
+    Interpreta lo que pide: el estilo, la energia, el tempo, el animo, la situacion (entrenar, conducir, estudiar, un partido...), la epoca y los generos. Lo pedido manda siempre. Elige canciones que funcionen para ESO, no solo que se parezcan a lo que la persona suele oir. Si la peticion es "musica parecida a" una cancion, la primera es esa cancion y el resto suenan PARECIDO en energia, ritmo, animo, produccion y epoca (no solo del mismo artista), de modo que encadenen bien con ella.
     Devuelve SOLO un objeto JSON con estas claves:
     - "resumen": 2 a 5 palabras en español que describen lo pedido.
-    - "busquedas": entre 3 y 6 consultas de busqueda cortas (maximo 6 palabras cada una), distintas entre si (genero y epoca, exitos, subgeneros, nombres de artistas representativos). Sin comillas ni operadores. NUNCA metas en una consulta el PARA QUE lo quiere ni su estado de animo (motivarme, entrenar, fiesta, relajarme, estudiar, coche...): eso se traduce en que artistas y canciones escoges, no en palabras de busqueda; esas palabras traen playlists y musica generica. Tampoco uses "playlist", "mix", "beat", "instrumental" ni "mejores". Si la peticion tiene EPOCA ("los 2000", "los 90", "del 2005"), TODAS las consultas llevan la decada escrita como "años 2000" o "años 90" (la decada entera: "los 2000" son 2000-2009; no uses un año suelto).
-    - "artistas": entre 6 y 12 artistas reales y representativos. Solo los que estes SEGURO de que existen.
-    - "canciones": entre 8 y 12 canciones muy conocidas con formato "Artista - Titulo", de artistas distintos, que encajen con lo pedido. Solo las que estes SEGURO de que existen. Si la peticion tiene EPOCA, que sean DE ESA EPOCA (publicadas dentro de ella). Si la peticion es de CALIDAD ("del bueno", "lo mejor", "clasicos", "top", "de referencia"), son los artistas y temas mas respetados y reconocidos del genero, no relleno.
-    - "evitar": lista de estilos o palabras que NO encajan con lo pedido.
-    - "usa_gustos": true si has usado los gustos de la persona para escoger artistas o canciones.
+    - "interpretacion": 1 o 2 frases: que musica pide en realidad (estilo, energia, tempo, animo, epoca).
+    - "epoca": rango de años ("2000-2009") o "" si no habla de epoca.
+    - "pide_novedades": true solo si pide novedades, lo ultimo o lo recien salido.
+    - "canciones": 25 canciones con formato "Artista - Titulo", en el orden en que sonarian en una radio: mezcla de muy conocidas y menos conocidas que encajen igual de bien, artistas distintos (nunca dos seguidas del mismo artista), sin repetir ninguna de YA SONARON. Solo canciones que estes SEGURO de que existen, con el titulo exacto. Si pide novedades, pon aqui solo las que sepas con seguridad que son recientes (pueden ser pocas).
+    - "artistas": 10 artistas representativos de lo pedido. Si pide novedades: los que mas escucha que encajen y otros afines, que hayan sacado musica hace poco.
     - "confianza": numero de 0 a 1: cuanto estas seguro de haber entendido bien lo pedido.
-    - "epoca": la epoca pedida como rango de años ("2000-2009", "1990-1999"), o "" si la peticion no habla de epoca.
-    NO añadas generos, estilos ni paises que la persona no haya dicho: "lo mas top", "exitos" o "lo mejor" significan lo MAS POPULAR de esa epoca en general, de todos los generos. "De España" o "en España" significa lo que mas sono en España (incluida la musica internacional que triunfo alli), salvo que diga "española" o "en español".
-    GUSTOS: si la peticion es especifica (genero, epoca o artista), manda la peticion y los gustos solo desempatan. Si es vaga (entrenar, fiesta, coche, sorprendeme, verano...), usa los gustos como DIRECCION (generos y estilos que le gustan) y mezcla artistas parecidos a los suyos, no solo los suyos. Si no se dan gustos, escoge lo mas representativo de lo pedido. NO des por hecho ningun idioma ni pais: no añadas "en español", ni artistas de un idioma o pais concreto, ni busquedas en un idioma, salvo que la persona lo pida (o lo diga de forma explicita en sus gustos). Si un nombre propio parece mal transcrito, corrigelo al artista mas probable. No inventes nada que no sepas.
+    GUSTOS: son una pista para inclinar la eleccion hacia artistas y estilos afines DENTRO de lo pedido; si lo pedido es especifico o pide algo distinto a sus gustos, manda lo pedido. No des por hecho ningun idioma ni pais que la persona no haya dicho.
+    CONTINUACION: si el mensaje trae LO QUE HA PASADO EN ESTA RADIO, es una tanda nueva de la MISMA radio: mantén la interpretacion y fijate en las reacciones. Una cancion SALTADA pronto es que no gusto: evita ese tipo de sonido y artistas muy parecidos. Una ESCUCHADA ENTERA o con ME GUSTA es que gusto: sigue por ahi (otros artistas del mismo sonido, no solo los mismos). No repitas ninguna de las que ya sonaron.
     """
 
     private static let confirmationRules = """
@@ -330,9 +395,22 @@ enum RadioPlanner {
 
     // MARK: - Receta
 
-    static func recipe(for spoken: String, taste: String) async throws -> RadioRecipe {
-        let prompt = (taste.isEmpty ? "" : taste + "\n\n") + "LO QUE DIJO LA PERSONA: " + spoken
-        let json = try await Gemini.text(system: recipeSystem, prompt: prompt, temperature: 0.4, timeout: 8)
+    /// La fecha de hoy en texto (Gemini no la sabe, y hace falta para las novedades).
+    private static var todayText: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_ES")
+        formatter.dateFormat = "d 'de' MMMM 'de' yyyy"
+        return formatter.string(from: Date())
+    }
+
+    /// Gemini (el modelo bueno, que sabe mas de musica) interpreta la peticion y elige las canciones. `level`: esfuerzo de pensamiento ("medium" la primera vez, "low" para una radio desde una cancion).
+    static func recipe(for spoken: String, taste: String, level: String = "medium") async throws -> RadioRecipe {
+        var prompt = "FECHA DE HOY: \(todayText)\n"
+        if !taste.isEmpty { prompt += taste + "\n" }
+        let names = RadioMemory.recentNames
+        if !names.isEmpty { prompt += "YA SONARON (no repetir): " + names.suffix(40).joined(separator: " / ") + "\n" }
+        prompt += "\nLO QUE PIDIO LA PERSONA: " + spoken
+        let json = try await Gemini.text(system: recipeSystem, prompt: prompt, temperature: 0.7, timeout: level == "low" ? 20 : 35, model: RadioSettings.humorModel, thinking: level)
         guard let data = json.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw Gemini.Failure(code: 0, message: "la receta no era JSON")
@@ -340,21 +418,49 @@ enum RadioPlanner {
         func strings(_ key: String) -> [String] {
             (object[key] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
         }
-        let recipe = RadioRecipe(
+        var recipe = RadioRecipe(
             summary: object["resumen"] as? String ?? spoken,
-            searches: strings("busquedas"),
+            searches: [],
             artists: strings("artistas"),
             songs: strings("canciones"),
-            avoid: strings("evitar"),
-            confidence: (object["confianza"] as? NSNumber)?.doubleValue ?? 0.5,
-            usesTaste: object["usa_gustos"] as? Bool ?? false,
+            avoid: [],
+            confidence: (object["confianza"] as? NSNumber)?.doubleValue ?? 0.8,
+            usesTaste: true,
             era: (object["epoca"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             request: spoken
         )
-        guard !recipe.searches.isEmpty || !recipe.artists.isEmpty else {
-            throw Gemini.Failure(code: 0, message: "la receta no traia busquedas")
+        recipe.picked = true
+        recipe.interpretation = object["interpretacion"] as? String ?? ""
+        recipe.wantsNew = object["pide_novedades"] as? Bool ?? false
+        guard !recipe.songs.isEmpty || !recipe.artists.isEmpty else {
+            throw Gemini.Failure(code: 0, message: "la receta no traia canciones")
         }
         return recipe
+    }
+
+    /// La siguiente tanda de una radio con receta nueva: la misma interpretacion, lo que ya ha sonado y como has reaccionado. `nil` si Gemini no responde.
+    static func nextBatch(recipe: RadioRecipe, taste: String, queueNames: [String]) async -> (songs: [String], artists: [String])? {
+        var prompt = "FECHA DE HOY: \(todayText)\n"
+        if !taste.isEmpty { prompt += taste + "\n" }
+        var seenNames = Set<String>()
+        let already = (queueNames + RadioMemory.recentNames).filter { seenNames.insert($0).inserted }
+        prompt += "YA SONARON O ESTAN EN LA COLA (no repetir): " + already.suffix(90).joined(separator: " / ") + "\n"
+        prompt += "\nLO QUE PIDIO LA PERSONA: \(recipe.request)\nLO QUE ENTENDISTE: \(recipe.interpretation)"
+        let reactions = RadioReactions.summary()
+        if !reactions.isEmpty { prompt += "\n\nLO QUE HA PASADO EN ESTA RADIO:\n" + reactions }
+        guard let json = try? await Gemini.text(system: recipeSystem, prompt: prompt, temperature: 0.7, timeout: 25, model: RadioSettings.humorModel, thinking: "low"),
+              let data = json.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            PlaybackReport.record("radio: la siguiente tanda de Gemini no llego")
+            return nil
+        }
+        func strings(_ key: String) -> [String] {
+            (object[key] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+        }
+        let songs = strings("canciones")
+        let artists = strings("artistas")
+        PlaybackReport.record("radio: siguiente tanda de Gemini: \(songs.count) canciones y \(artists.count) artistas (reacciones contadas: \(reactions.isEmpty ? 0 : reactions.components(separatedBy: "\n").count))")
+        return (songs, artists)
     }
 
     // MARK: - Confirmacion
@@ -475,7 +581,12 @@ enum RadioPlanner {
     /// `anchors`: busca primero las canciones concretas de la receta (solo al empezar; en las ampliaciones de la cola ya estan). Antes solo con epoca: sin ella la cola
     /// salia de busquedas por palabras y de radios sembradas con sus primeros resultados (a menudo relleno).
     /// `excludeKeys`: lo mismo por titulo y artista (la misma cancion con otro id, como la version de audio y la del video, no entra).
-    static func buildQueue(recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, excludeKeys: Set<String> = [], anchors useAnchors: Bool = true, seed startSeed: SongItem? = nil) async -> (songs: [SongItem], requests: Int) {
+    static func buildQueue(recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, excludeKeys: Set<String> = [], anchors useAnchors: Bool = true, seed startSeed: SongItem? = nil) async -> RadioQueue {
+        // Receta nueva: Gemini ya ha elegido las canciones (o los artistas, si pide novedades); YouTube solo las busca. Las 12 primeras ya, el resto despues.
+        if recipe.picked {
+            TasteMemory.shared.noteFamiliar(familiar)
+            return await gather(recipe: recipe, entries: recipe.songs, artists: recipe.artists, exclude: exclude, excludeKeys: excludeKeys, firstCount: 12, startSeed: startSeed)
+        }
         // La musica de dormir solo entra si lo pedido va de dormir/relajar o si la radio parte de una cancion de dormir.
         let sleepWanted = SleepFilter.keywordLevel(title: recipe.request + " " + recipe.summary, artist: "") != .none
             || (startSeed.map { SleepFilter.shared.isSleep(videoId: $0.videoId) } ?? false)
@@ -542,7 +653,7 @@ enum RadioPlanner {
             allowed(song) && song.artists.contains { wanted.contains(HiddenArtists.normalize($0.name)) } && seen.insert(song.videoId).inserted
         }
         let songs = compose(search: searchPool, radio: radioPool, familiar: familiarPool, first: anchorPool)
-        return (songs, requests)
+        return RadioQueue(songs: songs, requests: requests)
     }
 
     /// Las canciones que encajan con lo pedido: una sola peticion de texto a Gemini con la lista numerada; descarta las que CLARAMENTE no encajan. Si falla, o si
@@ -579,6 +690,222 @@ enum RadioPlanner {
         }
         PlaybackReport.record("radio: filtro de la cola: \(dropped.count) descartadas de \(songs.count): " + dropped.prefix(12).joined(separator: " / "))
         return kept
+    }
+
+    // MARK: - Cola con receta nueva (Gemini elige, YouTube busca)
+
+    private static func splitEntry(_ entry: String) -> (artist: String, title: String) {
+        if let range = entry.range(of: " - ") {
+            return (String(entry[..<range.lowerBound]), String(entry[range.upperBound...]))
+        }
+        return ("", entry)
+    }
+
+    /// El primer artista de "Duki, Bizarrap" o "Tainy & Bad Bunny".
+    private static func firstArtist(_ names: String) -> String {
+        let normalized = names.replacingOccurrences(of: " & ", with: ",")
+        return normalized.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? names
+    }
+
+    /// ¿El resultado es de ese artista? El nombre pedido esta en alguno de sus artistas o al reves ("Tainy & Bad Bunny" vale con cualquiera de los dos).
+    private static func matches(artist asked: String, song: SongItem) -> Bool {
+        let names = song.artists.map { HiddenArtists.normalize($0.name) }.filter { !$0.isEmpty }
+        let parts = asked.replacingOccurrences(of: " & ", with: ",").replacingOccurrences(of: " x ", with: ",")
+            .components(separatedBy: ",").map { HiddenArtists.normalize($0) }.filter { $0.count >= 2 }
+        if parts.isEmpty { return true }
+        return parts.contains { part in names.contains { $0.contains(part) || part.contains($0) } }
+    }
+
+    private static func isStale(_ song: SongItem, skips: [String: Int], recent: Set<String>) -> Bool {
+        let key = RadioBlocklist.dedupeKey(for: song)
+        return TasteMemory.shared.heardRecently(key: key, days: 14)
+            || (skips[song.videoId] ?? 0) >= 1
+            || TasteMemory.shared.isDisfavored(artist: song.artists.first?.name ?? "")
+            || recent.contains(key)
+    }
+
+    private static func findArtist(_ name: String) async -> ArtistItem? {
+        guard let raw = try? await SearchService.shared.search(query: name) else { return nil }
+        var found: ArtistItem?
+        if case .artist(let artist)? = SearchParser.topResult(from: raw) {
+            found = artist
+        } else {
+            search: for section in SearchParser.parseSearchResults(from: raw) {
+                for item in section.items {
+                    if case .artist(let artist) = item {
+                        found = artist
+                        break search
+                    }
+                }
+            }
+        }
+        // Que sea el artista pedido y no otro que se le parece.
+        guard let found else { return nil }
+        let asked = HiddenArtists.normalize(name)
+        let got = HiddenArtists.normalize(found.name)
+        return got.contains(asked) || asked.contains(got) ? found : nil
+    }
+
+    /// Busca en YouTube Music cada "Artista - Titulo" (una peticion cada una, una tras otra y con una pausa corta) y se queda con el primer resultado que sea de ese artista.
+    /// Se para al llegar a `limit` canciones; lo que no se llego a buscar vuelve en `rest`.
+    private static func resolve(_ entries: [String], seen: inout Set<String>, keys: inout Set<String>, limit: Int, allowed: (SongItem) -> Bool) async -> (songs: [SongItem], requests: Int, rest: [String], notFound: Int, heard: Int) {
+        var songs: [SongItem] = []
+        var requests = 0
+        var notFound = 0
+        var heard = 0
+        var index = 0
+        while index < entries.count, songs.count < limit {
+            if Task.isCancelled { break }
+            let entry = entries[index]
+            index += 1
+            let parts = splitEntry(entry)
+            // Lo que ya oiste entero hace poco ni se busca.
+            if TasteMemory.shared.heardRecently(key: RadioBlocklist.dedupeKey(title: parts.title, artist: firstArtist(parts.artist)), days: 14) {
+                heard += 1
+                continue
+            }
+            requests += 1
+            let found = await searchSongs(entry.replacingOccurrences(of: " - ", with: " "), limit: 4)
+            var picked: SongItem?
+            for candidate in found where picked == nil {
+                guard matches(artist: parts.artist, song: candidate), allowed(candidate), !keys.contains(RadioBlocklist.dedupeKey(for: candidate)) else { continue }
+                if seen.insert(candidate.videoId).inserted { picked = candidate }
+            }
+            if let picked {
+                keys.insert(RadioBlocklist.dedupeKey(for: picked))
+                songs.append(picked)
+            } else {
+                notFound += 1
+            }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        return (songs, requests, Array(entries[index...]), notFound, heard)
+    }
+
+    /// Los lanzamientos de este año (o del anterior hasta marzo) de cada artista segun su pagina en YouTube Music: la primera cancion de sus 2 ultimos sencillos o albumes,
+    /// intercalando artistas. Por artista: una peticion para encontrarlo, otra para su pagina y otra por lanzamiento.
+    private static func releaseSongs(of artists: [String], seen: inout Set<String>, keys: inout Set<String>, allowed: (SongItem) -> Bool) async -> (songs: [SongItem], requests: Int) {
+        let calendar = Calendar.current
+        let year = calendar.component(.year, from: Date())
+        let minimumYear = calendar.component(.month, from: Date()) <= 3 ? year - 1 : year
+        var perArtist: [[SongItem]] = []
+        var requests = 0
+        for name in artists {
+            if Task.isCancelled { break }
+            requests += 1
+            guard let artist = await findArtist(name) else {
+                PlaybackReport.record("radio: novedades: \(name): no se encontro el artista")
+                continue
+            }
+            requests += 1
+            guard let json = try? await InnerTubeClient.tropShared.browse(browseId: artist.browseId) else { continue }
+            let info = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: artist.browseId)
+            let all = info.singles + info.albums
+            // Los de este año, del mas nuevo al mas viejo (a igual año, en el orden de la pagina).
+            let thisYear = all.enumerated().filter { ($0.element.year ?? 0) >= minimumYear }
+            let ordered = thisYear.sorted { lhs, rhs in
+                let left = lhs.element.year ?? 0
+                let right = rhs.element.year ?? 0
+                return left != right ? left > right : lhs.offset < rhs.offset
+            }
+            let recent = ordered.map { $0.element }
+            let years = all.prefix(6).map { String($0.year ?? 0) }.joined(separator: ",")
+            PlaybackReport.record("radio: novedades: \(artist.name): \(recent.count) lanzamientos desde \(minimumYear) de \(all.count) (años vistos \(years))")
+            var songs: [SongItem] = []
+            for album in recent.prefix(2) {
+                guard let playlistId = album.playlistId else { continue }
+                requests += 1
+                if let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId, maxPages: 1),
+                   let renderer = rows.first?["musicResponsiveListItemRenderer"] as? [String: Any],
+                   let first = SongItem.from(renderer) {
+                    var song = first
+                    if song.artists.isEmpty { song.artists = album.artists }
+                    if song.year == nil { song.year = album.year }
+                    songs.append(song)
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+            perArtist.append(songs)
+        }
+        var result: [SongItem] = []
+        var round = 0
+        while perArtist.contains(where: { round < $0.count }) {
+            for list in perArtist where round < list.count {
+                let song = list[round]
+                guard allowed(song), !keys.contains(RadioBlocklist.dedupeKey(for: song)), seen.insert(song.videoId).inserted else { continue }
+                keys.insert(RadioBlocklist.dedupeKey(for: song))
+                result.append(song)
+            }
+            round += 1
+        }
+        return (result, requests)
+    }
+
+    /// Arma una tanda: lanzamientos recientes (si pide novedades) y canciones que Gemini eligio, ya buscadas en YouTube Music. Lo que ya oiste hace poco, lo que has saltado
+    /// y lo que la radio puso hace poco se quedan fuera (solo vuelve si no hay otras). `firstCount`: busca solo esas primeras y deja el resto en `pending...`.
+    private static func gather(recipe: RadioRecipe, entries: [String], artists: [String], exclude: Set<String>, excludeKeys: Set<String>, firstCount: Int?, startSeed: SongItem?) async -> RadioQueue {
+        let sleepWanted = SleepFilter.keywordLevel(title: recipe.request + " " + recipe.summary, artist: "") != .none
+            || (startSeed.map { SleepFilter.shared.isSleep(videoId: $0.videoId) } ?? false)
+        func allowed(_ song: SongItem) -> Bool { usable(song, allowSleep: sleepWanted) }
+        var seen = exclude
+        var keys = excludeKeys
+        var collected: [SongItem] = []
+        var requests = 0
+        var pendingArtists: [String] = []
+        var pendingSongs: [String] = []
+        if recipe.wantsNew, !artists.isEmpty {
+            let released = await releaseSongs(of: Array(artists.prefix(5)), seen: &seen, keys: &keys, allowed: allowed)
+            collected += released.songs
+            requests += released.requests
+            pendingArtists = Array(artists.dropFirst(5))
+        }
+        // Con novedades de verdad suficientes no se mezclan las de memoria del modelo (pueden ser viejas).
+        if !(recipe.wantsNew && collected.count >= 8) {
+            let resolved = await resolve(entries, seen: &seen, keys: &keys, limit: firstCount ?? Int.max, allowed: allowed)
+            collected += resolved.songs
+            requests += resolved.requests
+            pendingSongs = resolved.rest
+            PlaybackReport.record("radio: tanda de Gemini: \(entries.count) propuestas, \(resolved.songs.count) encontradas en YouTube Music, \(resolved.notFound) sin encontrar, \(resolved.heard) ya oidas enteras hace poco")
+        }
+        // Reserva: si salieron pocas, las radios de YouTube de las primeras canciones encontradas (o de la cancion de partida).
+        if collected.count < 8 {
+            var seeds: [(id: String, title: String)] = []
+            var seedArtists = Set<String>()
+            if let startSeed {
+                seeds.append((id: startSeed.videoId, title: startSeed.title))
+                seedArtists.insert(artistKey(startSeed))
+            }
+            for song in collected where seeds.count < 2 {
+                if seedArtists.insert(artistKey(song)).inserted { seeds.append((id: song.videoId, title: song.title)) }
+            }
+            if !seeds.isEmpty {
+                requests += seeds.count
+                let radios = await ParaTiMix.loadRadios(seeds)
+                var added = 0
+                for song in radios.songs where allowed(song) && !keys.contains(RadioBlocklist.dedupeKey(for: song)) && seen.insert(song.videoId).inserted {
+                    keys.insert(RadioBlocklist.dedupeKey(for: song))
+                    collected.append(song)
+                    added += 1
+                    if added >= 15 { break }
+                }
+                PlaybackReport.record("radio: pocas canciones de la receta (\(collected.count - added)): se completa con \(added) de la radio de YouTube")
+            }
+        }
+        let skips = SkipLog.recentCounts()
+        let recent = RadioMemory.recentKeys
+        var fresh: [SongItem] = []
+        var stale: [SongItem] = []
+        for song in collected {
+            if isStale(song, skips: skips, recent: recent) { stale.append(song) } else { fresh.append(song) }
+        }
+        PlaybackReport.record("radio: tanda: \(fresh.count) nuevas para ti y \(stale.count) ya oidas, saltadas o puestas hace poco (solo entran si hacen falta)")
+        let songs = fresh + stale.prefix(max(0, 10 - fresh.count))
+        return RadioQueue(songs: songs, requests: requests, pendingSongs: pendingSongs, pendingArtists: pendingArtists)
+    }
+
+    /// Lo que quedaba por buscar de una tanda, o una tanda nueva de Gemini (`nextBatch`): se busca entero (sin limite de 12) y se devuelve para añadirlo a la cola.
+    static func continueQueue(recipe: RadioRecipe, songs: [String], artists: [String], exclude: Set<String>, excludeKeys: Set<String>) async -> RadioQueue {
+        await gather(recipe: recipe, entries: songs, artists: artists, exclude: exclude, excludeKeys: excludeKeys, firstCount: nil, startSeed: nil)
     }
 
     /// Reparte las tres fuentes en un patron fijo (mas busquedas que radios y de vez en cuando una conocida) sin repetir artista en 3 seguidas.

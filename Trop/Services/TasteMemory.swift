@@ -74,6 +74,7 @@ final class TasteMemory: @unchecked Sendable {
 
     /// Una cancion acaba de dejar de sonar. `reason`: entera, saltada, automatica o cortada (ver PlayLog). "Cortada" (cambiar de radio, parar) no es un juicio.
     func recordPlay(title: String, artist: String, duration: Double, elapsed: Double, reason: String) {
+        RadioReactions.notePlay(title: title, artist: artist, duration: duration, elapsed: elapsed, reason: reason)
         let key = RadioBlocklist.dedupeKey(title: title, artist: artist)
         let artistKey = Self.artistKey(artist)
         // Una mezcla de AutoMix corta la cancion antes del final: con el 70 % oido ya se cuenta como entera.
@@ -93,6 +94,7 @@ final class TasteMemory: @unchecked Sendable {
     }
 
     func recordLike(_ song: SongItem) {
+        RadioReactions.noteLike(title: song.title, artist: song.artists.first?.name ?? "")
         add(song: RadioBlocklist.dedupeKey(for: song), artist: Self.artistKey(song.artists.first?.name ?? ""), songDelta: 2.0, artistDelta: 0.8)
     }
 

@@ -99,6 +99,8 @@ final class RadioSession {
     @ObservationIgnored private var sectionCount = 0
     @ObservationIgnored private var toppingUp = false
     @ObservationIgnored private var topUps = 0
+    /// Si una tanda nueva no llego, no se vuelve a pedir hasta esta hora (el bucle mira la cola cada segundo).
+    @ObservationIgnored private var topUpRetryAt = Date.distantPast
     /// Ritmo irregular: tras cada comentario se sortea cuantos pasos de cancion faltan para el siguiente; y cada cuantos comentarios toca seccion.
     @ObservationIgnored private var nextTalkAt = 2
     @ObservationIgnored private var lastSectionTalk = 0
@@ -221,13 +223,13 @@ final class RadioSession {
         let recipeStarted = Date()
         // Si Gemini no responde a la primera (timeout de 8 s o error), se reintenta una vez.
         let recipeTask = Task { () async -> RadioRecipe? in
-            if let first = try? await RadioPlanner.recipe(for: spoken, taste: taste.text) { return first }
+            if let first = try? await RadioPlanner.recipe(for: spoken, taste: taste.text, level: startSong == nil ? "medium" : "low") { return first }
             if Task.isCancelled { return nil }
             self.report("receta: primer intento sin respuesta; se reintenta una vez")
-            return try? await RadioPlanner.recipe(for: spoken, taste: taste.text)
+            return try? await RadioPlanner.recipe(for: spoken, taste: taste.text, level: startSong == nil ? "medium" : "low")
         }
         let fillerTask = Task { await self.playFiller() }
-        let recipe = await SonarMix.withTimeout(seconds: 20) { () async -> RadioRecipe? in await recipeTask.value }
+        let recipe = await SonarMix.withTimeout(seconds: 50) { () async -> RadioRecipe? in await recipeTask.value }
         guard let recipe else {
             _ = await fillerTask.value
             resume = false
@@ -247,15 +249,14 @@ final class RadioSession {
         if startSong == nil { RadioRecents.add(spoken) }
         currentSummary = recipe.summary
         frequency = Self.frequency(for: spoken)
-        let searches = recipe.searches.joined(separator: " | ")
-        report("receta (\(recipeMs) ms): \(recipe.summary); confianza \(recipe.confidence); gustos \(recipe.usesTaste); busquedas [\(searches)]")
+        report("receta (\(recipeMs) ms): \(recipe.summary); confianza \(recipe.confidence); \(recipe.songs.count) canciones y \(recipe.artists.count) artistas elegidos por Gemini\(recipe.wantsNew ? "; pide novedades" : ""); entendio: \(recipe.interpretation)")
 
         // 4) La frase de confirmacion y la cola de canciones, a la vez (la confirmacion va en otra llamada para que sus reintentos no retrasen la musica).
         let talks = !RadioSettings.musicOnly
         let confirmationTask: Task<RadioClip?, Never>? = talks ? Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: recipe) } : nil
         let queueTask = Task { await RadioPlanner.buildQueue(recipe: recipe, familiar: taste.familiar, exclude: Set([startSong?.videoId].compactMap { $0 }), seed: startSong) }
         _ = await fillerTask.value
-        let built = await SonarMix.withTimeout(seconds: 15) { () async -> (songs: [SongItem], requests: Int)? in await queueTask.value }
+        let built = await SonarMix.withTimeout(seconds: 40) { () async -> RadioQueue? in await queueTask.value }
         guard let built, built.songs.count >= 5 else {
             report("cola: \(built?.songs.count ?? 0) canciones (peticiones a YouTube \(built?.requests ?? 0)); se pone \(startSong == nil ? "Para ti" : "la radio de YouTube de la cancion")")
             resume = false
@@ -290,6 +291,9 @@ final class RadioSession {
             PlaybackQueue.play(queue, startIndex: 0, log: Log.nowPlaying, context: "radio")
         }
         resume = false
+        // Lo que quedaba por buscar de la tanda se busca ya con la musica sonando.
+        RadioReactions.reset()
+        finishPending(built, recipe: recipe)
 
         let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask?.value }
         if let confirmation {
@@ -393,7 +397,7 @@ final class RadioSession {
         report("cambio de ambiente: \"\(spoken)\"\(typed == nil ? " (por voz)" : "")")
         let tasteSnapshot = tasteText
         let familiarSnapshot = familiar
-        let newRecipe = await SonarMix.withTimeout(seconds: 10) { () async -> RadioRecipe? in try? await RadioPlanner.recipe(for: spoken, taste: tasteSnapshot) }
+        let newRecipe = await SonarMix.withTimeout(seconds: 50) { () async -> RadioRecipe? in try? await RadioPlanner.recipe(for: spoken, taste: tasteSnapshot) }
         guard isActive, let newRecipe else {
             report("cambio de ambiente: sin receta a tiempo; la radio sigue como estaba")
             PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
@@ -404,7 +408,7 @@ final class RadioSession {
             : Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: newRecipe) }
         let exclude = Set(np.queueSongs.map(\.videoId))
         let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
-        let built = await SonarMix.withTimeout(seconds: 15) { () async -> (songs: [SongItem], requests: Int)? in
+        let built = await SonarMix.withTimeout(seconds: 40) { () async -> RadioQueue? in
             await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude, excludeKeys: excludeKeys)
         }
         guard isActive, let built, built.songs.count >= 5 else {
@@ -446,6 +450,9 @@ final class RadioSession {
         report("cambio de ambiente: \(newRecipe.summary); \(built.songs.count) canciones nuevas detras de la que suena (peticiones a YouTube \(built.requests))")
         SonarLog.queue("radio: cambio de ambiente", built.songs)
         RadioMemory.note(built.songs)
+        topUpRetryAt = .distantPast
+        RadioReactions.reset()
+        finishPending(built, recipe: newRecipe)
         if let confirmationTask {
             let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask.value }
             if let confirmation, isActive, !breakActive, !speaking {
@@ -1373,31 +1380,71 @@ final class RadioSession {
 
     // MARK: - Mas canciones
 
-    /// Con menos de 6 canciones por delante, se añaden mas (como mucho 3 veces por sesion).
+    /// Con 8 canciones o menos por delante se piden mas, SIN tope, con la receta nueva (Gemini elige): una tanda nueva con lo que ya sono y como has reaccionado
+    /// (entera, saltada, me gusta). Con la receta de "Para ti" (busquedas y artistas) sigue como antes: con menos de 6 por delante y hasta 3 veces por sesion.
     private func topUpIfNeeded() {
         let np = NowPlaying.shared
-        guard !toppingUp, topUps < 3, let recipe else { return }
-        guard np.queueSongs.count - np.queueIndex - 1 < 6 else { return }
+        guard !toppingUp, Date() >= topUpRetryAt, let recipe else { return }
+        guard np.queueSongs.count - np.queueIndex - 1 <= (recipe.picked ? 8 : 5) else { return }
+        if !recipe.picked, topUps >= 3 { return }
         toppingUp = true
         topUps += 1
         let exclude = Set(np.queueSongs.map(\.videoId))
         let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
+        let queueNames = np.queueSongs.map { "\($0.artists.first?.name ?? "") - \($0.title)" }
         let familiar = self.familiar
+        let taste = tasteText
         let epoch = queueEpoch
         Task { [weak self] in
-            let built = await RadioPlanner.buildQueue(recipe: recipe, familiar: familiar, exclude: exclude, excludeKeys: excludeKeys, anchors: false)
+            let built: RadioQueue
+            if recipe.picked {
+                if let batch = await RadioPlanner.nextBatch(recipe: recipe, taste: taste, queueNames: queueNames) {
+                    built = await RadioPlanner.continueQueue(recipe: recipe, songs: batch.songs, artists: batch.artists, exclude: exclude, excludeKeys: excludeKeys)
+                } else {
+                    built = RadioQueue(songs: [], requests: 0)
+                }
+            } else {
+                built = await RadioPlanner.buildQueue(recipe: recipe, familiar: familiar, exclude: exclude, excludeKeys: excludeKeys, anchors: false)
+            }
             guard let self, self.isActive, self.queueEpoch == epoch else { return }
             self.toppingUp = false
             guard !built.songs.isEmpty else {
-                self.report("cola: no se pudieron añadir mas canciones")
+                self.topUpRetryAt = Date().addingTimeInterval(90)
+                self.report("cola: no se pudieron añadir mas canciones (se reintenta en 90 s)")
                 return
             }
-            np.queueSongs.append(contentsOf: built.songs)
-            np.persistQueueState()
-            self.radioKeys.formUnion(built.songs.map { RadioBlocklist.key(for: $0) })
-            self.report("cola ampliada: +\(built.songs.count) canciones (peticiones a YouTube \(built.requests))")
-            SonarLog.queue("radio: ampliacion", built.songs)
-            RadioMemory.note(built.songs)
+            self.appendToQueue(built, label: "tanda nueva")
         }
+    }
+
+    /// Lo que quedaba por buscar de la tanda de arranque (canciones o artistas de novedades) se busca con la musica ya sonando y se añade al final de la cola.
+    private func finishPending(_ built: RadioQueue, recipe: RadioRecipe) {
+        guard !built.pendingSongs.isEmpty || !built.pendingArtists.isEmpty else { return }
+        let np = NowPlaying.shared
+        let exclude = Set(np.queueSongs.map(\.videoId))
+        let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
+        let epoch = queueEpoch
+        toppingUp = true
+        Task { [weak self] in
+            let more = await RadioPlanner.continueQueue(recipe: recipe, songs: built.pendingSongs, artists: built.pendingArtists, exclude: exclude, excludeKeys: excludeKeys)
+            guard let self, self.isActive, self.queueEpoch == epoch else { return }
+            self.toppingUp = false
+            self.appendToQueue(more, label: "resto de la tanda")
+        }
+    }
+
+    private func appendToQueue(_ built: RadioQueue, label: String) {
+        let np = NowPlaying.shared
+        guard !built.songs.isEmpty else {
+            report("cola: no se pudieron añadir mas canciones (\(label))")
+            return
+        }
+        np.queueSongs.append(contentsOf: built.songs)
+        np.persistQueueState()
+        radioKeys.formUnion(built.songs.map { RadioBlocklist.key(for: $0) })
+        for song in built.songs { radioIds.insert(song.videoId) }
+        report("cola ampliada (\(label)): +\(built.songs.count) canciones (peticiones a YouTube \(built.requests))")
+        SonarLog.queue("radio: ampliacion", built.songs)
+        RadioMemory.note(built.songs)
     }
 }
