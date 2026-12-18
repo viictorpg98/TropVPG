@@ -255,7 +255,8 @@ enum ParaTiMix {
             .map { $0.song }
     }
 
-    static func compose(familiar: [Candidate], radios: [SongItem], saved: [SongItem], recentlyPlayed: Set<String>, first: SongItem? = nil) -> Composition {
+    static func compose(familiar: [Candidate], radios: [SongItem], saved: [SongItem], recentlyPlayed: Set<String>, first: SongItem? = nil, size: Int? = nil) -> Composition {
+        let total = size ?? queueSize
         var composition = Composition()
         var familiarQueue = weightedOrder(familiar)
         let familiarIds = Set(familiar.map(\.song.videoId))
@@ -293,7 +294,7 @@ enum ParaTiMix {
             composition.isDiscovery.append(false)
             startPosition = 1
         }
-        for position in startPosition ..< queueSize {
+        for position in startPosition ..< max(startPosition, total) {
             // Una nueva en las posiciones 3, 6, 9, 13, 16, 19... (30%); la primera siempre es conocida.
             let wantsDiscovery = position >= 3 && ((position + 1) * 3 / 10 > position * 3 / 10)
             var pick: SongItem?
@@ -313,6 +314,61 @@ enum ParaTiMix {
             composition.isDiscovery.append(discovery)
         }
         return composition
+    }
+
+    // MARK: - Canciones sueltas (selecciones rapidas y mezcla sin conexion)
+
+    private static let poolKey = "sonarMix.discoveryPool.v1"
+    private static let poolDateKey = "sonarMix.discoveryPoolAt.v1"
+    private static let recentQuickKey = "sonarMix.recentQuick.v1"
+
+    private static func storedPool() -> [SongItem] {
+        guard let data = UserDefaults.standard.data(forKey: poolKey),
+              let songs = try? JSONDecoder().decode([SongItem].self, from: data) else { return [] }
+        return songs
+    }
+
+    private static func refreshPool(familiar: [Candidate]) async {
+        let seeds = pickSeeds(from: familiar)
+        guard !seeds.isEmpty else { return }
+        let radios = await loadRadios(seeds, limit: 60)
+        guard !radios.songs.isEmpty else { return }
+        var seen = Set<String>()
+        let merged = (radios.songs + storedPool()).filter { seen.insert($0.videoId).inserted }
+        if let data = try? JSONEncoder().encode(Array(merged.prefix(160))) {
+            UserDefaults.standard.set(data, forKey: poolKey)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: poolDateKey)
+        }
+    }
+
+    /// `count` canciones con el mismo algoritmo que "Para ti" (70 % lo que mas escuchas, 30 % descubrimiento a partir de radios de canciones tuyas), sin musica de
+    /// dormir y sin tocar la mezcla de YouTube. No reproduce nada. `awaitRadios`: si falta el descubrimiento (o esta viejo) se pide y se espera; si no, se usa el ultimo
+    /// guardado y se refresca detras (para que el inicio no espere a la red). `avoidRecent`: lo que salio en la ultima tanda pesa menos (que no salgan siempre las mismas).
+    static func picks(count: Int, awaitRadios: Bool, avoidRecent: Bool) async -> [SongItem] {
+        let listening = (try? await DatabaseService.shared.fetchListeningStats()) ?? (stats: [], eventsRead: 0)
+        var profile = localProfile(stats: listening.stats, eventsRead: listening.eventsRead, now: Date())
+        guard !profile.familiar.isEmpty else { return [] }
+        let defaults = UserDefaults.standard
+        let shown = Set(defaults.stringArray(forKey: recentQuickKey) ?? [])
+        if avoidRecent {
+            for index in profile.familiar.indices where shown.contains(profile.familiar[index].song.videoId) {
+                profile.familiar[index].weight *= 0.4
+            }
+        }
+        let stale = Date().timeIntervalSince1970 - defaults.double(forKey: poolDateKey) > 1800
+        var pool = storedPool()
+        if awaitRadios, pool.isEmpty || stale {
+            await refreshPool(familiar: profile.familiar)
+            pool = storedPool()
+        } else if stale {
+            let familiar = profile.familiar
+            Task { await refreshPool(familiar: familiar) }
+        }
+        let composition = compose(familiar: profile.familiar, radios: pool, saved: [], recentlyPlayed: profile.recentlyPlayed, first: nil, size: count)
+        if avoidRecent {
+            defaults.set(Array((composition.queue.map(\.videoId) + shown).prefix(80)), forKey: recentQuickKey)
+        }
+        return composition.queue
     }
 
     /// Las primeras canciones de la cola: la proxima vez pesan menos (para que dos toques seguidos no den lo mismo).

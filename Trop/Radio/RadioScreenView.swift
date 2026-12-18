@@ -47,6 +47,7 @@ struct RadioScreenView: View {
     @State private var suggestions: [String] = []
     @State private var showVibeAlert = false
     @State private var vibeText = ""
+    @State private var requestText = ""
 
     /// Las animaciones solo corren con la pestaña a la vista y sin "Reducir movimiento".
     private var animate: Bool { visible && !reduceMotion }
@@ -275,6 +276,18 @@ struct RadioScreenView: View {
                 .buttonStyle(.plain)
                 .disabled(radio.isStarting && !radio.isActive)
             if radio.isActive {
+                Button {
+                    showVibeAlert = true
+                } label: {
+                    Image(systemName: "keyboard")
+                        .font(.title3)
+                        .frame(width: 52, height: 52)
+                        .background(Circle().fill(Color(.systemGray5)))
+                        .foregroundStyle(Color.primary)
+                }
+                .buttonStyle(.plain)
+                .disabled(radio.isStarting)
+                .accessibilityLabel(Text("Type a Vibe…"))
                 Menu {
                     vibeMenu
                 } label: {
@@ -385,6 +398,26 @@ struct RadioScreenView: View {
             .buttonStyle(.plain)
             .disabled(radio.isStarting)
             .opacity(radio.isStarting ? 0.6 : 1)
+            // Pedir escribiendo: lo que se escriba arranca la radio igual que si se dijera.
+            HStack(spacing: 8) {
+                Image(systemName: "keyboard")
+                    .foregroundStyle(.secondary)
+                TextField("Type what you want to hear…", text: $requestText)
+                    .submitLabel(.send)
+                    .onSubmit { sendTypedRequest() }
+                Button { sendTypedRequest() } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(requestText.trimmingCharacters(in: .whitespaces).isEmpty ? Color.secondary : settings.accentColor)
+                }
+                .buttonStyle(.plain)
+                .disabled(requestText.trimmingCharacters(in: .whitespaces).isEmpty || radio.isStarting)
+                .accessibilityLabel(Text("Ask for Music"))
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 48)
+            .background(Capsule().fill(Color(.systemGray5)))
+            .opacity(radio.isStarting ? 0.6 : 1)
             if !suggestions.isEmpty {
                 Text("Suggestions")
                     .font(.footnote)
@@ -429,6 +462,14 @@ struct RadioScreenView: View {
         Toggle(isOn: $musicOnly) {
             Label("Music Only", systemImage: "speaker.slash")
         }
+    }
+
+    private func sendTypedRequest() {
+        let text = requestText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !radio.isStarting, !radio.isActive else { return }
+        requestText = ""
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { await radio.begin(request: text) }
     }
 
     /// Cambia el ambiente con la radio en el aire (sin pararla): `nil` = por voz.

@@ -189,19 +189,24 @@ struct SearchView: View {
         }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if let song = suggestions.topSong {
+                if suggestions.isLoadingTop || suggestions.topItem != nil {
                     Text("Top result")
                         .font(.headline)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                    SongRowView(
-                        song: song,
-                        onTap: {
-                            fieldFocused = false
-                            PlaybackQueue.playSingleWithRadio(song, log: Log.searchView)
-                        },
-                        onNavigate: { pendingRoute = $0 }
-                    )
+                    // Hueco de altura fija: llegue o no el resultado, lo de debajo no se mueve.
+                    Group {
+                        if let item = suggestions.topItem {
+                            YouTubeListItemView(item: item, onTap: {
+                                fieldFocused = false
+                                handleItemTap(item)
+                            }, onNavigate: { pendingRoute = $0 })
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(height: 60)
+                    .clipped()
                     .padding(.horizontal, 16)
                     Divider().padding(.leading, 16)
                 }
@@ -315,18 +320,26 @@ struct SearchView: View {
                 ForEach(viewModel.filteredResults) { section in
                     sectionHeader(section.title)
 
+                    // Con una pestana elegida (todos los de ese tipo) van en lista; en el resumen, artistas y albumes en carrusel.
                     switch section.title {
-                    case "Artists":
+                    case "Artists" where !viewModel.isNetworkFilterActive:
                         artistCarousel(items: section.items)
-                    case "Albums":
+                    case "Albums" where !viewModel.isNetworkFilterActive:
                         albumCarousel(items: section.items)
                     default:
                         ForEach(section.items, id: \.id) { item in
                             YouTubeListItemView(item: item, onTap: {
                                 handleItemTap(item)
                             }, onNavigate: { pendingRoute = $0 })
+                            .onAppear { viewModel.loadMoreIfNeeded(current: item) }
                         }
                     }
+                }
+
+                if viewModel.activeFilterIsLoading {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
                 }
             }
             .padding(.bottom, 16)
@@ -338,10 +351,11 @@ struct SearchView: View {
     /// Section title with chevron — taps drill into (or clear) the filter.
     private func sectionHeader(_ title: String) -> some View {
         Button {
-            if viewModel.selectedSectionFilter == title {
+            let target = SearchViewModel.canonicalFilterTitle(title)
+            if viewModel.selectedSectionFilter == target || viewModel.selectedSectionFilter == title {
                 viewModel.selectedSectionFilter = nil
             } else {
-                viewModel.selectedSectionFilter = title
+                viewModel.selectedSectionFilter = target
                 viewModel.isShowingLibrary = false
             }
         } label: {

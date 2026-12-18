@@ -15,12 +15,12 @@ actor SearchService {
     private var searchTask: Task<[String: Any], Error>?
     private var searchGeneration = 0
 
-    func search(query: String, params: String? = nil, client: YouTubeClient = .webRemix) async throws -> [String: Any] {
+    func search(query: String, params: String? = nil, continuation: String? = nil, client: YouTubeClient = .webRemix) async throws -> [String: Any] {
         searchTask?.cancel()
         searchGeneration += 1
         let generation = searchGeneration
         let task = Task { () -> [String: Any] in
-            try await innerTube.search(query: query, params: params, client: client)
+            try await innerTube.search(query: query, params: params, continuation: continuation, client: client)
         }
         searchTask = task
         let result = try await task.value

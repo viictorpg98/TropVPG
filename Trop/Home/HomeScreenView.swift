@@ -109,7 +109,7 @@ struct HomeScreenView: View {
                 }
 
                 ChipsRowView(
-                    chips: viewModel.homePage?.chips ?? [],
+                    chips: viewModel.visibleChips,
                     selectedChip: viewModel.selectedChip,
                     onChipTap: { viewModel.toggleChip($0) }
                 )

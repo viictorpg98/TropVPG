@@ -668,7 +668,7 @@ final class SettingsStore {
         autoDownloadOnLike = Self.load(Keys.autoDownloadOnLike, default: false)
         autoDownloadNewEpisodes = Self.load(Keys.autoDownloadNewEpisodes, default: false)
         offlineMixEnabled = Self.load(Keys.offlineMixEnabled, default: true)
-        offlineMixSize = 30
+        offlineMixSize = Self.load(Keys.offlineMixSize, default: 30)
         smartCleanupEnabled = Self.load(Keys.smartCleanupEnabled, default: true)
         let sync = Self.load(Keys.syncLibrary, default: true)
         syncLibrary = sync

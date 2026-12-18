@@ -363,6 +363,21 @@ final class HomeViewModel {
         mergeSections(freshContent: true)
     }
 
+    private static func plainText(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// Los chips de arriba, sin el de podcasts (los podcasts solo estan en Biblioteca).
+    var visibleChips: [HomePage.Chip] {
+        (homePage?.chips ?? []).filter { !Self.plainText($0.title).contains("podcast") }
+    }
+
+    /// El chip "Sleep" / "Dormir" de YouTube: su portada se rehace con tus canciones de dormir marcadas y otras parecidas.
+    static func isSleepChip(_ chip: HomePage.Chip) -> Bool {
+        let title = plainText(chip.title)
+        return title.contains("sleep") || title.contains("dormir")
+    }
+
     func toggleChip(_ chip: HomePage.Chip?) {
         cleanup.chipTask?.cancel()
         if chip == nil || chip?.title == selectedChip?.title {
@@ -397,6 +412,7 @@ final class HomeViewModel {
 
     /// La portada del chip, en el idioma del dispositivo (asi los titulos de podcasts no llegan traducidos al ingles).
     private func fetchChipPage(_ chip: HomePage.Chip) async -> HomePage? {
+        if Self.isSleepChip(chip), let page = await buildSleepPage() { return page }
         do {
             let json = try await InnerTubeClient.tropShared.browse(
                 browseId: "FEmusic_home",
@@ -421,6 +437,66 @@ final class HomeViewModel {
         homePage?.continuation = page.continuation
         isChipLoading = false
         mergeSections(stable: false)
+    }
+
+    /// La portada del chip Dormir: tus canciones marcadas y, de cada una de unas pocas, las parecidas (su radio de YouTube) y los albumes de esas radios.
+    /// Con el mismo aspecto que cualquier otro chip. `nil` si no hay marcadas: se usa la portada de YouTube.
+    private func buildSleepPage() async -> HomePage? {
+        let marks = SleepFilter.shared.allMarks
+        guard !marks.isEmpty else { return nil }
+        func item(_ mark: SleepMark) -> SongItem {
+            SongItem(
+                videoId: mark.id,
+                title: mark.title,
+                artists: mark.artist.isEmpty ? [] : [YTArtist(name: mark.artist)],
+                album: nil,
+                albumId: nil,
+                duration: 0,
+                thumbnailUrl: ArtworkURLs.fallback(for: mark.id),
+                isExplicit: false,
+                playlistId: nil
+            )
+        }
+        let own = marks.reversed().prefix(40).map { YTItem.song(item($0)) }
+        var sections = [HomePage.Section(title: NSLocalizedString("Your sleep songs", comment: ""), items: own)]
+        var seeds: [SleepMark] = []
+        var seedArtists = Set<String>()
+        for mark in marks.shuffled() {
+            let key = mark.artist.lowercased()
+            if !key.isEmpty, !seedArtists.insert(key).inserted { continue }
+            seeds.append(mark)
+            if seeds.count == 3 { break }
+        }
+        var seen = Set(marks.map(\.id))
+        var albums: [YTItem] = []
+        var seenAlbums = Set<String>()
+        let allowExplicit = !SettingsStore.shared.hideExplicit
+        for seed in seeds {
+            guard let radio = try? await PersonalizationService.shared.fetchRadio(
+                videoId: seed.id,
+                options: RadioOptions(style: .similar, limit: 30, allowExplicit: allowExplicit),
+                playlistId: nil
+            ) else { continue }
+            var songs: [YTItem] = []
+            for song in radio.songs where seen.insert(song.videoId).inserted {
+                songs.append(.song(song))
+                if let albumId = song.albumId, let title = song.album, !title.isEmpty, seenAlbums.insert(albumId).inserted {
+                    albums.append(.album(AlbumItem(
+                        browseId: albumId, title: title, artists: song.artists, year: nil,
+                        thumbnailUrl: song.thumbnailUrl, playlistId: nil, isExplicit: song.isExplicit
+                    )))
+                }
+            }
+            if songs.count >= 3 {
+                let title = String(format: NSLocalizedString("Similar to %@", comment: ""), seed.title)
+                sections.append(HomePage.Section(title: title, items: Array(songs.prefix(24))))
+            }
+        }
+        if albums.count >= 3 {
+            sections.append(HomePage.Section(title: NSLocalizedString("Albums like these", comment: ""), items: Array(albums.prefix(20))))
+        }
+        PlaybackReport.record("chip dormir: \(marks.count) marcadas, \(sections.count) secciones, \(albums.count) albumes")
+        return HomePage(chips: [], sections: sections, continuation: nil)
     }
 
     /// Si el chip no se puede cargar, se vuelve a la portada normal.
@@ -598,8 +674,15 @@ final class HomeViewModel {
 
     private func applyFilters(_ section: HomeSection) -> HomeSection {
         let disliked = LikeStore.shared.disliked
+        // En el chip Dormir se ven las canciones de dormir (es su sitio); en el resto, no.
+        let sleepChip = selectedChip.map(Self.isSleepChip) ?? false
         let filteredItems = section.items.filter { item in
-            if case .song(let s) = item, disliked.contains(s.videoId) || SleepFilter.shared.isSleep(videoId: s.videoId) { return false }
+            // Los podcasts solo estan en Biblioteca.
+            switch item {
+            case .podcast, .episode: return false
+            default: break
+            }
+            if case .song(let s) = item, disliked.contains(s.videoId) || (!sleepChip && SleepFilter.shared.isSleep(videoId: s.videoId)) { return false }
             if HiddenArtists.shared.blocks(item) { return false }
             if hideExplicit {
                 switch item {
@@ -617,7 +700,11 @@ final class HomeViewModel {
         case .forgottenFavorites: return .forgottenFavorites(items: filteredItems)
         case .homePageSection(let sectionData, let index):
             let filteredSectionItems = sectionData.items.filter { item in
-                if case .song(let s) = item, disliked.contains(s.videoId) || SleepFilter.shared.isSleep(videoId: s.videoId) { return false }
+                switch item {
+                case .podcast, .episode: return false
+                default: break
+                }
+                if case .song(let s) = item, disliked.contains(s.videoId) || (!sleepChip && SleepFilter.shared.isSleep(videoId: s.videoId)) { return false }
                 if HiddenArtists.shared.blocks(item) { return false }
                 if hideExplicit {
                     switch item {

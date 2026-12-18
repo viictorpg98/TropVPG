@@ -38,6 +38,9 @@ struct DownloadSettingsView: View {
 
             Section {
                 SettingsToggleRow("Keep Mix Offline", icon: "icloud.and.arrow.down", isOn: $settings.offlineMixEnabled)
+                if settings.offlineMixEnabled {
+                    SettingsStepperRow("Offline Mix Size", icon: "number", value: mixSizeBinding, in: 10...300, step: 10, format: { "\(Int($0))" })
+                }
             } header: {
                 Text("Offline Mix")
             } footer: {

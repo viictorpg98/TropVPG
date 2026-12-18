@@ -45,6 +45,70 @@ enum SearchParser {
     }
 
     static func parseSearchResults(from json: [String: Any]) -> [SearchSection] {
+        let allSections = rawSections(from: json)
+        let sectionOrder = [
+            "Top result",
+            "Songs",
+            "Albums",
+            "Artists",
+            "Videos",
+            "Playlists",
+            "Podcasts",
+            "Episodes",
+            "Profiles"
+        ]
+
+        let grouped = Dictionary(grouping: allSections, by: { $0.title })
+
+        let merged = grouped.map { key, value in
+            SearchSection(title: key, items: value.flatMap { $0.items })
+        }
+        .sorted {
+            (sectionOrder.firstIndex(of: $0.title) ?? 999) <
+            (sectionOrder.firstIndex(of: $1.title) ?? 999)
+        }
+        return merged
+    }
+
+    /// Las secciones tal cual las manda YouTube Music: en su orden (la tarjeta de mejor resultado primero) y con sus titulos. Solo se juntan las que
+    /// repiten titulo. La pantalla de Buscar usa esta; el resto de la app sigue con `parseSearchResults` (orden fijo).
+    static func parsePage(from json: [String: Any]) -> [SearchSection] {
+        var order: [String] = []
+        var byTitle: [String: [YTItem]] = [:]
+        for section in rawSections(from: json) {
+            if byTitle[section.title] == nil { order.append(section.title) }
+            byTitle[section.title, default: []] += section.items
+        }
+        return order.map { SearchSection(title: $0, items: byTitle[$0] ?? []) }
+    }
+
+    /// Una pagina de una busqueda con filtro (solo canciones, solo albumes...) o su continuacion: todos los elementos y el token de la pagina siguiente.
+    static func parseFilterPage(from json: [String: Any]) -> (items: [YTItem], continuation: String?) {
+        var items: [YTItem] = []
+        var continuation: String?
+        func take(_ shelf: [String: Any]) {
+            for dict in shelf["contents"] as? [[String: Any]] ?? [] {
+                if let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+                   let item = YTItem.fromResponsiveListItem(renderer) {
+                    items.append(item)
+                } else if continuation == nil,
+                          let token = (((dict["continuationItemRenderer"] as? [String: Any])?["continuationEndpoint"] as? [String: Any])?["continuationCommand"] as? [String: Any])?["token"] as? String {
+                    continuation = token
+                }
+            }
+            if continuation == nil,
+               let next = ((shelf["continuations"] as? [[String: Any]])?.first?["nextContinuationData"] as? [String: Any])?["continuation"] as? String {
+                continuation = next
+            }
+        }
+        for sectionDict in sectionListContents(from: json) ?? [] {
+            if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any] { take(shelf) }
+        }
+        if let next = (json["continuationContents"] as? [String: Any])?["musicShelfContinuation"] as? [String: Any] { take(next) }
+        return (items, continuation)
+    }
+
+    private static func rawSections(from json: [String: Any]) -> [SearchSection] {
         guard let list = sectionListContents(from: json) else { return [] }
 
         var allSections: [SearchSection] = []
@@ -112,29 +176,7 @@ enum SearchParser {
                 }
             }
         }
-
-        let sectionOrder = [
-            "Top result",
-            "Songs",
-            "Albums",
-            "Artists",
-            "Videos",
-            "Playlists",
-            "Podcasts",
-            "Episodes",
-            "Profiles"
-        ]
-
-        let grouped = Dictionary(grouping: allSections, by: { $0.title })
-
-        let merged = grouped.map { key, value in
-            SearchSection(title: key, items: value.flatMap { $0.items })
-        }
-        .sorted {
-            (sectionOrder.firstIndex(of: $0.title) ?? 999) <
-            (sectionOrder.firstIndex(of: $1.title) ?? 999)
-        }
-        return merged
+        return allSections
     }
 
     // MARK: - Private

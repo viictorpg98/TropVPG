@@ -24,6 +24,8 @@ final class OfflineMix {
         static let autoIds = "offlineMix.autoIds"
         static let lastRun = "offlineMix.lastRun"
         static let recentlyRemoved = "offlineMix.recentlyRemoved"
+        /// Una vez: la mezcla pasa a elegirse como "Para ti" (antes salia de la mezcla de YouTube) y se vacia la anterior.
+        static let ownAlgorithm = "offlineMix.ownAlgorithm.v1"
     }
 
     /// Como mucho una pasada cada tanto tiempo.
@@ -32,7 +34,8 @@ final class OfflineMix {
     private static let startupDelay: Duration = .seconds(20)
     /// En cada pasada se renueva al menos 1/4 de la mezcla, aunque no se haya escuchado.
     private static let rotationDivisor = 4
-    private static let maxNewPerRun = 40
+    private static let maxNewPerRun = 100
+    private static let maxMixSize = 300
     /// Debajo de esto se consideran "descargas inteligentes".
     private static let lowSpaceBytes: Int64 = 3_000_000_000
     /// Para descargar mas hace falta al menos esto libre.
@@ -102,18 +105,33 @@ final class OfflineMix {
     private func rotateMix() async {
         let settings = SettingsStore.shared
         let manager = DownloadManager.shared
-        let target = min(max(settings.offlineMixSize, 5), 100)
+        let target = min(max(settings.offlineMixSize, 5), Self.maxMixSize)
+        let playingId = NowPlaying.shared.videoId
 
         // Las descargas que quedaron a medias y ya no existen dejan de contar como de la mezcla.
         autoIds = autoIds.filter { manager.isDownloaded(videoId: $0) || manager.isPendingOrActive($0) }
 
-        // Fuentes de variedad: la mezcla nueva de YouTube Music, la guardada, tus Me gusta y tu Top.
-        let fresh = await SonarMix.refreshCache()
-        let cached = SonarMix.cachedMix() ?? []
+        // Una sola vez: la mezcla de antes salia de las recomendaciones de YouTube (que con musica de dormir en el historial traen mas de lo mismo).
+        // Se vacia y se vuelve a llenar con el algoritmo nuevo. Lo que descargaste a mano no se toca.
+        if !UserDefaults.standard.bool(forKey: Keys.ownAlgorithm) {
+            UserDefaults.standard.set(true, forKey: Keys.ownAlgorithm)
+            for id in autoIds where id != playingId {
+                autoIds.remove(id)
+                await manager.delete(videoId: id)
+            }
+        }
+        // Lo que de la mezcla se haya marcado (o detectado) como de dormir despues de bajarlo, fuera.
+        for id in autoIds where id != playingId && SleepFilter.shared.isSleep(videoId: id) {
+            autoIds.remove(id)
+            await manager.delete(videoId: id)
+        }
+
+        // Candidatas: las de "Para ti" (lo que mas escuchas y descubrimiento a partir de eso, sin dormir) y, detras, tus Me gusta.
+        let picked = await ParaTiMix.picks(count: max(target * 2, 60), awaitRadios: true, avoidRecent: false)
         let liked = ((try? await DatabaseService.shared.fetchLikedSongs()) ?? []).toSongItems()
-        let top = ((try? await DatabaseService.shared.fetchTopSongs(limit: 100)) ?? []).toSongItems()
+        var seenCandidates = Set<String>()
         let candidates = filteredCandidates(
-            Self.interleaved([fresh.shuffled(), cached.shuffled(), liked.shuffled(), top.shuffled()]),
+            (picked + liked.shuffled()).filter { seenCandidates.insert($0.videoId).inserted },
             manager: manager,
             hideExplicit: settings.hideExplicit
         )
@@ -140,7 +158,6 @@ final class OfflineMix {
         // hay con que sustituirlo: nunca se vacia la mezcla por no encontrar canciones nuevas.
         let removeCount = min(orderedForRemoval.count, max(excess, addCount - free))
 
-        let playingId = NowPlaying.shared.videoId
         var removed = 0
         for id in orderedForRemoval.prefix(removeCount) where id != playingId {
             autoIds.remove(id)

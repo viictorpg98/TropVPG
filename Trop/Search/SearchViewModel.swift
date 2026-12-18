@@ -7,6 +7,7 @@
 
 import Foundation
 import SwiftUI
+import SwiftyTube
 
 /// Result ordering for the search screen.
 enum SearchSort: String, CaseIterable {
@@ -73,8 +74,110 @@ final class SearchViewModel {
 
     // MARK: - Filtering & sorting
 
-    var selectedSectionFilter: String?
+    var selectedSectionFilter: String? {
+        didSet {
+            guard selectedSectionFilter != oldValue else { return }
+            startFilterIfNeeded()
+        }
+    }
     var isShowingLibrary = false
+
+    // MARK: - Busqueda con filtro (Canciones, Albumes...): pide a YouTube Music SOLO ese tipo, con todas sus paginas
+
+    struct FilterPage {
+        var items: [YTItem] = []
+        var continuation: String?
+        var isLoading = false
+        var loaded = false
+    }
+
+    private(set) var filterPages: [String: FilterPage] = [:]
+    @ObservationIgnored private var filterTasks: [String: Task<Void, Never>] = [:]
+
+    static func searchFilter(for title: String) -> YouTubeMusicSearchFilter? {
+        switch title {
+        case "Songs": return .songs
+        case "Videos": return .videos
+        case "Albums": return .albums
+        case "Artists": return .artists
+        case "Playlists", "Featured playlists", "Community playlists": return .playlists
+        case "Podcasts": return .podcasts
+        case "Episodes": return .episodes
+        default: return nil
+        }
+    }
+
+    /// "Featured playlists" y "Community playlists" son la misma pestana: Playlists.
+    static func canonicalFilterTitle(_ title: String) -> String {
+        title == "Featured playlists" || title == "Community playlists" ? "Playlists" : title
+    }
+
+    private static func filterKey(_ title: String) -> String { canonicalFilterTitle(title) }
+
+    /// `true` con una pestana elegida que se pide a YouTube (no con la de Biblioteca ni con una seccion sin filtro).
+    var isNetworkFilterActive: Bool {
+        guard !isShowingLibrary, let title = selectedSectionFilter else { return false }
+        return Self.searchFilter(for: title) != nil
+    }
+
+    var activeFilterIsLoading: Bool {
+        guard isNetworkFilterActive, let title = selectedSectionFilter else { return false }
+        return filterPages[Self.filterKey(title)]?.isLoading ?? false
+    }
+
+    private func startFilterIfNeeded() {
+        guard let title = selectedSectionFilter, !isShowingLibrary, let filter = Self.searchFilter(for: title),
+              !submittedQuery.isEmpty else { return }
+        let key = Self.filterKey(title)
+        if let page = filterPages[key], page.loaded || page.isLoading { return }
+        loadFilterPage(filter, key: key, continuation: nil)
+    }
+
+    /// Al llegar cerca del final de la lista, la pagina siguiente.
+    func loadMoreIfNeeded(current item: YTItem) {
+        guard isNetworkFilterActive, let title = selectedSectionFilter, let filter = Self.searchFilter(for: title) else { return }
+        let key = Self.filterKey(title)
+        guard let page = filterPages[key], !page.isLoading, let token = page.continuation,
+              let index = page.items.firstIndex(where: { $0.id == item.id }), index >= page.items.count - 6 else { return }
+        loadFilterPage(filter, key: key, continuation: token)
+    }
+
+    private func loadFilterPage(_ filter: YouTubeMusicSearchFilter, key: String, continuation: String?) {
+        let query = submittedQuery
+        var page = filterPages[key] ?? FilterPage()
+        page.isLoading = true
+        filterPages[key] = page
+        filterTasks[key]?.cancel()
+        let params = filter.searchParams()
+        filterTasks[key] = Task { [weak self] in
+            do {
+                let json = try await SearchService.shared.search(query: query, params: params, continuation: continuation)
+                guard let self, query == self.submittedQuery else { return }
+                let parsed = SearchParser.parseFilterPage(from: json)
+                var page = self.filterPages[key] ?? FilterPage()
+                var seen = Set(page.items.map(\.id))
+                page.items += parsed.items.filter { seen.insert($0.id).inserted }
+                page.continuation = parsed.continuation
+                page.isLoading = false
+                page.loaded = true
+                self.filterPages[key] = page
+                PlaybackReport.record("busqueda \"\(query)\": \(key) +\(parsed.items.count) (en total \(page.items.count)), mas paginas: \(parsed.continuation != nil ? "si" : "no")")
+            } catch {
+                guard let self, query == self.submittedQuery else { return }
+                var page = self.filterPages[key] ?? FilterPage()
+                page.isLoading = false
+                if Self.isCancellation(error) {
+                    // Se cancelo (otra busqueda): se podra volver a pedir.
+                    page.loaded = false
+                } else {
+                    page.loaded = true
+                    page.continuation = nil
+                    PlaybackReport.record("busqueda \"\(query)\": \(key) fallo (\(error.localizedDescription))")
+                }
+                self.filterPages[key] = page
+            }
+        }
+    }
 
     /// Active result ordering (persisted).
     var sort: SearchSort {
@@ -131,19 +234,16 @@ final class SearchViewModel {
     static let displayOrder = ["Songs", "Albums", "Artists", "Videos", "Playlists", "Podcasts", "Episodes"]
 
     var availableFilters: [String] {
-        var filters = ["Library"]
         let titles = Set(results.map(\.title))
-        filters.append(contentsOf: Self.displayOrder.filter { titles.contains($0) })
-        return filters
+        // Las pestanas de siempre salen siempre (cada una pide a YouTube todo lo de su tipo); Podcasts y Episodios, solo si aparecen.
+        return ["Library", "Songs", "Videos", "Albums", "Artists", "Playlists"] + ["Podcasts", "Episodes"].filter { titles.contains($0) }
     }
 
     /// Results ordered for display, with the active sort applied to
     /// Songs/Videos (and Albums for Date Released).
     var displaySections: [SearchSection] {
-        let ordered = Self.displayOrder.compactMap { title in
-            results.first { $0.title == title }
-        } + results.filter { !Self.displayOrder.contains($0.title) }
-        return ordered.map { section in
+        // En el orden en que YouTube las manda (el mejor resultado primero).
+        results.map { section in
             SearchSection(title: section.title, items: sortedItems(section))
         }
     }
@@ -153,6 +253,15 @@ final class SearchViewModel {
             return librarySections
         }
         guard let filter = selectedSectionFilter else { return displaySections }
+        if Self.searchFilter(for: filter) != nil {
+            let title = Self.canonicalFilterTitle(filter)
+            let own = filterPages[Self.filterKey(filter)]?.items ?? []
+            // Hasta que llega la pagina del filtro (o si no llega), lo que ya habia de ese tipo en el resumen.
+            let items = own.isEmpty
+                ? results.filter { Self.canonicalFilterTitle($0.title) == title }.flatMap(\.items)
+                : own
+            return [SearchSection(title: title, items: sortedItems(SearchSection(title: title, items: items)))]
+        }
         return displaySections.filter { $0.title == filter }
     }
 
@@ -279,6 +388,7 @@ final class SearchViewModel {
         isShowingLibrary = false
         heroArtist = nil
         heroSongs = []
+        resetFilterPages()
 
         updateHistory(query: query)
         cancelTasks()
@@ -301,7 +411,7 @@ final class SearchViewModel {
                 localPlaylists = local.playlists
             }
 
-            results = SearchParser.parseSearchResults(from: searchRaw)
+            results = SearchParser.parsePage(from: searchRaw)
             selectedSectionFilter = nil
             isShowingLibrary = false
             extractHero()
@@ -371,8 +481,15 @@ final class SearchViewModel {
         isShowingLibrary = false
         heroArtist = nil
         heroSongs = []
+        resetFilterPages()
         error = nil
         phase = .idle
+    }
+
+    private func resetFilterPages() {
+        for task in filterTasks.values { task.cancel() }
+        filterTasks = [:]
+        filterPages = [:]
     }
 
     // MARK: - History

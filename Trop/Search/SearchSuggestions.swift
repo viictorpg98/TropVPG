@@ -51,15 +51,21 @@ enum SearchSuggestionService {
         return Array(found.prefix(8))
     }
 
-    /// La primera cancion (no video) que YouTube Music devuelve para lo escrito.
-    static func topSong(for query: String) async -> SongItem? {
+    /// El "mejor resultado" que YouTube Music da para lo escrito, sea cancion, artista, album o lista. Si es una cancion se usa la de la seccion Songs (la tarjeta no trae
+    /// el artista). Sin tarjeta, la primera cancion.
+    static func topItem(for query: String) async -> YTItem? {
         guard let json = try? await InnerTubeClient.tropShared.search(query: query, params: nil, client: .webRemix) else { return nil }
-        for section in SearchParser.parseSearchResults(from: json) where section.title == "Songs" {
-            for item in section.items {
-                if case .song(let song) = item { return song }
+        let songs = SearchParser.parseSearchResults(from: json)
+            .filter { $0.title == "Songs" }
+            .flatMap(\.items)
+        if let top = SearchParser.topResult(from: json) {
+            if case .song(let card) = top,
+               let full = songs.first(where: { $0.videoId == card.videoId }) {
+                return full
             }
+            return top
         }
-        return nil
+        return songs.first
     }
 }
 
@@ -67,7 +73,9 @@ enum SearchSuggestionService {
 @Observable
 final class SearchSuggestionsModel {
     private(set) var items: [String] = []
-    private(set) var topSong: SongItem?
+    private(set) var topItem: YTItem?
+    /// Mientras llega el mejor resultado el hueco se reserva (si no, las sugerencias se mueven al llegar y se pulsa lo que no es).
+    private(set) var isLoadingTop = false
     @ObservationIgnored private var task: Task<Void, Never>?
 
     /// Se llama cada vez que cambia el texto: espera un momento por si se sigue escribiendo.
@@ -76,9 +84,11 @@ final class SearchSuggestionsModel {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2, NetworkMonitor.shared.hasConnection else {
             items = []
-            topSong = nil
+            topItem = nil
+            isLoadingTop = false
             return
         }
+        isLoadingTop = true
         task = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled else { return }
@@ -88,9 +98,10 @@ final class SearchSuggestionsModel {
             // El mejor resultado cuesta mas: se pide un poco despues, sin retrasar las sugerencias.
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            let song = await SearchSuggestionService.topSong(for: query)
+            let top = await SearchSuggestionService.topItem(for: query)
             guard !Task.isCancelled else { return }
-            self?.topSong = song
+            self?.topItem = top
+            self?.isLoadingTop = false
         }
     }
 }

@@ -23,7 +23,16 @@ actor PersonalizationService {
 
     // MARK: - Phase 1: Local sections (fast, load immediately)
 
+    /// Las ultimas Selecciones rapidas (para refrescar sus datos sin elegir otras).
+    private var lastQuickPicks: [SongItem] = []
+
+    /// Con el algoritmo de "Para ti" (lo que mas escuchas y descubrimiento, sin dormir). Sin historial todavia: tus "Me gusta" al azar, como antes.
     func buildQuickPicks(limit: Int = 12) async -> HomeSection {
+        let own = await ParaTiMix.picks(count: max(limit, 1), awaitRadios: false, avoidRecent: true)
+        if own.count >= 5 {
+            lastQuickPicks = own
+            return .quickPicks(items: own.map { YTItem.song($0) })
+        }
         guard let songs = try? await db.fetchLikedSongs(), !songs.isEmpty else {
             return .quickPicks(items: [])
         }
@@ -40,6 +49,11 @@ actor PersonalizationService {
 
     /// Las mismas canciones de Selecciones rapidas (sin elegir otras al azar), con los datos que se hayan completado despues.
     func buildQuickPicks(ids: [String]) async -> HomeSection {
+        if !lastQuickPicks.isEmpty {
+            let byOwnId = Dictionary(lastQuickPicks.map { ($0.videoId, $0) }, uniquingKeysWith: { first, _ in first })
+            let ordered = ids.compactMap { byOwnId[$0] }
+            if !ordered.isEmpty { return .quickPicks(items: ordered.map { YTItem.song($0) }) }
+        }
         guard let songs = try? await db.fetchLikedSongs(), !songs.isEmpty else {
             return .quickPicks(items: [])
         }
