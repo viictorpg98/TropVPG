@@ -2,12 +2,14 @@
 //  RadioScreenView.swift
 //  Trop
 //
-//  La pestaña "Radio" (entre Inicio y Biblioteca), con el lenguaje del resto de la app (fondo del sistema, tipografia del sistema, capsulas grises, un solo color vivo: el rojo de
-//  "en el aire") y una estructura de estudio en directo: la pastilla "en el aire", el dial con la frecuencia como protagonista, los dos locutores en ventanas de estudio
-//  (el que habla se ilumina y el otro se apaga), los subtitulos en un bocadillo que señala a quien habla, el programa (ahora / luego), tus ultimas peticiones y, fijos encima
-//  del mini reproductor, los botones para pedir musica por voz o parar la radio. El color de la portada de lo que suena tiñe la parte de arriba. El gasto del dia es un
-//  indicador pequeño; los ajustes estan detras del boton de arriba a la derecha. Las animaciones solo corren con la pestaña a la vista y sin "Reducir movimiento"; el dial y
-//  los medidores se mueven solo mientras alguien habla.
+//  La pestaña "Radio" (entre Inicio y Biblioteca), con el lenguaje del resto de la app (fondo del sistema, tipografia del sistema, capsulas y tarjetas grises, el color de
+//  acento de la app y el rojo de "en el aire") y SIN scroll: todo cabe en una pantalla, con cada pieza a su tamaño natural (nada se estira para rellenar). Los bloques de
+//  abajo se recortan solos si el movil es pequeño (ViewThatFits: se quita lo menos importante hasta que cabe).
+//
+//  Apagada: "Sónar FM para ti", el campo para pedir escribiendo, las sugerencias, tus ultimas peticiones y "Tu programa" (las secciones y "Solo musica" a un toque).
+//  En el aire: la pastilla roja, lo que suena y lo que viene luego, los subtitulos (quien habla y lo que dice), "Ha sonado" (las ultimas canciones, con corazon) y
+//  "Cambiar ambiente". Fijos encima del mini reproductor, los botones para parar, escribir o pedir por voz. El gasto del dia es un indicador pequeño; los ajustes
+//  estan detras del boton de arriba a la derecha.
 //
 
 import SwiftUI
@@ -35,14 +37,16 @@ struct RadioScreenView: View {
     @Environment(MiniPlayerScrollState.self) private var miniScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var router = AppRouter.shared
+    @ObservedObject private var likeStore = LikeStore.shared
     private let radio = RadioSession.shared
     private let np = NowPlaying.shared
     @State private var recents = RadioRecents.all
     @State private var voiceBlocked = RadioVoice.exhaustedForDay
     @State private var showSettings = false
     @State private var visible = false
-    @ScaledMetric(relativeTo: .largeTitle) private var frequencySize: CGFloat = 46
+    @ScaledMetric(relativeTo: .title3) private var subtitleHeight: CGFloat = 104
     @AppStorage(RadioSettings.sectionsKey) private var sectionsOn = true
+    @AppStorage(RadioSettings.sectionsOffKey) private var sectionsOff = ""
     @AppStorage(RadioSettings.musicOnlyKey) private var musicOnly = false
     @State private var suggestions: [String] = []
     @State private var showVibeAlert = false
@@ -56,30 +60,45 @@ struct RadioScreenView: View {
         NavigationStack(path: $router.radioPath) {
             ZStack(alignment: .top) {
                 background
-                ScrollView {
-                    VStack(spacing: 18) {
-                        header
-                        dialBlock
-                        hostsRow
-                        bubble
-                        rundown
-                        if !radio.isActive { startBlock }
-                        if !recents.isEmpty { recentsBlock }
+                VStack(spacing: 12) {
+                    header
+                    if radio.isActive {
+                        nowPlayingRow
+                        subtitles
+                        // Lo de abajo se recorta solo si no cabe: primero "Ha sonado" (de 3 a 0 canciones) y, como ultimo recurso, los chips de ambiente.
+                        ViewThatFits(in: .vertical) {
+                            activeExtras(songs: 3, chips: true)
+                            activeExtras(songs: 2, chips: true)
+                            activeExtras(songs: 1, chips: true)
+                            activeExtras(songs: 0, chips: true)
+                            activeExtras(songs: 0, chips: false)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    } else {
+                        // Lo que se escribe va fuera del ViewThatFits: si cambiara de variante al salir el teclado, el campo perderia el foco.
+                        startBlock
+                        ViewThatFits(in: .vertical) {
+                            idleExtras(recentsOn: true, programOn: true, suggestionCount: 3)
+                            idleExtras(recentsOn: false, programOn: true, suggestionCount: 3)
+                            idleExtras(recentsOn: false, programOn: true, suggestionCount: 2)
+                            idleExtras(recentsOn: false, programOn: false, suggestionCount: 2)
+                            idleExtras(recentsOn: false, programOn: false, suggestionCount: 1)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            // Los botones quedan fijos justo encima del mini reproductor (que el sistema NO cuenta como zona segura: de ahi el margen).
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                controls
                     .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 12)
-                }
-                // El hueco del final lo deja el inset de abajo (los botones), que ya cuenta con el mini reproductor.
-                .miniPlayerTracksScroll(reservesBottom: false)
-                // Los botones quedan fijos justo encima del mini reproductor (que el sistema NO cuenta como zona segura: de ahi el margen).
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    controls
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 8 + miniScroll.insetHeight)
-                        .background(Color(.systemBackground).opacity(0.92))
-                }
+                    .padding(.top, 8)
+                    .padding(.bottom, 8 + miniScroll.insetHeight)
+                    .background(Color(.systemBackground).opacity(0.92))
             }
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
@@ -107,25 +126,27 @@ struct RadioScreenView: View {
 
     // MARK: - Fondo y cabecera
 
-    /// El color de la portada de lo que suena, suave, arriba (solo con la radio en el aire).
+    /// Con la radio en el aire, una franja suave del color de acento de la app arriba.
     private var background: some View {
-        let tint = radio.isActive ? (np.dominantColors.first ?? Color.clear) : Color.clear
-        return ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
             Color(.systemBackground)
-            LinearGradient(colors: [tint.opacity(0.45), Color.clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 460)
+            LinearGradient(
+                colors: [settings.accentColor.opacity(radio.isActive ? 0.22 : 0), Color.clear],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: 260)
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.8), value: np.videoId)
+        .animation(.easeInOut(duration: 0.6), value: radio.isActive)
     }
 
-    /// En el aire: la pastilla roja. Apagada: el titulo de siempre. A la derecha, el indicador de gasto y los ajustes.
+    /// En el aire: la pastilla roja con la frecuencia. Apagada: el titulo de siempre. A la derecha, el indicador de gasto y los ajustes.
     private var header: some View {
         HStack(spacing: 10) {
             if radio.isActive {
                 HStack(spacing: 6) {
                     OnAirDot(pulsing: animate)
-                    Text("On the Air")
+                    Text(verbatim: NSLocalizedString("On the Air", comment: "") + " · " + String(format: "%.1f", radio.frequency))
                         .font(.caption.weight(.bold))
                         .textCase(.uppercase)
                         .foregroundStyle(Color.red)
@@ -155,64 +176,81 @@ struct RadioScreenView: View {
         .padding(.top, 4)
     }
 
-    // MARK: - El dial: la frecuencia manda
+    // MARK: - En el aire
 
-    private var dialBlock: some View {
-        VStack(spacing: 0) {
-            RadioDialView(
-                frequency: radio.frequency, active: radio.isActive, tuning: radio.isStarting && !reduceMotion,
-                alive: animate && radio.speakingHost != nil, ink: .primary, needleColor: .red, height: 124
-            )
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: frequencyText)
-                    .font(.system(size: frequencySize, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(radio.isActive ? Color.primary : Color.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(verbatim: "FM · Sónar")
-                    .font(.subheadline.weight(.medium))
+    /// La portada de lo que suena, su titulo y artista, y que viene luego. Si esta en el aire una seccion, su nombre.
+    private var nowPlayingRow: some View {
+        HStack(spacing: 12) {
+            artwork
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                if let kind = radio.airingSection {
+                    Label(LocalizedStringKey(kind.displayKey), systemImage: kind.icon)
+                        .font(.headline)
+                        .lineLimit(1)
+                } else {
+                    Text(verbatim: np.title.isEmpty ? "—" : np.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                Text(verbatim: nowSubline)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            .padding(.top, -2)
+            Spacer(minLength: 0)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: radio.isActive ? frequencyText + " FM · Sónar" : "Sónar FM"))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
-    private var frequencyText: String {
-        radio.isActive ? String(format: "%.1f", radio.frequency) : "--.-"
-    }
-
-    // MARK: - Los locutores y sus subtitulos
-
-    private var hostsRow: some View {
-        HStack(spacing: 22) {
-            hostWindow(name: "Pitirre", title: "El Pitirre")
-            hostWindow(name: "Chuleta", title: "La Chuleta")
+    @ViewBuilder private var artwork: some View {
+        if let image = np.thumbnailUIImage {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            Rectangle().fill(Color(.systemGray5))
         }
     }
 
-    /// Si habla un oyente (nota de voz), los dos locutores se apagan.
-    private func hostWindow(name: String, title: String) -> some View {
-        RadioStudioWindow(
-            name: name, title: title, speaking: radio.speakingHost == name,
-            dimmed: radio.speakingHost != nil && radio.speakingHost != name, animated: animate
-        )
+    /// El artista y, si hay secciones, la proxima ("Luego: Rincon deportivo").
+    private var nowSubline: String {
+        var parts: [String] = []
+        if radio.airingSection == nil, !np.artist.isEmpty { parts.append(np.artist) }
+        if sectionsOn, !RadioSettings.enabledSections.isEmpty {
+            let name = NSLocalizedString(radio.nextSectionKind.displayKey, comment: "")
+            parts.append(String(format: NSLocalizedString("Next: %@", comment: ""), name))
+        }
+        if parts.isEmpty { parts.append("Sónar FM") }
+        return parts.joined(separator: " · ")
     }
 
-    /// Los subtitulos: lo que dice ahora quien habla (con la cola del bocadillo apuntando a su ventana). Sin voz, la ultima frase, la peticion en curso o el estado de la radio.
-    private var bubble: some View {
-        RadioBubble(
-            label: bubbleLabel, icon: radio.speakingHost == nil ? radio.airingSection?.icon : nil, live: radio.speakingHost != nil,
-            text: captionText, strong: !radio.speakingText.isEmpty, tail: bubbleTail
-        )
-    }
-
-    private var bubbleTail: RadioBubble.Tail {
-        if radio.speakingHost == "Pitirre" { return .leading }
-        if radio.speakingHost == "Chuleta" { return .trailing }
-        return .none
+    /// Los subtitulos: quien habla (o la seccion) y lo que dice, grande y con altura fija para que lo de abajo no se mueva con cada frase. Sin voz, la ultima frase
+    /// (atenuada), la peticion en curso o el estado de la radio.
+    private var subtitles: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !bubbleLabel.isEmpty {
+                HStack(spacing: 6) {
+                    if radio.speakingHost == nil, let kind = radio.airingSection {
+                        Image(systemName: kind.icon)
+                    }
+                    Text(verbatim: bubbleLabel)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(radio.speakingHost != nil ? settings.accentColor : Color.secondary)
+            }
+            Text(verbatim: captionText)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(!radio.speakingText.isEmpty ? Color.primary : Color.secondary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(4)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                .animation(.easeInOut(duration: 0.25), value: captionText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: subtitleHeight + 20, alignment: .topLeading)
+        .padding(.top, 2)
     }
 
     private var bubbleLabel: String {
@@ -235,37 +273,84 @@ struct RadioScreenView: View {
         return statusText
     }
 
-    // MARK: - El programa: ahora y luego
-
-    @ViewBuilder private var rundown: some View {
-        if radio.isActive {
-            VStack(alignment: .leading, spacing: 8) {
-                RadioRundownRow(tag: "Rundown Now", text: nowText)
-                if sectionsOn, !RadioSettings.enabledSections.isEmpty {
-                    RadioRundownRow(tag: "Rundown Next", text: nextText)
+    /// Lo que se recorta si no cabe: las ultimas canciones y los chips para cambiar de ambiente.
+    private func activeExtras(songs: Int, chips: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            let played = Array(radio.recentSongs.prefix(songs))
+            if !played.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    sectionLabel("Just Played")
+                    ForEach(played, id: \.videoId) { song in
+                        playedRow(song)
+                    }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.08)))
+            if chips {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionLabel("Change Vibe")
+                    vibeChips
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sectionLabel(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    /// Una cancion que ya ha sonado en esta emision, con el corazon para guardarla.
+    private func playedRow(_ song: SongItem) -> some View {
+        let liked = likeStore.isLiked(videoId: song.videoId)
+        return HStack(spacing: 10) {
+            AsyncImageView(url: AudioCounterpartStore.shared.thumbnailURL(for: song))
+                .frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: song.title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                Text(verbatim: song.artistNamesDisplay)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task { await likeStore.toggle(song: song) }
+            } label: {
+                Image(systemName: liked ? "heart.fill" : "heart")
+                    .font(.title3)
+                    .foregroundStyle(liked ? settings.accentColor : Color.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Like"))
+        }
+        .frame(height: 44)
+    }
+
+    /// Cambiar de ambiente sin parar la radio: otro al azar, las sugerencias y "Solo musica".
+    private var vibeChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(NSLocalizedString("Another Vibe", comment: ""), icon: "shuffle") { anotherVibe() }
+                ForEach(suggestions.prefix(3), id: \.self) { text in
+                    recentChip(text)
+                }
+                chip(NSLocalizedString("Music Only", comment: ""), icon: "speaker.slash", on: musicOnly) { musicOnly.toggle() }
+            }
         }
     }
 
-    /// Lo que esta en el aire: la seccion o la cancion.
-    private var nowText: String {
-        if let kind = radio.airingSection { return NSLocalizedString(kind.displayKey, comment: "") }
-        if np.title.isEmpty { return "—" }
-        return np.artist.isEmpty ? np.title : np.title + " · " + np.artist
-    }
-
-    /// La proxima seccion y cuantos comentarios faltan (el orden es al azar).
-    private var nextText: String {
-        let name = NSLocalizedString(radio.nextSectionKind.displayKey, comment: "")
-        let wait = radio.commentsUntilSection == 0
-            ? NSLocalizedString("Coming up next", comment: "")
-            : String(format: NSLocalizedString("In %d comments", comment: ""), radio.commentsUntilSection)
-        return name + " · " + wait
+    private func anotherVibe() {
+        let current = radio.currentSummary
+        let options = suggestions.isEmpty ? RadioPlanner.suggestions(artists: []) : suggestions
+        changeVibe(options.filter { $0 != current }.randomElement() ?? options.randomElement())
     }
 
     // MARK: - Botones y peticiones
@@ -288,17 +373,6 @@ struct RadioScreenView: View {
                 .buttonStyle(.plain)
                 .disabled(radio.isStarting)
                 .accessibilityLabel(Text("Type a Vibe…"))
-                Menu {
-                    vibeMenu
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.title3)
-                        .frame(width: 52, height: 52)
-                        .background(Circle().fill(Color(.systemGray5)))
-                        .foregroundStyle(Color.primary)
-                }
-                .disabled(radio.isStarting)
-                .accessibilityLabel(Text("Change Vibe"))
                 Button {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     changeVibe(nil)
@@ -317,7 +391,7 @@ struct RadioScreenView: View {
         .opacity(radio.isStarting ? 0.6 : 1)
     }
 
-    /// Parar: capsula gris con el cuadrado rojo. Pedir musica (radio apagada): capsula con el color de acento de la app.
+    /// Parar: capsula gris con el cuadrado rojo. Pedir musica por voz (radio apagada): capsula gris con el microfono (el boton de acento es "Sónar FM para ti").
     private var mainLabel: some View {
         HStack(spacing: 10) {
             if radio.isActive {
@@ -326,59 +400,21 @@ struct RadioScreenView: View {
                     .frame(width: 11, height: 11)
             } else {
                 Image(systemName: "mic.fill")
+                    .foregroundStyle(settings.accentColor)
             }
             Text(LocalizedStringKey(radio.isActive ? "Stop the Radio" : "Ask for Music"))
                 .font(.headline)
         }
         .frame(maxWidth: .infinity, minHeight: 52)
-        .background(Capsule().fill(radio.isActive ? Color(.systemGray5) : settings.accentColor))
-        .foregroundColor(radio.isActive ? .primary : settings.accentOnColor)
+        .background(Capsule().fill(Color(.systemGray5)))
+        .foregroundColor(.primary)
     }
 
-    private var recentsBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Recent Requests")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(recents, id: \.self) { text in
-                        recentChip(text)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    // MARK: - Apagada
 
-    private func recentChip(_ text: String) -> some View {
-        Button {
-            guard !radio.isStarting else { return }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            if radio.isActive {
-                changeVibe(text)
-            } else {
-                Task { await radio.begin(request: text) }
-            }
-        } label: {
-            Text(verbatim: text)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
-                .lineLimit(1)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(Color(.systemGray5)))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Empezar y cambiar de ambiente
-
-    /// Radio apagada: "Sónar FM para ti" de un toque y tres ideas para empezar.
+    /// Radio apagada: "Sónar FM para ti" de un toque y el campo para pedir escribiendo (fijos; no cambian de variante).
     private var startBlock: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 guard !radio.isStarting else { return }
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -386,13 +422,12 @@ struct RadioScreenView: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "sparkles")
-                        .foregroundStyle(settings.accentColor)
                     Text("Sónar FM for You")
                         .font(.headline)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(Color(.systemGray5)))
-                .foregroundColor(.primary)
+                .background(Capsule().fill(settings.accentColor))
+                .foregroundColor(settings.accentOnColor)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -418,49 +453,148 @@ struct RadioScreenView: View {
             .frame(minHeight: 48)
             .background(Capsule().fill(Color(.systemGray5)))
             .opacity(radio.isStarting ? 0.6 : 1)
-            if !suggestions.isEmpty {
-                Text("Suggestions")
+            if showsStatus {
+                Text(verbatim: statusText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(suggestions, id: \.self) { text in
-                            recentChip(text)
-                        }
-                    }
-                }
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// El menu de la radio en el aire: otro ambiente al azar, escribir uno, las tres ideas y "Solo musica".
-    @ViewBuilder private var vibeMenu: some View {
-        Button {
-            let current = radio.currentSummary
-            let options = suggestions.isEmpty ? RadioPlanner.suggestions(artists: []) : suggestions
-            changeVibe(options.filter { $0 != current }.randomElement() ?? options.randomElement())
-        } label: {
-            Label("Another Vibe", systemImage: "shuffle")
+    /// Solo se escribe una linea de estado cuando pasa algo (preparando, sin configurar o sin voz); si no, no ocupa sitio.
+    private var showsStatus: Bool {
+        radio.isStarting || voiceBlocked || !RadioSettings.isConfigured
+    }
+
+    /// Lo que se recorta si no cabe: las sugerencias (3, 2 o 1), las peticiones recientes y "Tu programa".
+    private func idleExtras(recentsOn: Bool, programOn: Bool, suggestionCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            let ideas = Array(suggestions.prefix(suggestionCount))
+            if !ideas.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    sectionLabel("Suggestions")
+                    ForEach(ideas, id: \.self) { text in
+                        suggestionRow(text)
+                    }
+                }
+            }
+            if recentsOn, !recents.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionLabel("Recent Requests")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(recents, id: \.self) { text in
+                                recentChip(text)
+                            }
+                        }
+                    }
+                }
+            }
+            if programOn { programCard }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func suggestionRow(_ text: String) -> some View {
         Button {
-            showVibeAlert = true
+            startOrChange(text)
         } label: {
-            Label("Type a Vibe…", systemImage: "keyboard")
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(settings.accentColor)
+                Text(verbatim: text)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.systemGray6)))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        if !suggestions.isEmpty {
-            Divider()
-            ForEach(suggestions, id: \.self) { text in
-                Button {
-                    changeVibe(text)
-                } label: {
-                    Text(verbatim: text)
+        .buttonStyle(.plain)
+        .disabled(radio.isStarting)
+    }
+
+    /// "Tu programa": las secciones (un toque las enciende o apaga) y "Solo musica", lo que antes estaba escondido en los ajustes.
+    private var programCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Your Program")
+                    .font(.footnote.weight(.semibold))
+                Spacer(minLength: 8)
+                Text("Music Only")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Toggle("Music Only", isOn: $musicOnly)
+                    .labelsHidden()
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip(NSLocalizedString("Program Sections", comment: ""), icon: "square.grid.2x2", on: sectionsOn) { sectionsOn.toggle() }
+                    ForEach(RadioSectionKind.allCases, id: \.self) { kind in
+                        chip(NSLocalizedString(kind.displayKey, comment: ""), icon: kind.icon, on: sectionIsOn(kind) && sectionsOn) { toggleSection(kind) }
+                            .opacity(sectionsOn ? 1 : 0.5)
+                    }
                 }
             }
         }
-        Divider()
-        Toggle(isOn: $musicOnly) {
-            Label("Music Only", systemImage: "speaker.slash")
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.systemGray6)))
+    }
+
+    private func sectionIsOn(_ kind: RadioSectionKind) -> Bool {
+        !RadioSettings.disabledSections(from: sectionsOff).contains(kind.name)
+    }
+
+    private func toggleSection(_ kind: RadioSectionKind) {
+        var names = RadioSettings.disabledSections(from: sectionsOff)
+        if names.contains(kind.name) { names.remove(kind.name) } else { names.insert(kind.name) }
+        sectionsOff = names.sorted().joined(separator: ",")
+    }
+
+    // MARK: - Chips
+
+    /// Una capsula pulsable; "on" la pinta con el color de acento.
+    private func chip(_ title: String, icon: String? = nil, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.footnote)
+                }
+                Text(verbatim: title)
+                    .lineLimit(1)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundColor(on ? settings.accentColor : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .background(Capsule().fill(on ? settings.accentColor.opacity(0.15) : Color(.systemGray5)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func recentChip(_ text: String) -> some View {
+        chip(text) { startOrChange(text) }
+            .disabled(radio.isStarting)
+    }
+
+    private func startOrChange(_ text: String) {
+        guard !radio.isStarting else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if radio.isActive {
+            changeVibe(text)
+        } else {
+            Task { await radio.begin(request: text) }
         }
     }
 
@@ -572,88 +706,5 @@ struct RadioFuelGauge: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibility))
-    }
-}
-
-/// El bocadillo de los subtitulos: una sola pieza translucida (cuerpo y cola) con una cola que apunta a quien habla.
-struct RadioBubble: View {
-    enum Tail { case none, leading, trailing }
-
-    let label: String
-    let icon: String?
-    let live: Bool
-    let text: String
-    let strong: Bool
-    let tail: Tail
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !label.isEmpty { labelRow }
-            Text(verbatim: text)
-                .font(.body.weight(.medium))
-                .foregroundStyle(strong ? Color.primary : Color.secondary)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.easeInOut(duration: 0.25), value: text)
-        }
-        .padding(.horizontal, 15)
-        .padding(.top, 13 + RadioBubbleShape.tailHeight)
-        .padding(.bottom, 13)
-        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-        .background(RadioBubbleShape(tail: tail).fill(Color.primary.opacity(0.1)))
-    }
-
-    private var labelRow: some View {
-        HStack(spacing: 6) {
-            if let icon {
-                Image(systemName: icon)
-            } else if live {
-                Circle().fill(Color.red).frame(width: 6, height: 6)
-            }
-            Text(verbatim: label)
-                .textCase(.uppercase)
-        }
-        .font(.caption2.weight(.bold))
-        .foregroundStyle(live ? Color.red : Color.secondary)
-    }
-}
-
-/// Cuerpo redondeado con una cola arriba que apunta a la ventana de quien habla: las ventanas miden 112 pt y van separadas 22 pt, centradas.
-struct RadioBubbleShape: Shape {
-    static let tailHeight: CGFloat = 9
-    let tail: RadioBubble.Tail
-
-    func path(in rect: CGRect) -> Path {
-        let body = CGRect(x: rect.minX, y: rect.minY + Self.tailHeight, width: rect.width, height: rect.height - Self.tailHeight)
-        var path = Path(roundedRect: body, cornerRadius: 18, style: .continuous)
-        if tail != .none {
-            let centerX = rect.midX + (tail == .leading ? -67 : 67)
-            path.move(to: CGPoint(x: centerX - 10, y: body.minY + 1))
-            path.addLine(to: CGPoint(x: centerX, y: rect.minY))
-            path.addLine(to: CGPoint(x: centerX + 10, y: body.minY + 1))
-            path.closeSubpath()
-        }
-        return path
-    }
-}
-
-/// Una fila del programa: una etiqueta pequeña (ahora / luego) y lo que es.
-struct RadioRundownRow: View {
-    let tag: LocalizedStringKey
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(tag)
-                .font(.caption2.weight(.semibold))
-                .textCase(.uppercase)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 48, alignment: .leading)
-            Text(verbatim: text)
-                .font(.footnote)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-            Spacer(minLength: 0)
-        }
     }
 }

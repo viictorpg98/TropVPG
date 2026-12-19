@@ -34,6 +34,8 @@ final class RadioSession {
     private(set) var frequency = 98.7
     private(set) var commentsUntilSection = 4
     private(set) var nextSectionKind = RadioSectionKind.noticiero
+    /// Las ultimas canciones que ya han sonado en esta emision (la mas reciente primero), para "Ha sonado" en la pestaña Radio.
+    private(set) var recentSongs: [SongItem] = []
 
     private struct ReadyPiece {
         let kind: RadioPieceKind
@@ -61,6 +63,7 @@ final class RadioSession {
     @ObservationIgnored private var familiar: [SongItem] = []
     @ObservationIgnored private var tasteText = ""
     @ObservationIgnored private var currentId: String?
+    @ObservationIgnored private var currentSong: SongItem?
     @ObservationIgnored private var activatedAt = Date()
     @ObservationIgnored private var matchedOnce = false
     @ObservationIgnored private var transitionCount = 0
@@ -573,6 +576,8 @@ final class RadioSession {
         played = []
         plannedKind = [:]
         currentId = nil
+        currentSong = nil
+        recentSongs = []
         lastText = ""
         lastHost = nil
         transitionCount = 0
@@ -617,6 +622,8 @@ final class RadioSession {
         lastText = ""
         lastHost = nil
         airingSection = nil
+        currentSong = nil
+        recentSongs = []
         cancelBreak(resume: true)
         cancelSpeech()
         setHold(false)
@@ -856,6 +863,13 @@ final class RadioSession {
 
     private func songChanged(to id: String, song: SongItem) {
         currentId = id
+        // La que acaba de dejar de sonar pasa a "Ha sonado" (no si es la misma con otra version de audio).
+        if let previous = currentSong, RadioBlocklist.key(for: previous) != RadioBlocklist.key(for: song) {
+            recentSongs.removeAll { RadioBlocklist.key(for: $0) == RadioBlocklist.key(for: previous) }
+            recentSongs.insert(previous, at: 0)
+            if recentSongs.count > 5 { recentSongs.removeLast(recentSongs.count - 5) }
+        }
+        currentSong = song
         RadioDiary.recordPlay(song)
         // Un corte en marcha se acaba si cambia la cancion por tu mano (o si la radio ya la dejo pausada); solo la siguiente que llega sola, mientras la
         // saliente aun se funde, se deja a `runBreak`.
