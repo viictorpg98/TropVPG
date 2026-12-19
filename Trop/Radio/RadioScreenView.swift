@@ -65,29 +65,11 @@ struct RadioScreenView: View {
                     if radio.isActive {
                         nowPlayingRow
                         subtitles
-                        // Lo de abajo se recorta solo si no cabe, empezando por lo ultimo: "Tu programa", "Cambiar ambiente", "Ha sonado" y, al final, "A continuacion".
-                        ViewThatFits(in: .vertical) {
-                            activeExtras(next: 3, songs: 3, chips: true, program: true)
-                            activeExtras(next: 3, songs: 2, chips: true, program: true)
-                            activeExtras(next: 3, songs: 1, chips: true, program: true)
-                            activeExtras(next: 3, songs: 0, chips: true, program: true)
-                            activeExtras(next: 3, songs: 0, chips: true, program: false)
-                            activeExtras(next: 3, songs: 0, chips: false, program: false)
-                            activeExtras(next: 2, songs: 0, chips: false, program: false)
-                            activeExtras(next: 1, songs: 0, chips: false, program: false)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        activeBottom
                     } else {
                         // Lo que se escribe va fuera del ViewThatFits: si cambiara de variante al salir el teclado, el campo perderia el foco.
                         startBlock
-                        ViewThatFits(in: .vertical) {
-                            idleExtras(recentsOn: true, programOn: true, suggestionCount: 3)
-                            idleExtras(recentsOn: false, programOn: true, suggestionCount: 3)
-                            idleExtras(recentsOn: false, programOn: true, suggestionCount: 2)
-                            idleExtras(recentsOn: false, programOn: false, suggestionCount: 2)
-                            idleExtras(recentsOn: false, programOn: false, suggestionCount: 1)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        idleBottom
                     }
                 }
                 .padding(.horizontal, 16)
@@ -125,6 +107,41 @@ struct RadioScreenView: View {
                 Button("Cancel", role: .cancel) { vibeText = "" }
             }
         }
+    }
+
+    // MARK: - Lo de abajo (con el tipo borrado)
+
+    // OJO: estas zonas devuelven AnyView a proposito. Sin borrar el tipo, el tipo de `body` (8 variantes de ViewThatFits con "Tu programa", chips y filas dentro de otros genericos)
+    // se anida tanto que Swift desborda la pila al resolver su metadata (EXC_BAD_ACCESS en swift_getTypeByMangledName, informe del 2026-12-19). No quitar los AnyView.
+
+    /// Lo de abajo se recorta solo si no cabe, empezando por lo ultimo: "Tu programa", "Cambiar ambiente", "Ha sonado" y, al final, "A continuacion".
+    private var activeBottom: AnyView {
+        AnyView(
+            ViewThatFits(in: .vertical) {
+                activeExtras(next: 3, songs: 3, chips: true, program: true)
+                activeExtras(next: 3, songs: 2, chips: true, program: true)
+                activeExtras(next: 3, songs: 1, chips: true, program: true)
+                activeExtras(next: 3, songs: 0, chips: true, program: true)
+                activeExtras(next: 3, songs: 0, chips: true, program: false)
+                activeExtras(next: 3, songs: 0, chips: false, program: false)
+                activeExtras(next: 2, songs: 0, chips: false, program: false)
+                activeExtras(next: 1, songs: 0, chips: false, program: false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        )
+    }
+
+    private var idleBottom: AnyView {
+        AnyView(
+            ViewThatFits(in: .vertical) {
+                idleExtras(recentsOn: true, programOn: true, suggestionCount: 3)
+                idleExtras(recentsOn: false, programOn: true, suggestionCount: 3)
+                idleExtras(recentsOn: false, programOn: true, suggestionCount: 2)
+                idleExtras(recentsOn: false, programOn: false, suggestionCount: 2)
+                idleExtras(recentsOn: false, programOn: false, suggestionCount: 1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        )
     }
 
     // MARK: - Fondo y cabecera
@@ -230,10 +247,10 @@ struct RadioScreenView: View {
 
     /// Los subtitulos: quien habla (o la seccion) y lo que dice, grande y con altura fija para que lo de abajo no se mueva con cada frase. Sin voz, la ultima frase
     /// (atenuada), la peticion en curso o el estado de la radio.
-    private var subtitles: some View {
-        Group {
+    private var subtitles: AnyView {
+        AnyView(Group {
             if subtitlesWaiting { waitingSubtitles } else { liveSubtitles }
-        }
+        })
     }
 
     /// Nadie ha hablado aun (ni hay seccion en el aire): una linea corta, sin reservar la altura de los subtitulos.
@@ -315,8 +332,8 @@ struct RadioScreenView: View {
     }
 
     /// Lo que se recorta si no cabe: lo que viene, lo que ha sonado, los chips para cambiar de ambiente y "Tu programa".
-    private func activeExtras(next: Int, songs: Int, chips: Bool, program: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func activeExtras(next: Int, songs: Int, chips: Bool, program: Bool) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 12) {
             let coming = Array(upcoming.prefix(next))
             if !coming.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -343,7 +360,7 @@ struct RadioScreenView: View {
             }
             if program { programCard }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading))
     }
 
     private func sectionLabel(_ key: LocalizedStringKey) -> some View {
@@ -414,8 +431,8 @@ struct RadioScreenView: View {
     }
 
     /// Cambiar de ambiente sin parar la radio: otro al azar, las sugerencias y "Solo musica".
-    private var vibeChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+    private var vibeChips: AnyView {
+        AnyView(ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip(NSLocalizedString("Another Vibe", comment: ""), icon: "shuffle") { anotherVibe() }
                 ForEach(suggestions.prefix(3), id: \.self) { text in
@@ -423,7 +440,7 @@ struct RadioScreenView: View {
                 }
                 chip(NSLocalizedString("Music Only", comment: ""), icon: "speaker.slash", on: musicOnly) { musicOnly.toggle() }
             }
-        }
+        })
     }
 
     private func anotherVibe() {
@@ -492,8 +509,8 @@ struct RadioScreenView: View {
     // MARK: - Apagada
 
     /// Radio apagada: "Sónar FM para ti" de un toque y el campo para pedir escribiendo (fijos; no cambian de variante).
-    private var startBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var startBlock: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 10) {
             Button {
                 guard !radio.isStarting else { return }
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -539,7 +556,7 @@ struct RadioScreenView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading))
     }
 
     /// Solo se escribe una linea de estado cuando pasa algo (preparando, sin configurar o sin voz); si no, no ocupa sitio.
@@ -548,8 +565,8 @@ struct RadioScreenView: View {
     }
 
     /// Lo que se recorta si no cabe: las sugerencias (3, 2 o 1), las peticiones recientes y "Tu programa".
-    private func idleExtras(recentsOn: Bool, programOn: Bool, suggestionCount: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func idleExtras(recentsOn: Bool, programOn: Bool, suggestionCount: Int) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 12) {
             let ideas = Array(suggestions.prefix(suggestionCount))
             if !ideas.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -573,7 +590,7 @@ struct RadioScreenView: View {
             }
             if programOn { programCard }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading))
     }
 
     private func suggestionRow(_ text: String) -> some View {
@@ -599,8 +616,8 @@ struct RadioScreenView: View {
     }
 
     /// "Tu programa": las secciones (un toque las enciende o apaga) y "Solo musica", lo que antes estaba escondido en los ajustes.
-    private var programCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var programCard: AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Your Program")
                     .font(.footnote.weight(.semibold))
@@ -623,7 +640,7 @@ struct RadioScreenView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.systemGray6)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.systemGray6))))
     }
 
     private func sectionIsOn(_ kind: RadioSectionKind) -> Bool {
