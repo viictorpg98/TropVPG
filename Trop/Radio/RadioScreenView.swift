@@ -44,7 +44,7 @@ struct RadioScreenView: View {
     @State private var voiceBlocked = RadioVoice.exhaustedForDay
     @State private var showSettings = false
     @State private var visible = false
-    @ScaledMetric(relativeTo: .title3) private var subtitleHeight: CGFloat = 104
+    @ScaledMetric(relativeTo: .title3) private var subtitleHeight: CGFloat = 96
     @AppStorage(RadioSettings.sectionsKey) private var sectionsOn = true
     @AppStorage(RadioSettings.sectionsOffKey) private var sectionsOff = ""
     @AppStorage(RadioSettings.musicOnlyKey) private var musicOnly = false
@@ -65,13 +65,16 @@ struct RadioScreenView: View {
                     if radio.isActive {
                         nowPlayingRow
                         subtitles
-                        // Lo de abajo se recorta solo si no cabe: primero "Ha sonado" (de 3 a 0 canciones) y, como ultimo recurso, los chips de ambiente.
+                        // Lo de abajo se recorta solo si no cabe, empezando por lo ultimo: "Tu programa", "Cambiar ambiente", "Ha sonado" y, al final, "A continuacion".
                         ViewThatFits(in: .vertical) {
-                            activeExtras(songs: 3, chips: true)
-                            activeExtras(songs: 2, chips: true)
-                            activeExtras(songs: 1, chips: true)
-                            activeExtras(songs: 0, chips: true)
-                            activeExtras(songs: 0, chips: false)
+                            activeExtras(next: 3, songs: 3, chips: true, program: true)
+                            activeExtras(next: 3, songs: 2, chips: true, program: true)
+                            activeExtras(next: 3, songs: 1, chips: true, program: true)
+                            activeExtras(next: 3, songs: 0, chips: true, program: true)
+                            activeExtras(next: 3, songs: 0, chips: true, program: false)
+                            activeExtras(next: 3, songs: 0, chips: false, program: false)
+                            activeExtras(next: 2, songs: 0, chips: false, program: false)
+                            activeExtras(next: 1, songs: 0, chips: false, program: false)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     } else {
@@ -228,6 +231,38 @@ struct RadioScreenView: View {
     /// Los subtitulos: quien habla (o la seccion) y lo que dice, grande y con altura fija para que lo de abajo no se mueva con cada frase. Sin voz, la ultima frase
     /// (atenuada), la peticion en curso o el estado de la radio.
     private var subtitles: some View {
+        Group {
+            if subtitlesWaiting { waitingSubtitles } else { liveSubtitles }
+        }
+    }
+
+    /// Nadie ha hablado aun (ni hay seccion en el aire): una linea corta, sin reservar la altura de los subtitulos.
+    private var subtitlesWaiting: Bool {
+        radio.speakingText.isEmpty && radio.lastText.isEmpty && radio.airingSection == nil
+    }
+
+    private var waitingSubtitles: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if musicOnly || RadioSettings.musicOnly {
+                Text(verbatim: captionText)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("The hosts will be on in a moment.")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.secondary)
+                if !radio.currentSummary.isEmpty {
+                    Text(verbatim: String(format: NSLocalizedString("Request: %@", comment: ""), radio.currentSummary))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 2)
+    }
+
+    private var liveSubtitles: some View {
         VStack(alignment: .leading, spacing: 4) {
             if !bubbleLabel.isEmpty {
                 HStack(spacing: 6) {
@@ -273,14 +308,29 @@ struct RadioScreenView: View {
         return statusText
     }
 
-    /// Lo que se recorta si no cabe: las ultimas canciones y los chips para cambiar de ambiente.
-    private func activeExtras(songs: Int, chips: Bool) -> some View {
+    /// Las proximas canciones de la cola de la radio (las que aun no han sonado).
+    private var upcoming: [SongItem] {
+        guard np.queueSongs.indices.contains(np.queueIndex) else { return [] }
+        return Array(np.queueSongs.dropFirst(np.queueIndex + 1).prefix(3))
+    }
+
+    /// Lo que se recorta si no cabe: lo que viene, lo que ha sonado, los chips para cambiar de ambiente y "Tu programa".
+    private func activeExtras(next: Int, songs: Int, chips: Bool, program: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            let coming = Array(upcoming.prefix(next))
+            if !coming.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    sectionLabel("Up Next")
+                    ForEach(Array(coming.enumerated()), id: \.offset) { _, song in
+                        upcomingRow(song)
+                    }
+                }
+            }
             let played = Array(radio.recentSongs.prefix(songs))
             if !played.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     sectionLabel("Just Played")
-                    ForEach(played, id: \.videoId) { song in
+                    ForEach(Array(played.enumerated()), id: \.offset) { _, song in
                         playedRow(song)
                     }
                 }
@@ -291,6 +341,7 @@ struct RadioScreenView: View {
                     vibeChips
                 }
             }
+            if program { programCard }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -301,10 +352,9 @@ struct RadioScreenView: View {
             .foregroundStyle(.secondary)
     }
 
-    /// Una cancion que ya ha sonado en esta emision, con el corazon para guardarla.
-    private func playedRow(_ song: SongItem) -> some View {
-        let liked = likeStore.isLiked(videoId: song.videoId)
-        return HStack(spacing: 10) {
+    /// La portada pequeña con el titulo y el artista de una cancion.
+    private func songLine(_ song: SongItem) -> some View {
+        HStack(spacing: 10) {
             AsyncImageView(url: AudioCounterpartStore.shared.thumbnailURL(for: song))
                 .frame(width: 36, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -317,6 +367,35 @@ struct RadioScreenView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+        }
+    }
+
+    /// Una cancion que viene, con el boton para que no salga en la radio.
+    private func upcomingRow(_ song: SongItem) -> some View {
+        HStack(spacing: 10) {
+            songLine(song)
+            Spacer(minLength: 8)
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                radio.notThisOne(song)
+            } label: {
+                Image(systemName: "minus.circle")
+                    .font(.title3)
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Not on the Radio"))
+        }
+        .frame(height: 44)
+    }
+
+    /// Una cancion que ya ha sonado en esta emision, con el corazon para guardarla.
+    private func playedRow(_ song: SongItem) -> some View {
+        let liked = likeStore.isLiked(videoId: song.videoId)
+        return HStack(spacing: 10) {
+            songLine(song)
             Spacer(minLength: 8)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
