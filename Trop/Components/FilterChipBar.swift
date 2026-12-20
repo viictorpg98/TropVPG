@@ -36,7 +36,7 @@ struct FilterChipBar<Item, ID: Hashable>: View {
                             .padding(.vertical, 8)
                             .background(
                                 Capsule()
-                                    .fill(isSelected(item) ? tint : tint.opacity(0.22))
+                                    .fill(isSelected(item) ? tint : tint.opacity(0.34))
                             )
                             .foregroundColor(isSelected(item) ? .white : .primary)
                     }

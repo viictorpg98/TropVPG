@@ -148,14 +148,17 @@ struct RadioScreenView: View {
 
     /// Con la radio en el aire, el fondo toma el color de la portada que suena (y cambia con cada cancion).
     private var background: some View {
+        // En el aire: el color de la portada. Apagada: un degradado morado y rosa de la paleta (antes era un hueco negro).
         let tint = np.videoId == nil ? settings.accentColor : (np.dominantColors.first ?? settings.accentColor)
         return ZStack(alignment: .top) {
             Color(.systemBackground)
             LinearGradient(
-                colors: [tint.opacity(radio.isActive ? 0.5 : 0), tint.opacity(radio.isActive ? 0.16 : 0), Color.clear],
+                colors: radio.isActive
+                    ? [tint.opacity(0.5), tint.opacity(0.16), Color.clear]
+                    : [SonarPalette.purple.opacity(0.42), SonarPalette.pink.opacity(0.18), Color.clear],
                 startPoint: .top, endPoint: .bottom
             )
-            .frame(height: 560)
+            .frame(height: 620)
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.8), value: radio.isActive)
@@ -523,9 +526,14 @@ struct RadioScreenView: View {
                     Text("Sónar FM for You")
                         .font(.headline)
                 }
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(settings.accentColor))
-                .foregroundColor(settings.accentOnColor)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(
+                    Capsule().fill(LinearGradient(
+                        colors: [SonarPalette.purple, SonarPalette.pink, SonarPalette.coral],
+                        startPoint: .leading, endPoint: .trailing
+                    ))
+                )
+                .foregroundColor(.white)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -600,17 +608,16 @@ struct RadioScreenView: View {
             startOrChange(text)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(settings.accentColor)
+                IconTile(symbol: "sparkles", color: SonarPalette.color(for: text), size: 28)
                 Text(verbatim: text)
                     .font(.subheadline.weight(.medium))
                     .foregroundColor(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.systemGray6)))
+            .padding(.horizontal, 10)
+            .frame(minHeight: 48)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(SonarPalette.color(for: text).opacity(0.16)))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -642,7 +649,7 @@ struct RadioScreenView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.systemGray6))))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SonarPalette.slate.opacity(0.16))))
     }
 
     private func sectionIsOn(_ kind: RadioSectionKind) -> Bool {
@@ -657,7 +664,7 @@ struct RadioScreenView: View {
 
     // MARK: - Chips
 
-    /// Una capsula pulsable; "on" la pinta con el color de acento.
+    /// Una capsula pulsable con su color (sale del texto); "on" la pinta de color pleno y apagada es una pastilla tintada.
     private func chip(_ title: String, icon: String? = nil, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

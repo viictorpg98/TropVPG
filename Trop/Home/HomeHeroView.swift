@@ -11,6 +11,8 @@ import SwiftUI
 struct HomeHeroView: View {
     @ObservedObject private var router = AppRouter.shared
     @State private var starting = false
+    /// "Dormir" abre el chip Dormir del Inicio (el de las canciones de dormir y sus radios), no la lista de la sesion.
+    var onSleep: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 10) {
@@ -20,7 +22,7 @@ struct HomeHeroView: View {
                     Task { _ = await SonarMix.playLiked() }
                 }
                 shortcut("Sleep", symbol: "moon.stars.fill", color: SonarPalette.purple) {
-                    router.homePath.append(DetailRoute.sleep)
+                    onSleep()
                 }
                 shortcut("Radio", symbol: "dot.radiowaves.left.and.right", color: SonarPalette.blue) {
                     router.tabRequest = 4
