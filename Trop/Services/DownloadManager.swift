@@ -40,6 +40,10 @@ final class DownloadManager: ObservableObject {
     nonisolated private static let minimumAudioBytes = 8_192
     /// Descargas simultaneas como maximo: lanzar cientos de golpe satura CPU, memoria y red.
     private static let maxConcurrentDownloads = 3
+    /// La mezcla sin conexion no arranca descargas pegadas: una cada tanto (la ultima rafaga dejo a todos los clientes de YouTube enfriados).
+    private static let mixStartGap: TimeInterval = 3
+    private var nextMixStartAt = Date.distantPast
+    private var lastMixPauseReport = Date.distantPast
 
     private let fileManager = FileManager.default
     private let pathMonitor = NWPathMonitor()
@@ -339,6 +343,12 @@ extension DownloadManager {
         downloads[videoId] = .downloading(0)
         addPending(song)
         defer { removePending(videoId) }
+        // La mezcla sin conexion espera su turno (y a que YouTube deje de rechazarnos) antes de ocupar un hueco: no falla en cadena.
+        if fromOfflineMix, !(await waitForMixTurn(videoId)) {
+            cancelledDownloadIds.remove(videoId)
+            downloads[videoId] = .notStarted
+            return
+        }
         await acquireDownloadSlot()
         defer { releaseDownloadSlot() }
         if cancelledDownloadIds.contains(videoId) {
@@ -485,6 +495,14 @@ extension DownloadManager {
             if downloads[videoId] != .completed {
                 try? fileManager.removeItem(at: fileURL)
             }
+            if fromOfflineMix {
+                // Una descarga automatica que falla no es un error para la persona: se queda sin bajar y la proxima pasada la vuelve a intentar.
+                downloads[videoId] = .notStarted
+                lastReportedProgress.removeValue(forKey: videoId)
+                PlaybackReport.record("mezcla sin conexion: no se pudo bajar \(videoId) (\(error.localizedDescription)); se prueba en la proxima pasada")
+                Log.downloadManager.error("Offline mix download failed \(videoId): \(error.localizedDescription)")
+                return
+            }
             downloads[videoId] = .failed(userFacingDownloadError(error))
             lastReportedProgress.removeValue(forKey: videoId)
             Log.downloadManager.error("Failed download \(videoId): \(error.localizedDescription)")
@@ -539,6 +557,27 @@ extension DownloadManager {
         Log.downloadManager.notice("Resuming \(remaining.count) queued downloads")
         for song in remaining {
             Task { await download(song: song, fromOfflineMix: OfflineMix.shared.isAuto(song.videoId)) }
+        }
+    }
+
+    /// Turno de una descarga de la mezcla: espera mientras todos los clientes estan enfriados y reparte los arranques con un hueco entre ellos.
+    /// Devuelve false si se cancelo mientras esperaba.
+    private func waitForMixTurn(_ videoId: String) async -> Bool {
+        while true {
+            while await PlaybackManager.shared.allClientsCooledDown() {
+                if cancelledDownloadIds.contains(videoId) || Task.isCancelled { return false }
+                if Date().timeIntervalSince(lastMixPauseReport) > 600 {
+                    lastMixPauseReport = Date()
+                    PlaybackReport.record("mezcla sin conexion: todos los clientes de YouTube estan enfriados, las descargas esperan")
+                }
+                try? await Task.sleep(for: .seconds(30))
+            }
+            let now = Date()
+            let start = max(now, nextMixStartAt)
+            nextMixStartAt = start.addingTimeInterval(Self.mixStartGap)
+            if start > now { try? await Task.sleep(for: .seconds(start.timeIntervalSince(now))) }
+            if cancelledDownloadIds.contains(videoId) || Task.isCancelled { return false }
+            if !(await PlaybackManager.shared.allClientsCooledDown()) { return true }
         }
     }
 

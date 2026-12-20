@@ -380,6 +380,16 @@ actor PlaybackManager {
     /// enfriamientos y las exclusiones, como hace Metrolist, que apunta los fallos por red.
     private var networkChangeSeen = Date.distantPast
 
+    /// Verdadero si TODOS los clientes de la cadena estan enfriados (10 min). Quien baja musica por su cuenta (la mezcla sin conexion) espera en vez de
+    /// probar canciones una a una contra clientes que YouTube ya esta rechazando.
+    func allClientsCooledDown() async -> Bool {
+        await resetHealthIfNetworkChanged()
+        let now = Date()
+        clientCooldowns = clientCooldowns.filter { $0.value > now }
+        guard !clientCooldowns.isEmpty else { return false }
+        return SonarClients.chain.filter { $0.isClient }.allSatisfy { clientCooldowns[$0.name] != nil }
+    }
+
     private func resetHealthIfNetworkChanged() async {
         let changedAt = await MainActor.run { NetworkMonitor.shared.lastInterfaceChangeAt }
         guard changedAt > networkChangeSeen else { return }

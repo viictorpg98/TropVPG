@@ -115,6 +115,8 @@ final class RadioSession {
     @ObservationIgnored private var sectionQueue: [RadioSectionKind] = []
     /// "Por que suena": el motivo REAL de algunas canciones (solo en "Sónar FM para ti"), por clave de titulo y artista; `history`: sale de tu historial (solo con "La radio recuerda").
     @ObservationIgnored private var origins: [String: (text: String, history: Bool)] = [:]
+    /// De donde sale cada cancion de la radio con receta (por id): receta, gemini, novedad, radioYT... con "-nueva" o "-resto" si llego en una ampliacion. Solo para el registro.
+    @ObservationIgnored private var sources: [String: String] = [:]
     /// Sube al empezar la radio o al cambiar el ambiente: una ampliacion de la cola que tarda y llega despues ya no vale.
     @ObservationIgnored private var queueEpoch = 0
 
@@ -275,7 +277,9 @@ final class RadioSession {
         let startKey = startSong.map { RadioBlocklist.key(for: $0) }
         let queue = startSong.map { [$0] + built.songs.filter { RadioBlocklist.key(for: $0) != startKey } } ?? built.songs
         report("cola: \(queue.count) canciones, peticiones a YouTube \(built.requests)")
-        SonarLog.queue("radio: cola inicial", queue)
+        var initialSources = built.sources
+        if let startSong { initialSources[startSong.videoId] = "semilla" }
+        SonarLog.queue("radio: cola inicial", queue) { initialSources[$0.videoId] ?? "" }
         RadioMemory.note(queue)
 
         // 5) La musica empieza ya (bajita) y la confirmacion suena por encima.
@@ -285,6 +289,7 @@ final class RadioSession {
             controller.applyPlayerVolume()
         }
         activate(songs: queue, recipe: recipe, familiar: taste.familiar)
+        sources = initialSources
         if let startSong, NowPlaying.shared.videoId == startSong.videoId {
             // La cancion ya suena: no se reinicia, solo se cambia lo que viene detras.
             NowPlaying.shared.queueSongs = queue
@@ -451,7 +456,8 @@ final class RadioSession {
         RadioDiary.recordSession(request: spoken, summary: newRecipe.summary)
         RadioRecents.add(spoken)
         report("cambio de ambiente: \(newRecipe.summary); \(built.songs.count) canciones nuevas detras de la que suena (peticiones a YouTube \(built.requests))")
-        SonarLog.queue("radio: cambio de ambiente", built.songs)
+        sources.merge(built.sources) { _, new in new }
+        SonarLog.queue("radio: cambio de ambiente", built.songs) { built.sources[$0.videoId] ?? "" }
         RadioMemory.note(built.songs)
         topUpRetryAt = .distantPast
         RadioReactions.reset()
@@ -569,6 +575,7 @@ final class RadioSession {
         radioKeys = Set(songs.map { RadioBlocklist.key(for: $0) })
         radioIds = Set(songs.map(\.videoId))
         origins = [:]
+        sources = [:]
         queueEpoch += 1
         pausedTicks = 0
         ready = [:]
@@ -641,6 +648,7 @@ final class RadioSession {
         let key = RadioBlocklist.key(for: song)
         guard radioKeys.contains(key) || radioIds.contains(song.videoId) else { return "" }
         if let origin = origins[key] { return "radio-" + SonarLog.originTag(origin.text) }
+        if let source = sources[song.videoId] { return "radio-" + source }
         return "radio"
     }
 
@@ -1458,7 +1466,9 @@ final class RadioSession {
         radioKeys.formUnion(built.songs.map { RadioBlocklist.key(for: $0) })
         for song in built.songs { radioIds.insert(song.videoId) }
         report("cola ampliada (\(label)): +\(built.songs.count) canciones (peticiones a YouTube \(built.requests))")
-        SonarLog.queue("radio: ampliacion", built.songs)
+        let suffix = label == "tanda nueva" ? "-nueva" : (label == "resto de la tanda" ? "-resto" : "")
+        for song in built.songs { sources[song.videoId] = (built.sources[song.videoId] ?? "otra") + suffix }
+        SonarLog.queue("radio: ampliacion", built.songs) { self.sources[$0.videoId] ?? "" }
         RadioMemory.note(built.songs)
     }
 }

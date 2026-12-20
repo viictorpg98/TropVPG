@@ -37,6 +37,8 @@ struct RadioQueue {
     var pendingSongs: [String] = []
     /// Artistas de los que todavia hay que buscar los lanzamientos recientes (peticiones de novedades).
     var pendingArtists: [String] = []
+    /// De donde sale cada cancion (por id): para el registro y para saber que parte de la cola se salta mas.
+    var sources: [String: String] = [:]
 }
 
 /// Lo que haces con cada cancion de la radio desde que empezo (entera, saltada, me gusta): se le cuenta a Gemini al pedir la siguiente tanda, para que siga por lo que te gusta.
@@ -653,7 +655,12 @@ enum RadioPlanner {
             allowed(song) && song.artists.contains { wanted.contains(HiddenArtists.normalize($0.name)) } && seen.insert(song.videoId).inserted
         }
         let songs = compose(search: searchPool, radio: radioPool, familiar: familiarPool, first: anchorPool)
-        return RadioQueue(songs: songs, requests: requests)
+        var sources: [String: String] = [:]
+        for song in searchPool { sources[song.videoId] = "busqueda" }
+        for song in radioPool { sources[song.videoId] = "radioYT" }
+        for song in familiarPool { sources[song.videoId] = "conocida" }
+        for song in anchorPool { sources[song.videoId] = "receta" }
+        return RadioQueue(songs: songs, requests: requests, sources: sources)
     }
 
     /// Las canciones que encajan con lo pedido: una sola peticion de texto a Gemini con la lista numerada; descarta las que CLARAMENTE no encajan. Si falla, o si
@@ -853,8 +860,10 @@ enum RadioPlanner {
         var requests = 0
         var pendingArtists: [String] = []
         var pendingSongs: [String] = []
+        var sources: [String: String] = [:]
         if recipe.wantsNew, !artists.isEmpty {
             let released = await releaseSongs(of: Array(artists.prefix(5)), seen: &seen, keys: &keys, allowed: allowed)
+            for song in released.songs { sources[song.videoId] = "novedad" }
             collected += released.songs
             requests += released.requests
             pendingArtists = Array(artists.dropFirst(5))
@@ -862,6 +871,7 @@ enum RadioPlanner {
         // Con novedades de verdad suficientes no se mezclan las de memoria del modelo (pueden ser viejas).
         if !(recipe.wantsNew && collected.count >= 8) {
             let resolved = await resolve(entries, seen: &seen, keys: &keys, limit: firstCount ?? Int.max, allowed: allowed)
+            for song in resolved.songs { sources[song.videoId] = "gemini" }
             collected += resolved.songs
             requests += resolved.requests
             pendingSongs = resolved.rest
@@ -884,6 +894,7 @@ enum RadioPlanner {
                 var added = 0
                 for song in radios.songs where allowed(song) && !keys.contains(RadioBlocklist.dedupeKey(for: song)) && seen.insert(song.videoId).inserted {
                     keys.insert(RadioBlocklist.dedupeKey(for: song))
+                    sources[song.videoId] = "radioYT"
                     collected.append(song)
                     added += 1
                     if added >= 15 { break }
@@ -900,7 +911,9 @@ enum RadioPlanner {
         }
         PlaybackReport.record("radio: tanda: \(fresh.count) nuevas para ti y \(stale.count) ya oidas, saltadas o puestas hace poco (solo entran si hacen falta)")
         let songs = fresh + stale.prefix(max(0, 10 - fresh.count))
-        return RadioQueue(songs: songs, requests: requests, pendingSongs: pendingSongs, pendingArtists: pendingArtists)
+        // Las que entran aun estando oidas, saltadas o puestas hace poco se marcan: son las que mas se saltan.
+        for song in stale.prefix(max(0, 10 - fresh.count)) { sources[song.videoId] = (sources[song.videoId] ?? "otra") + "-repetida" }
+        return RadioQueue(songs: songs, requests: requests, pendingSongs: pendingSongs, pendingArtists: pendingArtists, sources: sources)
     }
 
     /// Lo que quedaba por buscar de una tanda, o una tanda nueva de Gemini (`nextBatch`): se busca entero (sin limite de 12) y se devuelve para añadirlo a la cola.
