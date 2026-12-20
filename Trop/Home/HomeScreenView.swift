@@ -45,6 +45,8 @@ struct HomeScreenView: View {
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
             .diagScreen("Inicio")
+            // Al volver al Inicio con el chip Dormir elegido, se vuelve a armar el encendido de la sesion de dormir.
+            .onAppear { SleepSession.shared.sleepChipOpen = viewModel.selectedChip.map(HomeViewModel.isSleepChip) ?? false }
             .onChange(of: pendingRoute) { _, route in
                 if let route {
                     router.homePath.append(route)

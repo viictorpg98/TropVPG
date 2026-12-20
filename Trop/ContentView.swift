@@ -65,6 +65,8 @@ struct ContentView: View {
             let tabName = newValue == 4 ? "Radio" : ["Inicio", "Biblioteca", "Explorar", "Buscar"][min(max(newValue, 0), 3)]
             DiagLog.event("nav", "pestana: \(tabName)", important: true)
             MixFeedbackStore.shared.dismissForActivity()
+            // El chip Dormir solo cuenta con el Inicio a la vista: en otra pestaña lo que se ponga no enciende la sesion de dormir.
+            if newValue != 0 { SleepSession.shared.sleepChipOpen = false }
             AppRouter.shared.selectedTabIndex = newValue
             if newValue == 3 { AppRouter.shared.previousTabIndex = oldValue }
         }
