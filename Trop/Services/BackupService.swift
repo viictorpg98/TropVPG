@@ -268,6 +268,10 @@ actor BackupService {
 
     private func send(path: String, method: String, body: Data?, raw: Bool = false) async throws -> (Data, Int) {
         let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
+        // La copia lleva tu historial: nunca va al repositorio publico de la app.
+        guard !LogUploadSettings.repo.lowercased().contains("tropvpg") else {
+            throw BackupError(message: NSLocalizedString("the repository name is not valid.", comment: ""))
+        }
         guard let url = URL(string: "https://api.github.com/repos/\(LogUploadSettings.repo)/contents/\(encoded)") else {
             throw BackupError(message: NSLocalizedString("the repository name is not valid.", comment: ""))
         }
@@ -307,16 +311,24 @@ enum BackupScheduler {
     private static func runBeforeSuspending() {
         guard BackupSettings.hasToken, BackupSettings.isAuto else { return }
         if let last = BackupSettings.lastAt, Date().timeIntervalSince(last) < BackupSettings.interval { return }
-        var identifier = UIBackgroundTaskIdentifier.invalid
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "sonar-copia") {
-            UIApplication.shared.endBackgroundTask(identifier)
+        let box = BackupTaskBox()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: "sonar-copia") {
+            Task { @MainActor in box.end() }
         }
-        let finalIdentifier = identifier
         Task.detached(priority: .utility) {
             await BackupService.shared.runIfDue()
-            await MainActor.run {
-                if finalIdentifier != .invalid { UIApplication.shared.endBackgroundTask(finalIdentifier) }
-            }
+            await MainActor.run { box.end() }
         }
+    }
+}
+
+@MainActor
+private final class BackupTaskBox {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

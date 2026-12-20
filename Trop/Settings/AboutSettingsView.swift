@@ -18,8 +18,6 @@ struct AboutSettingsView: View {
     @State private var backupBusy = false
     @State private var copies: [BackupCopy] = []
     @State private var showCopies = false
-    @State private var chosenCopy: BackupCopy?
-    @State private var showRestoreConfirm = false
     @State private var showRestoreReady = false
     @State private var restoreError: String?
 
@@ -139,24 +137,17 @@ struct AboutSettingsView: View {
         .miniPlayerTracksScroll()
         .confirmationDialog("Choose a copy", isPresented: $showCopies, titleVisibility: .visible) {
             ForEach(copies) { copy in
-                Button(copy.dayText + " · " + copy.sizeText) {
-                    chosenCopy = copy
-                    showRestoreConfirm = true
-                }
-            }
-        }
-        .alert("Restore this copy?", isPresented: $showRestoreConfirm) {
-            Button("Restore", role: .destructive) {
-                guard let copy = chosenCopy else { return }
-                backupBusy = true
-                Task {
-                    do {
-                        try await BackupService.shared.stageRestore(copy)
-                        showRestoreReady = true
-                    } catch {
-                        restoreError = error.localizedDescription
+                Button(copy.dayText + " · " + copy.sizeText, role: .destructive) {
+                    backupBusy = true
+                    Task {
+                        do {
+                            try await BackupService.shared.stageRestore(copy)
+                            showRestoreReady = true
+                        } catch {
+                            restoreError = error.localizedDescription
+                        }
+                        backupBusy = false
                     }
-                    backupBusy = false
                 }
             }
             Button("Cancel", role: .cancel) {}
