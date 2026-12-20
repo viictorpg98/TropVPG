@@ -82,10 +82,10 @@ struct PlayerMenuSheet: View {
                     ) {
                         if sleepSession.isActive {
                             sleepSession.stop()
-                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""))
+                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""), style: .sleep)
                         } else {
                             sleepSession.startFromButton()
-                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session on. Good night!", comment: ""))
+                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session on. Good night!", comment: ""), style: .sleep)
                         }
                         dismiss()
                     }

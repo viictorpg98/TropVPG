@@ -51,6 +51,8 @@ struct ContentView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            // Los avisos van encima de todo, tambien del reproductor grande (antes la barra solo se veia en las pestañas).
+            .overlay(alignment: .top) { PlaybackNoticeCard() }
             .environment(scrollState)
         .onAppear {
             AppRouter.shared.selectedTabIndex = selectedTab
@@ -97,7 +99,6 @@ struct ContentView: View {
     private func withMiniPlayer<Content: View>(tab: Int, @ViewBuilder _ content: () -> Content) -> some View {
         content().safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                PlaybackNoticeBar()
                 OfflineBanner()
                 // Solo la pestaña activa lleva el mini (antes habia uno vivo por pestaña, y los ocultos tambien se
                 // redibujaban durante una mezcla).

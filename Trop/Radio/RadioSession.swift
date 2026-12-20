@@ -182,7 +182,7 @@ final class RadioSession {
     func begin(request typed: String? = nil, startingWith startSong: SongItem? = nil) async {
         guard !isStarting else { return }
         guard RadioSettings.isConfigured else {
-            PlaybackNotice.shared.show(NSLocalizedString("Set up the radio in Settings > Radio first.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Set up the radio in Settings > Radio first.", comment: ""), style: .radio)
             return
         }
         isStarting = true
@@ -216,7 +216,7 @@ final class RadioSession {
             heard = await VoiceSearch.listenForRadio()
             guard heard != nil else {
                 report("no se oyo nada")
-                PlaybackNotice.shared.show(NSLocalizedString("I didn't catch that. Try the radio again.", comment: ""))
+                PlaybackNotice.shared.show(NSLocalizedString("I didn't catch that. Try the radio again.", comment: ""), style: .error)
                 return
             }
             report("oido: \"\(heard ?? "")\"")
@@ -319,7 +319,7 @@ final class RadioSession {
     func beginForYou() async {
         guard !isStarting else { return }
         guard RadioSettings.isConfigured else {
-            PlaybackNotice.shared.show(NSLocalizedString("Set up the radio in Settings > Radio first.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Set up the radio in Settings > Radio first.", comment: ""), style: .radio)
             return
         }
         isStarting = true
@@ -372,7 +372,7 @@ final class RadioSession {
     func changeVibe(_ typed: String?) async {
         guard isActive, !isStarting else { return }
         guard !breakActive else {
-            PlaybackNotice.shared.show(NSLocalizedString("Wait for the segment to finish.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Wait for the segment to finish.", comment: ""), style: .radio)
             return
         }
         isStarting = true
@@ -399,7 +399,7 @@ final class RadioSession {
         }
         guard let spoken = heard?.trimmingCharacters(in: .whitespacesAndNewlines), !spoken.isEmpty else {
             report("cambio de ambiente: no se oyo nada")
-            PlaybackNotice.shared.show(NSLocalizedString("I didn't catch that. Try the radio again.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("I didn't catch that. Try the radio again.", comment: ""), style: .error)
             return
         }
         report("cambio de ambiente: \"\(spoken)\"\(typed == nil ? " (por voz)" : "")")
@@ -408,7 +408,7 @@ final class RadioSession {
         let newRecipe = await SonarMix.withTimeout(seconds: 50) { () async -> RadioRecipe? in try? await RadioPlanner.recipe(for: spoken, taste: tasteSnapshot) }
         guard isActive, let newRecipe else {
             report("cambio de ambiente: sin receta a tiempo; la radio sigue como estaba")
-            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""), style: .error)
             return
         }
         let confirmationTask: Task<RadioClip?, Never>? = RadioSettings.musicOnly
@@ -421,7 +421,7 @@ final class RadioSession {
         }
         guard isActive, let built, built.songs.count >= 5 else {
             report("cambio de ambiente: \(built?.songs.count ?? 0) canciones; la radio sigue como estaba")
-            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""), style: .error)
             return
         }
         guard isActive, np.queueSongs.indices.contains(np.queueIndex) else {
@@ -657,7 +657,7 @@ final class RadioSession {
         RadioBlocklist.add(song)
         RadioDiary.recordNotThis()
         report("esto no: \(song.title)")
-        PlaybackNotice.shared.show(NSLocalizedString("Got it. That one won't play on the radio again.", comment: ""))
+        PlaybackNotice.shared.show(NSLocalizedString("Got it. That one won't play on the radio again.", comment: ""), style: .radio)
         let np = NowPlaying.shared
         guard np.queueSongs.indices.contains(np.queueIndex) else { return }
         let head = Array(np.queueSongs.prefix(np.queueIndex + 1))

@@ -249,7 +249,7 @@ struct MatchPlaylistView: View {
             }
             isPreparing = false
             guard !queue.isEmpty else {
-                PlaybackNotice.shared.show(NSLocalizedString("Couldn't find these songs on YouTube Music.", comment: ""))
+                PlaybackNotice.shared.show(NSLocalizedString("Couldn't find these songs on YouTube Music.", comment: ""), style: .error)
                 return
             }
             if shuffled {

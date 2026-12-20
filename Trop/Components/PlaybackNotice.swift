@@ -77,46 +77,59 @@ final class PlaybackNotice {
     }
 }
 
-/// La barra del aviso; va encima del mini reproductor.
-struct PlaybackNoticeBar: View {
-    @Environment(SettingsStore.self) private var settings
+/// La tarjeta del aviso: flota arriba, por encima de todo (tambien del reproductor grande), con el icono y el color de su tipo.
+/// Se quita tocandola o deslizandola hacia arriba.
+struct PlaybackNoticeCard: View {
     @State private var notice = PlaybackNotice.shared
+    @State private var drag: CGFloat = 0
 
     var body: some View {
         Group {
             if let message = notice.message {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.headline)
-                        .foregroundStyle(settings.accentColor)
+                let tint = notice.style.color
+                HStack(spacing: 12) {
+                    IconTile(symbol: notice.style.symbol, color: tint, size: 34)
                     Text(message)
-                        .font(.footnote.weight(.medium))
+                        .font(.subheadline.weight(.medium))
                         .lineLimit(3)
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let actionTitle = notice.actionTitle {
                         Button(action: { notice.performAction() }, label: {
                             Text(LocalizedStringKey(actionTitle))
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(settings.accentOnColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(settings.accentColor))
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(tint))
                         })
                         .buttonStyle(PressableButtonStyle())
                     }
-                    Image(systemName: "xmark")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(.bar)
-                .overlay(alignment: .top) { Divider() }
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 1))
+                .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .offset(y: drag)
                 .contentShape(Rectangle())
                 .onTapGesture { notice.dismiss() }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { drag = min(0, $0.translation.height) }
+                        .onEnded { value in
+                            if value.translation.height < -20 { notice.dismiss() }
+                            drag = 0
+                        }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: notice.message)
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: notice.message)
+        .onChange(of: notice.message) { _, new in
+            if new != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        }
     }
 }

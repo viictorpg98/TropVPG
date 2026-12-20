@@ -733,7 +733,7 @@ final class NowPlaying {
         if NetworkMonitor.shared.changedInterfaceRecently {
             PlaybackReport.record("reproductor: \(videoId) fallo justo tras cambiar de red, no se salta a la siguiente")
             trackLoadFinished(videoId: videoId)
-            PlaybackNotice.shared.show(NSLocalizedString("Couldn't play this. Try again.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Couldn't play this. Try again.", comment: ""), style: .error)
             return
         }
         if Date().timeIntervalSince(lastUnplayableSkip) > 90 { unplayableSkips = 0 }
@@ -741,7 +741,7 @@ final class NowPlaying {
         unplayableSkips += 1
         lastUnplayableSkip = Date()
         PlaybackReport.record("reproductor: \(videoId) no se pudo reproducir, se pasa a la siguiente")
-        PlaybackNotice.shared.show(NSLocalizedString("Couldn't play this song. Skipping to the next one.", comment: ""))
+        PlaybackNotice.shared.show(NSLocalizedString("Couldn't play this song. Skipping to the next one.", comment: ""), style: .error)
         playNext(automatic: true)
     }
 
@@ -945,7 +945,7 @@ final class NowPlaying {
             .prefix(60)
         guard !candidates.isEmpty else {
             isPlaying = false
-            PlaybackNotice.shared.show(NSLocalizedString("No connection and no downloaded songs.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("No connection and no downloaded songs.", comment: ""), style: .error)
             return
         }
         PlaybackNotice.shared.show(NSLocalizedString("No connection: continuing with your downloaded music.", comment: ""))
@@ -1004,7 +1004,7 @@ final class NowPlaying {
                 self.originalQueue = nil
                 self.isShuffleOn = false
                 self.persistQueueState()
-                PlaybackNotice.shared.show(NSLocalizedString("Connection restored: back to your normal queue.", comment: ""))
+                PlaybackNotice.shared.show(NSLocalizedString("Connection restored: back to your normal queue.", comment: ""), style: .success)
             }
             return
         }
@@ -1019,7 +1019,7 @@ final class NowPlaying {
         guard restored.count > played.count else { return }
         queueSongs = restored
         persistQueueState()
-        PlaybackNotice.shared.show(NSLocalizedString("Connection restored: back to your normal queue.", comment: ""))
+        PlaybackNotice.shared.show(NSLocalizedString("Connection restored: back to your normal queue.", comment: ""), style: .success)
     }
 
     /// A stream that died mid-play (not EOF, not a manual skip): drop the

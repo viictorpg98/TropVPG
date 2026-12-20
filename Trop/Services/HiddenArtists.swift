@@ -105,7 +105,7 @@ final class HiddenArtists: @unchecked Sendable {
 enum HiddenArtistActions {
     static func hide(_ artist: YTArtist) {
         HiddenArtists.shared.hide(artist)
-        PlaybackNotice.shared.show(String(format: NSLocalizedString("%@ is hidden.", comment: ""), artist.name))
+        PlaybackNotice.shared.show(String(format: NSLocalizedString("%@ is hidden.", comment: ""), artist.name), style: .success)
         let np = NowPlaying.shared
         guard np.queueSongs.indices.contains(np.queueIndex) else { return }
         let head = Array(np.queueSongs.prefix(np.queueIndex + 1))

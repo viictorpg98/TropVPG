@@ -525,7 +525,7 @@ final class AutoMixEngine {
             return true
         }
         guard let (outId, inId) = currentPair() else {
-            if announceFailure { PlaybackNotice.shared.show(NSLocalizedString("Can't mix right now.", comment: "")) }
+            if announceFailure { PlaybackNotice.shared.show(NSLocalizedString("Can't mix right now.", comment: ""), style: .error) }
             return false
         }
         holdPillTask?.cancel()

@@ -213,11 +213,11 @@ struct QueueView<ProgressSlider: View>: View {
                     try await SyncBridge.mutations.addToPlaylist(playlistId: playlistId, songId: id)
                 }
                 await MainActor.run {
-                    PlaybackNotice.shared.show(String(format: NSLocalizedString("Queue saved as “%@”.", comment: ""), title))
+                    PlaybackNotice.shared.show(String(format: NSLocalizedString("Queue saved as “%@”.", comment: ""), title), style: .success)
                 }
             } catch {
                 await MainActor.run {
-                    PlaybackNotice.shared.show(NSLocalizedString("Couldn't save the queue.", comment: ""))
+                    PlaybackNotice.shared.show(NSLocalizedString("Couldn't save the queue.", comment: ""), style: .error)
                 }
             }
         }

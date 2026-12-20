@@ -753,7 +753,7 @@ struct RadioScreenView: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         if radio.isActive {
             radio.stop(reason: "boton")
-            PlaybackNotice.shared.show(NSLocalizedString("Radio stopped.", comment: ""))
+            PlaybackNotice.shared.show(NSLocalizedString("Radio stopped.", comment: ""), style: .radio)
             return
         }
         guard !radio.isStarting else { return }
