@@ -69,14 +69,17 @@ struct HomeHeroView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 20)
             .padding(.vertical, 22)
+            // Los circulos van en un overlay del degradado: asi no cambian el tamano de la tarjeta (antes la hacian mas alta que su contenido).
             .background(
-                ZStack {
-                    LinearGradient(
-                        colors: [SonarPalette.purple, SonarPalette.pink, SonarPalette.coral],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                    Circle().fill(Color.white.opacity(0.16)).frame(width: 180, height: 180).offset(x: 110, y: -50)
-                    Circle().fill(Color.white.opacity(0.10)).frame(width: 120, height: 120).offset(x: -150, y: 60)
+                LinearGradient(
+                    colors: [SonarPalette.purple, SonarPalette.pink, SonarPalette.coral],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                .overlay {
+                    ZStack {
+                        Circle().fill(Color.white.opacity(0.16)).frame(width: 180, height: 180).offset(x: 110, y: -50)
+                        Circle().fill(Color.white.opacity(0.10)).frame(width: 120, height: 120).offset(x: -150, y: 60)
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             )
