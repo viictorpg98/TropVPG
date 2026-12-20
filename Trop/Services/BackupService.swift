@@ -219,7 +219,7 @@ actor BackupService {
         try database.write(to: check)
         do {
             let queue = try DatabaseQueue(path: check.path)
-            _ = try queue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM song") }
+            _ = try await queue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM song") }
         } catch {
             throw BackupError(message: NSLocalizedString("The copy is empty or damaged.", comment: ""))
         }
