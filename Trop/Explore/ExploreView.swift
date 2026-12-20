@@ -159,7 +159,8 @@ struct ExploreSectionsList: View {
 
     private func buttonsRow(_ section: ExploreSection) -> some View {
         HStack(spacing: 10) {
-            ForEach(section.buttons) { button in
+            ForEach(Array(section.buttons.enumerated()), id: \.element.id) { index, button in
+                let tint = [SonarPalette.pink, SonarPalette.green, SonarPalette.amber, SonarPalette.blue][index % 4]
                 NavigationLink(value: button) {
                     VStack(spacing: 6) {
                         Image(systemName: button.symbol)
@@ -170,12 +171,12 @@ struct ExploreSectionsList: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
                     }
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, minHeight: 72)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 84)
                     .padding(.horizontal, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color(.systemGray5).opacity(0.6))
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(SonarPalette.gradient(tint))
                     )
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -214,15 +215,15 @@ struct ExploreSectionsList: View {
                         Text(LocalizedStringKey(mood.title))
                             .font(.subheadline)
                             .fontWeight(.semibold)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(.white)
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
                             .frame(width: 150)
                             .frame(minHeight: 64)
                             .padding(.horizontal, 8)
                             .background(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(Color(.systemGray5).opacity(0.6))
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(SonarPalette.gradient(SonarPalette.color(for: mood.title)))
                             )
                     }
                     .buttonStyle(PressableButtonStyle())

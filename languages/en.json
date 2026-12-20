@@ -1045,5 +1045,13 @@
   "Restore": "Restore",
   "It replaces your history, taste and settings on this phone with the ones in the copy. It is applied the next time you open the app.": "It replaces your history, taste and settings on this phone with the ones in the copy. It is applied the next time you open the app.",
   "Copy ready": "Copy ready",
-  "Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again.": "Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again."
+  "Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again.": "Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again.",
+  "%d plays this year": "%d plays this year",
+  "For You": "For You",
+  "Your mix and its radio": "Your mix and its radio",
+  "About, Backup and Logs": "About, Backup and Logs",
+  "Advanced and diagnostics": "Advanced and diagnostics",
+  "The version, the playback report, the log upload to GitHub and the automatic backup.": "The version, the playback report, the log upload to GitHub and the automatic backup.",
+  "Diagnostics": "Diagnostics",
+  "Log upload": "Log upload"
 }

@@ -9,19 +9,22 @@
 
 import SwiftUI
 
-/// El icono (del color de acento) y el titulo de una fila.
+/// El icono (en un cuadradito de color) y el titulo de una fila. Sin color explicito, el color sale del propio icono (siempre el mismo).
 struct SettingsLabel: View {
-    @Environment(SettingsStore.self) private var settings
     let title: String
     let icon: String?
+    var color: Color?
+
+    init(title: String, icon: String?, color: Color? = nil) {
+        self.title = title
+        self.icon = icon
+        self.color = color
+    }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 19))
-                    .foregroundStyle(settings.accentColor)
-                    .frame(width: 26)
+                IconTile(symbol: icon, color: color ?? SonarPalette.color(for: icon), size: 29)
             }
             Text(LocalizedStringKey(title))
         }
@@ -29,10 +32,9 @@ struct SettingsLabel: View {
 }
 
 extension View {
-    /// Lista plana, sin tarjetas, con separadores finos.
+    /// Lista agrupada en tarjetas redondeadas, una por seccion (con sus titulos y textos de ayuda).
     func sonarSettingsList() -> some View {
-        listStyle(.plain)
-            .listRowSeparatorTint(Color.primary.opacity(0.12))
+        listStyle(.insetGrouped)
     }
 }
 
@@ -41,12 +43,14 @@ struct SettingsNavigationRow<Destination: View>: View {
     let title: String
     let icon: String
     var value: String?
+    var color: Color?
     @ViewBuilder var destination: () -> Destination
 
-    init(_ title: String, icon: String, value: String? = nil, @ViewBuilder destination: @escaping () -> Destination) {
+    init(_ title: String, icon: String, value: String? = nil, color: Color? = nil, @ViewBuilder destination: @escaping () -> Destination) {
         self.title = title
         self.icon = icon
         self.value = value
+        self.color = color
         self.destination = destination
     }
 
@@ -55,7 +59,7 @@ struct SettingsNavigationRow<Destination: View>: View {
             destination()
         } label: {
             HStack {
-                SettingsLabel(title: title, icon: icon)
+                SettingsLabel(title: title, icon: icon, color: color)
                 Spacer(minLength: 8)
                 if let value {
                     Text(LocalizedStringKey(value))

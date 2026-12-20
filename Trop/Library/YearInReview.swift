@@ -128,6 +128,13 @@ extension DatabaseService {
         }
     }
 
+    /// Cuantas canciones se han oido desde una fecha (la cabecera de Ajustes).
+    func eventCount(since: Date) async throws -> Int {
+        try await dbPool.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM event WHERE timestamp >= ?", arguments: [since]) ?? 0
+        }
+    }
+
     func firstEventDate() async throws -> Date? {
         try await dbPool.read { db in
             try Date.fetchOne(db, sql: "SELECT MIN(timestamp) FROM event")

@@ -10,6 +10,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(SettingsStore.self) private var settings
     @Bindable private var accountState = AccountSheetState.shared
+    @State private var playsThisYear: Int?
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -17,26 +18,45 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            hero
-                .listRowSeparator(.hidden)
+            Section {
+                hero
+            }
+            .listRowBackground(
+                LinearGradient(
+                    colors: [SonarPalette.purple, SonarPalette.pink],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+            )
 
-            SettingsNavigationRow("Playback", icon: "play.circle", value: settings.audioQuality.displayName) {
-                PlayerSettingsView()
+            Section {
+                SettingsNavigationRow("Playback", icon: "play.fill", value: settings.audioQuality.displayName, color: SonarPalette.green) {
+                    PlayerSettingsView()
+                }
+                SettingsNavigationRow("Radio", icon: "dot.radiowaves.left.and.right", color: SonarPalette.pink) {
+                    RadioSettingsView()
+                }
+                SettingsNavigationRow("Appearance", icon: "paintpalette.fill", value: settings.themeMode.displayName, color: SonarPalette.purple) {
+                    AppearanceSettingsView()
+                }
             }
-            SettingsNavigationRow("Radio", icon: "dot.radiowaves.left.and.right") {
-                RadioSettingsView()
+
+            Section {
+                SettingsNavigationRow("Downloads", icon: "arrow.down.circle.fill", value: settings.downloadQuality.displayName, color: SonarPalette.blue) {
+                    DownloadSettingsView()
+                }
+                SettingsNavigationRow("Privacy & Content", icon: "lock.fill", value: settings.saveHistory ? "History on" : "History off", color: SonarPalette.amber) {
+                    ContentSettingsView()
+                }
             }
-            SettingsNavigationRow("Appearance", icon: "paintpalette", value: settings.themeMode.displayName) {
-                AppearanceSettingsView()
-            }
-            SettingsNavigationRow("Downloads", icon: "arrow.down.circle", value: settings.downloadQuality.displayName) {
-                DownloadSettingsView()
-            }
-            SettingsNavigationRow("Privacy & Content", icon: "lock", value: settings.saveHistory ? "History on" : "History off") {
-                ContentSettingsView()
-            }
-            SettingsNavigationRow("About", icon: "info.circle", value: version) {
-                AboutSettingsView()
+
+            Section {
+                SettingsNavigationRow("About, Backup and Logs", icon: "wrench.and.screwdriver.fill", value: version, color: SonarPalette.slate) {
+                    AboutSettingsView()
+                }
+            } header: {
+                Text("Advanced and diagnostics")
+            } footer: {
+                Text("The version, the playback report, the log upload to GitHub and the automatic backup.")
             }
         }
         .sonarSettingsList()
@@ -49,34 +69,48 @@ struct SettingsView: View {
             await accountState.restoreSession()
             await accountState.fetchAccountInfo()
         }
+        .task {
+            let start = Calendar.current.date(from: Calendar.current.dateComponents([.year], from: Date())) ?? Date()
+            playsThisYear = try? await DatabaseService.shared.eventCount(since: start)
+        }
     }
 
-    /// El logo, y la cuenta (o "Invitado") con su boton.
+    /// La tarjeta de color de arriba: el logo, la cuenta (o "Invitado"), cuanto has escuchado este año y el boton de entrar o salir.
     private var hero: some View {
         HStack(spacing: 14) {
-            SonarLogoMark(size: 40)
+            SonarLogoMark(size: 28)
+                .frame(width: 48, height: 48)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("Sonar")
-                    .font(.title2.weight(.bold))
+                    .font(.title2.weight(.heavy))
                 Text(accountState.isLoggedIn ? accountState.accountName : "Guest")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .opacity(0.9)
                     .lineLimit(1)
+                if let playsThisYear, playsThisYear > 0 {
+                    Text(String(format: NSLocalizedString("%d plays this year", comment: ""), playsThisYear))
+                        .font(.footnote.weight(.semibold))
+                        .opacity(0.85)
+                }
             }
 
             Spacer(minLength: 8)
 
-            if accountState.isLoggedIn {
-                Button("Logout", action: accountState.signOut)
-                    .buttonStyle(.bordered)
-                    .tint(settings.accentColor)
-            } else {
-                Button("Login") { accountState.isLoginSheetPresented = true }
-                    .buttonStyle(.borderedProminent)
-                    .tint(settings.accentColor)
+            Button {
+                if accountState.isLoggedIn { accountState.signOut() } else { accountState.isLoginSheetPresented = true }
+            } label: {
+                Text(LocalizedStringKey(accountState.isLoggedIn ? "Logout" : "Login"))
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(SonarPalette.purple)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Color.white, in: Capsule())
             }
+            .buttonStyle(.plain)
         }
+        .foregroundStyle(.white)
         .padding(.vertical, 10)
     }
 }

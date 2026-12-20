@@ -405,7 +405,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(autoPlaylistGradient())
+                    .fill(autoPlaylistGradient(for: info))
                     .aspectRatio(1, contentMode: .fill)
                 Image(systemName: info.icon)
                     .font(.largeTitle)
@@ -426,13 +426,20 @@ struct LibraryView: View {
         }
     }
 
-    private func autoPlaylistGradient() -> LinearGradient {
-        let accent = settings.accentColor
-        return LinearGradient(
-            colors: [accent.opacity(0.55), accent],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+    /// Cada lista automatica con su color (rosa, azul, ambar...): ya no son todas del color de acento, que en el modo neutro es gris.
+    private func autoPlaylistGradient(for info: AutoPlaylistInfo) -> LinearGradient {
+        switch info.id {
+        case "year":
+            return LinearGradient(
+                colors: [SonarPalette.purple, SonarPalette.pink, SonarPalette.coral],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case "liked": return SonarPalette.gradient(SonarPalette.pink)
+        case "downloads": return SonarPalette.gradient(SonarPalette.blue)
+        case "top100": return SonarPalette.gradient(SonarPalette.amber)
+        case "match": return SonarPalette.gradient(SonarPalette.green)
+        default: return SonarPalette.gradient(SonarPalette.color(for: info.id))
+        }
     }
 
     private func itemCell(url: String?, title: String, subtitle: String?) -> some View {

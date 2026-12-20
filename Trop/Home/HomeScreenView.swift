@@ -117,6 +117,8 @@ struct HomeScreenView: View {
                 if viewModel.isChipLoading {
                     chipLoadingPlaceholder
                 } else {
+                    // La tarjeta de Para ti y los accesos de color: solo con la portada normal (con un chip elegido se ven sus resultados).
+                    if viewModel.selectedChip == nil { HomeHeroView() }
                     // Se recorre una copia de las secciones (no se indexa el array en vivo): si la lista
                     // cambia de tamano mientras se pintan las filas no se sale de rango.
                     // Cada fila lleva el id de su seccion: si cambia el orden, las filas se mueven en vez de cambiar de contenido.

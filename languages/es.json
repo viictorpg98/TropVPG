@@ -1045,5 +1045,13 @@
   "Restore": "Restaurar",
   "It replaces your history, taste and settings on this phone with the ones in the copy. It is applied the next time you open the app.": "Sustituye tu historial, gustos y ajustes de este móvil por los de la copia. Se aplica la próxima vez que abras la app.",
   "Copy ready": "Copia preparada",
-  "Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again.": "Cierra Sonar del todo (deslízalo en el selector de apps) y ábrelo otra vez para terminar. Después vuelve a escribir las claves de API."
+  "Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again.": "Cierra Sonar del todo (deslízalo en el selector de apps) y ábrelo otra vez para terminar. Después vuelve a escribir las claves de API.",
+  "%d plays this year": "%d escuchas este año",
+  "For You": "Para ti",
+  "Your mix and its radio": "Tu mezcla y su radio",
+  "About, Backup and Logs": "Acerca de, copia y registros",
+  "Advanced and diagnostics": "Avanzado y diagnóstico",
+  "The version, the playback report, the log upload to GitHub and the automatic backup.": "La versión, el informe de reproducción, la subida del registro a GitHub y la copia automática.",
+  "Diagnostics": "Diagnóstico",
+  "Log upload": "Subida del registro"
 }

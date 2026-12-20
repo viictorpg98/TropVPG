@@ -24,23 +24,21 @@ struct FilterChipBar<Item, ID: Hashable>: View {
             HStack(spacing: 8) {
                 if let leading { leading }
                 ForEach(items, id: id) { item in
+                    // Cada chip tiene su color (el mismo siempre, sale de su nombre): apagado es una pastilla tintada, elegido es de color pleno.
+                    let tint = SonarPalette.color(for: title(item))
                     Button {
                         onTap(item)
                     } label: {
                         Text(LocalizedStringKey(title(item)))
                             .font(.subheadline)
-                            .fontWeight(.medium)
+                            .fontWeight(.semibold)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .background(
                                 Capsule()
-                                    .fill(isSelected(item)
-                                        ? settings.accentColor
-                                        : Color(.systemGray5))
+                                    .fill(isSelected(item) ? tint : tint.opacity(0.22))
                             )
-                            .foregroundColor(isSelected(item)
-                                ? settings.accentOnColor
-                                : .primary)
+                            .foregroundColor(isSelected(item) ? .white : .primary)
                     }
                     .buttonStyle(.plain)
                 }

@@ -37,16 +37,22 @@ struct AboutSettingsView: View {
             }
 
             Section {
-                NavigationLink("Playback Report") {
+                NavigationLink {
                     PlaybackReportView()
+                } label: {
+                    SettingsLabel(title: "Playback Report", icon: "doc.text.magnifyingglass", color: SonarPalette.teal)
                 }
                 SettingsToggleRow("Detailed Log", icon: "waveform.path.ecg", isOn: $settings.detailedLog)
+            } header: {
+                Text("Diagnostics")
             } footer: {
                 Text("Records screens, network requests, freezes, CPU, memory and battery while you use the app, and sums it up in the report. It uses a little extra battery: turn it off when you don't need it.")
             }
 
             Section {
-                Toggle("Upload Log to GitHub", isOn: $uploadLog)
+                Toggle(isOn: $uploadLog) {
+                    SettingsLabel(title: "Upload Log to GitHub", icon: "icloud.and.arrow.up.fill", color: SonarPalette.blue)
+                }
                 if uploadLog {
                     TextField("Repository (owner/name)", text: $logRepo)
                         .autocorrectionDisabled()
@@ -70,12 +76,16 @@ struct AboutSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            } header: {
+                Text("Log upload")
             } footer: {
                 Text("Sends the detailed log to a private GitHub repository every 5 minutes, when the app goes to the background and when the radio stops, so past sessions can be reviewed. The token stays on this phone.")
             }
 
             Section {
-                Toggle("Automatic Backup", isOn: $autoBackup)
+                Toggle(isOn: $autoBackup) {
+                    SettingsLabel(title: "Automatic Backup", icon: "externaldrive.fill.badge.checkmark", color: SonarPalette.green)
+                }
                 Button("Back Up Now") {
                     backupBusy = true
                     Task {

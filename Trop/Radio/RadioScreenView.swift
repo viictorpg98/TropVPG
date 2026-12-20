@@ -146,18 +146,20 @@ struct RadioScreenView: View {
 
     // MARK: - Fondo y cabecera
 
-    /// Con la radio en el aire, una franja suave del color de acento de la app arriba.
+    /// Con la radio en el aire, el fondo toma el color de la portada que suena (y cambia con cada cancion).
     private var background: some View {
-        ZStack(alignment: .top) {
+        let tint = np.videoId == nil ? settings.accentColor : (np.dominantColors.first ?? settings.accentColor)
+        return ZStack(alignment: .top) {
             Color(.systemBackground)
             LinearGradient(
-                colors: [settings.accentColor.opacity(radio.isActive ? 0.22 : 0), Color.clear],
+                colors: [tint.opacity(radio.isActive ? 0.5 : 0), tint.opacity(radio.isActive ? 0.16 : 0), Color.clear],
                 startPoint: .top, endPoint: .bottom
             )
-            .frame(height: 260)
+            .frame(height: 560)
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.6), value: radio.isActive)
+        .animation(.easeInOut(duration: 0.8), value: radio.isActive)
+        .animation(.easeInOut(duration: 0.8), value: np.videoId)
     }
 
     /// En el aire: la pastilla roja con la frecuencia. Apagada: el titulo de siempre. A la derecha, el indicador de gasto y los ajustes.
