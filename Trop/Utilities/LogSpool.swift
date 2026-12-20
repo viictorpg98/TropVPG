@@ -271,6 +271,7 @@ enum PlayLog {
         if !info.sleep, !SleepFilter.shared.isSleep(videoId: videoId) {
             TasteMemory.shared.recordPlay(title: info.title, artist: info.firstArtist, duration: info.duration, elapsed: elapsed, reason: reason)
         }
+        ListeningCounters.record(origin: info.origin, reason: reason, elapsed: elapsed, sleep: info.sleep || SleepFilter.shared.isSleep(videoId: videoId))
         LogSpool.shared.appendPlay(line)
         PlaybackReport.record("reproduccion: acaba \(videoId) tras \(Int(elapsed)) s de \(Int(info.duration)) s (\(reason))" + (mixSkip != nil ? "; salto con mezcla (sonaron \(Int(realElapsed)) s en total)" : ""))
     }

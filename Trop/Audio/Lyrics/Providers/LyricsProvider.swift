@@ -13,6 +13,8 @@ struct LyricsQuery: Sendable {
     let artist: String
     let album: String?
     let duration: TimeInterval
+    /// El video de YouTube de la cancion, si se conoce: los proveedores que buscan por identificador lo usan (no adivinan por texto).
+    var videoId: String? = nil
 
     var durationSeconds: Int { Int(duration) }
 }

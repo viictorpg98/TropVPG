@@ -10,6 +10,9 @@ import SwiftUI
 
 @main
 struct TropApp: App {
+    /// Lo primero de todo: si hay una copia de seguridad preparada para restaurar, se vuelca ANTES de que se abra la base de datos o se lean los ajustes
+    /// (los inicializadores de las propiedades se ejecutan en el orden en que estan escritas).
+    private let restoredBackup: Bool = BackupRestore.applyPending()
     @State private var settings = SettingsStore.shared
 
     init() {
@@ -25,6 +28,7 @@ struct TropApp: App {
         RadioSettings.removeSpeechifyLeftovers()
         Task { @MainActor in DiagLog.shared.start() }
         Task { @MainActor in LogUploadScheduler.start() }
+        Task { @MainActor in BackupScheduler.start() }
         configureNuke()
         // El circulo del sistema al recargar tirando hacia abajo se deja transparente: lo sustituye el logo (`sonarRefreshable`).
         UIRefreshControl.appearance().tintColor = .clear

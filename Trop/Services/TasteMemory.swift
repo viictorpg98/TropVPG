@@ -164,6 +164,27 @@ final class TasteMemory: @unchecked Sendable {
         return Self.decayed(artists[Self.artistKey(artist)], now: now) <= -2.0
     }
 
+    /// Lo que sabe la app de cada artista, para la pantalla "Lo que sabe la radio de ti": `total` es la nota con la que ordena (lo que ya escuchas mas lo
+    /// aprendido) y `learned` solo lo aprendido de enteras, saltos y me gusta (negativo = lo evita). El nombre es la clave normalizada.
+    func artistOverview() -> [(key: String, total: Double, learned: Double)] {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        defer { lock.unlock() }
+        let keys = Set(artists.keys).union(base.keys)
+        return keys.map { key in
+            let learned = Self.decayed(artists[key], now: now)
+            return (key: key, total: learned + (base[key] ?? 0), learned: learned)
+        }
+    }
+
+    /// Olvida lo aprendido de un artista (sus saltos y sus enteras). Lo que ya escuchas de el, del historial, vuelve a contar solo.
+    func forget(artistKey: String) {
+        lock.lock()
+        artists.removeValue(forKey: artistKey)
+        lock.unlock()
+        scheduleSave()
+    }
+
     /// Cuanto pesa una cancion al ordenar: 1 si no se sabe nada (la novedad sale sola); sube con lo que te gusta y baja con lo que saltas.
     func weight(for song: SongItem) -> Double {
         let now = Date().timeIntervalSince1970

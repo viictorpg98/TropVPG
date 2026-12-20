@@ -23,6 +23,8 @@ enum DetailRoute: Hashable, Identifiable {
         case .downloads: return "downloads"
         case .matchPlaylist: return "matchPlaylist"
         case .sleep: return "sleep"
+        case .yearInReview: return "yearInReview"
+        case .tasteProfile: return "tasteProfile"
         }
     }
 
@@ -38,6 +40,10 @@ enum DetailRoute: Hashable, Identifiable {
     case matchPlaylist
     /// "Dormir": las canciones de dormir y la sesion de dormir.
     case sleep
+    /// "Tu año": el resumen de lo escuchado, en tarjetas.
+    case yearInReview
+    /// "Lo que sabe la radio de ti": los artistas que la app cree que te gustan y los que evita.
+    case tasteProfile
 }
 
 /// Shared view resolving a `DetailRoute` to its target destination view.
@@ -77,6 +83,10 @@ struct DetailRouteDestinationView: View {
             MatchPlaylistView()
         case .sleep:
             SleepView()
+        case .yearInReview:
+            YearReviewScreen()
+        case .tasteProfile:
+            TasteProfileView()
         }
     }
 }

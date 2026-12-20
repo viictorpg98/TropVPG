@@ -13,6 +13,8 @@ actor DatabaseService {
     nonisolated static let shared = DatabaseService()
 
     let dbPool: DatabasePool
+    /// Verdadero si la base del disco no se pudo abrir y la app trabaja con una temporal: de esa no se hace copia de seguridad (saldria vacia).
+    let usingFallback: Bool
 
     init() {
         var pool: DatabasePool?
@@ -31,8 +33,10 @@ actor DatabaseService {
 
         if let pool {
             dbPool = pool
+            usingFallback = false
         } else {
             dbPool = Self.makeFallbackPool()
+            usingFallback = true
         }
     }
 

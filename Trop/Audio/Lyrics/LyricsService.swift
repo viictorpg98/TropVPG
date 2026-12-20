@@ -189,6 +189,12 @@ actor LyricsService {
     }
 
     private func resolveQuery(videoId: String) async -> LyricsQuery? {
+        guard var query = await resolveBaseQuery(videoId: videoId) else { return nil }
+        query.videoId = videoId
+        return query
+    }
+
+    private func resolveBaseQuery(videoId: String) async -> LyricsQuery? {
         let info = await MainActor.run {
             let np = NowPlaying.shared
             return (

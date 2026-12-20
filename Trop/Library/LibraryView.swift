@@ -44,7 +44,9 @@ struct LibraryView: View {
             // Con subtitulo, como las demas: sin el la tarjeta sale mas ancha (el cuadrado se estira a la altura de la fila).
             AutoPlaylistInfo(id: "match", title: "Match Playlist", icon: "sportscourt.fill",
                              subtitle: MatchPlaylist.cachedCount > 0 ? CountText.songs(MatchPlaylist.cachedCount) : "Team playlist",
-                             route: nil, detailRoute: .matchPlaylist)
+                             route: nil, detailRoute: .matchPlaylist),
+            AutoPlaylistInfo(id: "year", title: "Your Year", icon: "sparkles",
+                             subtitle: String(Calendar.current.component(.year, from: Date())), route: nil, detailRoute: .yearInReview)
         ]
     }
 
@@ -234,7 +236,7 @@ struct LibraryView: View {
                     .pressable(
                         onTap: { openAutoPlaylist(info) },
                         // La lista del partido no tiene menu: el de las otras tarjetas trabaja con las canciones guardadas en el movil.
-                        onLongPress: { if info.id != "match" { autoMenu = info } }
+                        onLongPress: { if info.id != "match", info.id != "year" { autoMenu = info } }
                     )
             }
 

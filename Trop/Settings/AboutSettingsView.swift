@@ -13,6 +13,15 @@ struct AboutSettingsView: View {
     @AppStorage(LogUploadSettings.repoKey) private var logRepo = LogUploadSettings.defaultRepo
     @State private var logToken = RadioSettings.githubLogToken
     @State private var logStatus = LogUploadSettings.status
+    @AppStorage(BackupSettings.autoKey) private var autoBackup = true
+    @State private var backupStatus = BackupSettings.status
+    @State private var backupBusy = false
+    @State private var copies: [BackupCopy] = []
+    @State private var showCopies = false
+    @State private var chosenCopy: BackupCopy?
+    @State private var showRestoreConfirm = false
+    @State private var showRestoreReady = false
+    @State private var restoreError: String?
 
     var body: some View {
         @Bindable var settings = settings
@@ -68,6 +77,41 @@ struct AboutSettingsView: View {
             }
 
             Section {
+                Toggle("Automatic Backup", isOn: $autoBackup)
+                Button("Back Up Now") {
+                    backupBusy = true
+                    Task {
+                        await BackupService.shared.runIfDue(force: true)
+                        backupStatus = BackupSettings.status
+                        backupBusy = false
+                    }
+                }
+                .disabled(backupBusy)
+                Button("Restore a Copy") {
+                    backupBusy = true
+                    Task {
+                        do {
+                            copies = try await BackupService.shared.listCopies()
+                            if copies.isEmpty { restoreError = NSLocalizedString("There are no copies in the repository yet.", comment: "") } else { showCopies = true }
+                        } catch {
+                            restoreError = error.localizedDescription
+                        }
+                        backupBusy = false
+                    }
+                }
+                .disabled(backupBusy)
+                if !backupStatus.isEmpty {
+                    Text(backupStatus)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Backup")
+            } footer: {
+                Text("Once a day, a copy of your history, likes, taste, sleep marks and settings is uploaded to the same private repository and token as the log (turn on the log upload above to enter them). The last 7 copies are kept. API keys and downloaded audio are never included.")
+            }
+
+            Section {
                 Link(destination: URL(string: "https://github.com/SwiftyMedia/Trop")!) {
                     Text("GitHub")
                 }
@@ -88,9 +132,46 @@ struct AboutSettingsView: View {
             // Se lee el token guardado cada vez que se abre la pantalla (no el que habia al crear la vista).
             logToken = RadioSettings.githubLogToken
             logStatus = LogUploadSettings.status
+            backupStatus = BackupSettings.status
         }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
+        .confirmationDialog("Choose a copy", isPresented: $showCopies, titleVisibility: .visible) {
+            ForEach(copies) { copy in
+                Button(copy.dayText + " · " + copy.sizeText) {
+                    chosenCopy = copy
+                    showRestoreConfirm = true
+                }
+            }
+        }
+        .alert("Restore this copy?", isPresented: $showRestoreConfirm) {
+            Button("Restore", role: .destructive) {
+                guard let copy = chosenCopy else { return }
+                backupBusy = true
+                Task {
+                    do {
+                        try await BackupService.shared.stageRestore(copy)
+                        showRestoreReady = true
+                    } catch {
+                        restoreError = error.localizedDescription
+                    }
+                    backupBusy = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It replaces your history, taste and settings on this phone with the ones in the copy. It is applied the next time you open the app.")
+        }
+        .alert("Copy ready", isPresented: $showRestoreReady) {
+            Button("OK") {}
+        } message: {
+            Text("Close Sonar completely (swipe it away in the app switcher) and open it again to finish. Then enter the API keys again.")
+        }
+        .alert("Backup", isPresented: Binding(get: { restoreError != nil }, set: { if !$0 { restoreError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(restoreError ?? "")
+        }
     }
 }

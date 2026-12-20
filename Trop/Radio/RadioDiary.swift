@@ -55,6 +55,8 @@ enum RadioDiary {
     // MARK: - Apuntar
 
     static func recordSession(request: String, summary: String) {
+        // Para "Tu año": cuenta siempre (aunque "La radio recuerda" este apagado), y solo guarda numeros y lo que pediste, en el movil.
+        ListeningCounters.recordRadioRequest(request)
         guard RadioSettings.memoryEnabled else { return }
         var sessions = load([Session].self, sessionsKey) ?? []
         sessions.append(Session(
