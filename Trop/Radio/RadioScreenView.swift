@@ -678,11 +678,11 @@ struct RadioScreenView: View {
                 Text(verbatim: title)
                     .lineLimit(1)
             }
-            .font(.subheadline.weight(.medium))
-            .foregroundColor(on ? settings.accentColor : Color.primary)
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(on ? Color.white : Color.primary)
             .padding(.horizontal, 14)
             .frame(minHeight: 38)
-            .background(Capsule().fill(on ? settings.accentColor.opacity(0.15) : Color(.systemGray5)))
+            .background(Capsule().fill(on ? SonarPalette.color(for: title) : SonarPalette.color(for: title).opacity(0.22)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

@@ -11,6 +11,7 @@ import SwiftUI
 struct HomeHeroView: View {
     @ObservedObject private var router = AppRouter.shared
     @State private var starting = false
+    @ObservedObject private var sleep = SleepSession.shared
     /// "Dormir" abre el chip Dormir del Inicio (el de las canciones de dormir y sus radios), no la lista de la sesion.
     var onSleep: () -> Void = {}
 
@@ -21,7 +22,7 @@ struct HomeHeroView: View {
                 shortcut("Shuffle", symbol: "shuffle", color: SonarPalette.pink) {
                     Task { _ = await SonarMix.playLiked() }
                 }
-                shortcut("Sleep", symbol: "moon.stars.fill", color: SonarPalette.purple) {
+                shortcut("Sleep", symbol: "moon.stars.fill", color: SonarPalette.purple, active: sleep.isActive) {
                     onSleep()
                 }
                 shortcut("Radio", symbol: "dot.radiowaves.left.and.right", color: SonarPalette.blue) {
@@ -89,19 +90,31 @@ struct HomeHeroView: View {
         .buttonStyle(PressableButtonStyle())
     }
 
-    private func shortcut(_ title: LocalizedStringKey, symbol: String, color: Color, action: @escaping () -> Void) -> some View {
+    /// `active`: el acceso esta "encendido" (la sesion de dormir en marcha): se rellena de color y pone "On".
+    private func shortcut(_ title: LocalizedStringKey, symbol: String, color: Color, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                IconTile(symbol: symbol, color: color, size: 44)
-                Text(title)
+                if active {
+                    Image(systemName: symbol)
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(color)
+                        .frame(width: 44, height: 44)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    IconTile(symbol: symbol, color: color, size: 44)
+                }
+                Text(active ? "On" : title)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(active ? Color.white : Color.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(active ? AnyShapeStyle(SonarPalette.gradient(color)) : AnyShapeStyle(color.opacity(0.14)))
+            )
         }
         .buttonStyle(PressableButtonStyle())
     }

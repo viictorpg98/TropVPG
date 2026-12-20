@@ -71,6 +71,40 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         notifyChange()
     }
 
+    // MARK: - Encendido automatico
+
+    private static let undoneKey = "sleepSession.autoUndoneAt.v1"
+    /// Despues de pulsar "Deshacer" no se vuelve a encender sola durante este tiempo.
+    private static let undoCooldown: TimeInterval = 2 * 3600
+    private var chipOpen = false
+
+    /// El chip Dormir del Inicio esta abierto: lo que se ponga desde ahi enciende la sesion.
+    var sleepChipOpen: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return chipOpen }
+        set { lock.lock(); chipOpen = newValue; lock.unlock() }
+    }
+
+    /// Enciende la sesion sin que se pulse el boton (cancion ya marcada, chip Dormir, temporizador de noche) y avisa con "Deshacer".
+    /// `reason` es solo para el informe.
+    func autoStart(reason: String) {
+        guard !isActive else { return }
+        let last = UserDefaults.standard.double(forKey: Self.undoneKey)
+        if Date().timeIntervalSince1970 - last < Self.undoCooldown { return }
+        start()
+        PlaybackReport.record("dormir: se enciende sola (\(reason))")
+        Task { @MainActor in
+            PlaybackNotice.shared.show(
+                NSLocalizedString("Sleep session on. Good night!", comment: ""),
+                style: .sleep,
+                actionTitle: "Undo",
+                duration: 9
+            ) {
+                SleepSession.shared.stop()
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: SleepSession.undoneKey)
+            }
+        }
+    }
+
     func stop() {
         lock.lock()
         let wasActive = startedAt > 0

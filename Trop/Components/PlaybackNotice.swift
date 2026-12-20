@@ -14,6 +14,32 @@ final class PlaybackNotice {
     static let shared = PlaybackNotice()
 
     private(set) var message: String?
+    private(set) var style: Style = .info
+
+    /// El tipo de aviso: decide el icono y su color.
+    enum Style {
+        case info, error, success, sleep, radio
+
+        var symbol: String {
+            switch self {
+            case .info: "info.circle.fill"
+            case .error: "exclamationmark.triangle.fill"
+            case .success: "checkmark.circle.fill"
+            case .sleep: "moon.stars.fill"
+            case .radio: "dot.radiowaves.left.and.right"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .info: SonarPalette.blue
+            case .error: SonarPalette.coral
+            case .success: SonarPalette.green
+            case .sleep: SonarPalette.purple
+            case .radio: SonarPalette.pink
+            }
+        }
+    }
     /// Texto del boton del aviso (por ejemplo "Go to Downloads"); `nil` si no lleva boton.
     private(set) var actionTitle: String?
     @ObservationIgnored private var action: (() -> Void)?
@@ -21,8 +47,9 @@ final class PlaybackNotice {
 
     private init() {}
 
-    func show(_ text: String, actionTitle: String? = nil, duration: Double = 6, action: (() -> Void)? = nil) {
+    func show(_ text: String, style: Style = .info, actionTitle: String? = nil, duration: Double = 6, action: (() -> Void)? = nil) {
         message = text
+        self.style = style
         self.actionTitle = actionTitle
         self.action = action
         hideTask?.cancel()

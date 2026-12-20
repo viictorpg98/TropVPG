@@ -54,3 +54,21 @@ struct IconTile: View {
             .background(SonarPalette.gradient(color), in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
     }
 }
+
+/// Una lunita morada junto a la cancion mientras la sesion de dormir esta en marcha (el mini reproductor y el grande). Apagada no ocupa nada.
+struct SleepMoonBadge: View {
+    @ObservedObject private var session = SleepSession.shared
+
+    var body: some View {
+        if session.isActive {
+            Image(systemName: "moon.stars.fill")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(SonarPalette.purple))
+                .padding(.trailing, 6)
+                .accessibilityLabel("Sleep Session")
+        }
+    }
+}

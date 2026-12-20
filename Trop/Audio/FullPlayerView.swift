@@ -351,6 +351,8 @@ struct FullPlayerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
 
+            SleepMoonBadge()
+
             if currentSong != nil {
                 PlayerAirPlayControl()
                 PlayerOptionsButton {

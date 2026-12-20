@@ -384,6 +384,7 @@ final class HomeViewModel {
             homePage = previousHomePage
             previousHomePage = nil
             selectedChip = nil
+            SleepSession.shared.sleepChipOpen = false
             isChipLoading = false
             mergeSections(stable: false)
             return
@@ -394,6 +395,7 @@ final class HomeViewModel {
         }
 
         selectedChip = chip
+        SleepSession.shared.sleepChipOpen = chip.map(Self.isSleepChip) ?? false
         // Como en YouTube Music: al elegir un chip la portada se vacia al momento y se rellena con lo
         // que YouTube devuelve para ese chip (sin las secciones propias de la app).
         isChipLoading = true

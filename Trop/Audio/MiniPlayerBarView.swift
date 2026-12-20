@@ -164,11 +164,14 @@ struct MiniPlayerBarView: View {
                     textColor: titleColor
                 )
 
-                SubtitleWithDownloadMark(videoId: song.videoId, text: artistLine(for: song))
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(artistColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 0) {
+                    SleepMoonBadge()
+                    SubtitleWithDownloadMark(videoId: song.videoId, text: artistLine(for: song))
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(artistColor)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             .padding(.leading, 2)
         }

@@ -55,6 +55,14 @@ actor PlaybackStateService {
         pausedSince = nil
         pausedTotal = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
+        // Una cancion ya marcada como de dormir, o lo que se pone desde el chip Dormir, enciende la sesion (con "Deshacer").
+        if !SleepSession.shared.isActive {
+            if SleepFilter.shared.isMarked(videoId) {
+                SleepSession.shared.autoStart(reason: "suena una cancion marcada")
+            } else if SleepSession.shared.sleepChipOpen {
+                SleepSession.shared.autoStart(reason: "se puso desde el chip Dormir")
+            }
+        }
         SleepSession.shared.touch()
         let startedAt = Date()
         Task { @MainActor in PlayLog.began(videoId: videoId, at: startedAt) }
