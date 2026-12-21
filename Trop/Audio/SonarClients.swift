@@ -5,7 +5,7 @@
 //  La cadena de clientes de YouTube con la que Sonar pide el audio (antes salia de SwiftyTube: VISIONOS, tres ANDROID_VR, TVHTML5_SIMPLY_EMBEDDED,
 //  IOS, TVHTML5, ANDROID y WEB_REMIX al final). Varios de esos clientes ya no sirven: IOS y ANDROID solo dan SABR (formatos sin direccion), el
 //  cliente "embedded" responde "YouTube is no longer supported" y yt-dlp quito ANDROID_VR de sus clientes por defecto en agosto. La cadena nueva
-//  sigue la de yt-dlp (VISIONOS, tv_samsung, mweb, TVHTML5_SIMPLY), añade el audio HLS de iOS como plan B (sin token, pero no todas las
+//  sigue la de yt-dlp (VISIONOS, tv_samsung, TVHTML5_SIMPLY; sin mweb, que nunca dio una direccion valida), añade el audio HLS de iOS como plan B (sin token, pero no todas las
 //  canciones lo ofrecen) y deja WEB_REMIX el ultimo.
 //
 
@@ -50,18 +50,6 @@ enum SonarClients {
         deviceModel: "UKS9800"
     )
 
-    /// MWEB: el que recomienda yt-dlp junto a un proveedor de token (la direccion lleva el token de BotGuard).
-    static let mweb = YouTubeClient(
-        clientName: "MWEB",
-        clientVersion: "2.20260708.05.00",
-        clientId: 2,
-        userAgent: "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1,gzip(gfe)",
-        loginSupported: true,
-        includeUserAgentInContext: true,
-        useSignatureTimestamp: true,
-        useWebPoTokens: true
-    )
-
     /// TVHTML5_SIMPLY con la identidad de yt-dlp (la "embedded" de SwiftyTube ya no responde).
     static let tvSimply = YouTubeClient(
         clientName: "TVHTML5_SIMPLY",
@@ -91,21 +79,20 @@ enum SonarClients {
     }
 
     /// Orden (segun el informe de la build 186): VISIONOS (directo, sin token), el HLS de iOS (ganaba las 5 veces que se llego a el, en 1-2 s),
-    /// y despues los que usan cifrado o token, que casi siempre dan 403 (TVHTML5 siempre; MWEB a ratos), y WEB_REMIX el ultimo.
+    /// y despues los que usan cifrado o token, que casi siempre dan 403 (TVHTML5 siempre), y WEB_REMIX el ultimo.
     static var chain: [ChainEntry] {
         [
             .client(FallbackClient(client: visionOS102, skipValidation: false)),
             .client(FallbackClient(client: .visionOS, skipValidation: false)),
             .hls,
             .client(FallbackClient(client: tvSamsung, skipValidation: false)),
-            .client(FallbackClient(client: mweb, skipValidation: false)),
             .client(FallbackClient(client: tvSimply, skipValidation: false)),
             .client(FallbackClient(client: .webRemix, skipValidation: false))
         ]
     }
 
     /// Clientes cuya direccion lleva el token (`&pot=`) de BotGuard.
-    static let tokenClientNames: Set<String> = ["WEB_REMIX", "MWEB", "TVHTML5_SIMPLY"]
+    static let tokenClientNames: Set<String> = ["WEB_REMIX", "TVHTML5_SIMPLY"]
 }
 
 /// Quien genera los tokens de BotGuard. Tras un 403 de una direccion con token se crea un generador nuevo (como hace Metrolist con la

@@ -40,7 +40,6 @@ struct SongRowView: View {
 
     @State private var durations = DurationResolver()
     @State private var showSongMenu = false
-    @State private var fetchedViews: Int64?
     /// Estado de descarga de ESTA cancion; solo cambia cuando cambia el de esta cancion.
     @State private var downloadState: DownloadManager.DownloadState
     @State private var network = NetworkMonitor.shared
@@ -81,7 +80,7 @@ struct SongRowView: View {
         guard detailed else { return song.subtitleLine(duration: duration) }
         var parts: [String] = []
         if !song.artistNamesDisplay.isEmpty { parts.append(song.artistNamesDisplay) }
-        if let views = song.viewCount ?? fetchedViews, views > 0 { parts.append(CountText.plays(views)) }
+        if let views = song.viewCount, views > 0 { parts.append(CountText.plays(views)) }
         let length = duration.formattedDuration
         if !length.isEmpty { parts.append(length) }
         return parts.joined(separator: " • ")
@@ -140,10 +139,6 @@ struct SongRowView: View {
         .pressable(onTap: handleTap, onLongPress: nil, holdsForContextMenu: true)
         .songContextMenu(song) { showSongMenu = true }
         .task { await durations.resolve(videoId: song.videoId, knownDuration: song.duration) }
-        .task(id: song.videoId) {
-            guard detailed, song.viewCount == nil else { return }
-            fetchedViews = await ViewCountStore.shared.views(for: song.videoId)
-        }
         .task(id: song.videoId) {
             for await state in DownloadManager.shared.statePublisher(for: song.videoId).values {
                 downloadState = state

@@ -74,7 +74,7 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
     // MARK: - Encendido automatico
 
     private static let undoneKey = "sleepSession.autoUndoneAt.v1"
-    /// Despues de pulsar "Deshacer" no se vuelve a encender sola durante este tiempo.
+    /// Despues de pararla a mano (o pulsar "Deshacer") no se vuelve a encender sola durante este tiempo.
     private static let undoCooldown: TimeInterval = 2 * 3600
     private var chipOpen = false
 
@@ -100,7 +100,6 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
                 duration: 9
             ) {
                 SleepSession.shared.stop()
-                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: SleepSession.undoneKey)
             }
         }
     }
@@ -111,7 +110,10 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         startedAt = 0
         lock.unlock()
         UserDefaults.standard.set(0.0, forKey: Self.startedKey)
-        if wasActive { PlaybackReport.record("dormir: se acaba la sesion de dormir (a mano)") }
+        if wasActive {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.undoneKey)
+            PlaybackReport.record("dormir: se acaba la sesion de dormir (a mano)")
+        }
         notifyChange()
     }
 

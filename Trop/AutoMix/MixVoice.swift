@@ -428,7 +428,18 @@ enum MixRenderer {
         let succeeded = ReturnCode.isSuccess(session?.getReturnCode())
         let elapsed = Date().timeIntervalSince(began)
         if !succeeded {
-            PlaybackReport.record(String(format: "mezcla: lectura de %@ fallo en %.1f s", label, elapsed))
+            // Lo ultimo que dijo FFmpeg, para saber por que no se pudo leer. Las direcciones se quitan (llevan la IP) antes de recortar.
+            let said = session?.getOutput() ?? ""
+            if said.contains("403 Forbidden") {
+                Task { await PlaybackManager.shared.noteRejection() }
+            }
+            let detail = said
+                .replacingOccurrences(of: "https?://\\S+", with: "<direccion>", options: .regularExpression)
+                .split(separator: "\n").suffix(3).joined(separator: " | ")
+            let code = session?.getReturnCode()?.getValue() ?? -1
+            PlaybackReport.record(String(
+                format: "mezcla: lectura de %@ fallo en %.1f s (codigo %d: %@)", label, elapsed, code, String(detail.prefix(240))
+            ))
         } else if elapsed > 4 {
             PlaybackReport.record(String(format: "mezcla: lectura de %@ tardo %.1f s", label, elapsed))
         }

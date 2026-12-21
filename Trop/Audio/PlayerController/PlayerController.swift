@@ -570,6 +570,9 @@ extension PlayerController {
                 Self.lastMpvLineAt = Date()
                 Log.mpv.debug("[\(prefix)] [\(level)] \(trimmed)")
                 PlaybackReport.record("mpv [\(prefix)] \(trimmed.prefix(160))")
+                if trimmed.contains("HTTP error 403") {
+                    Task { await PlaybackManager.shared.noteRejection() }
+                }
                 if let crop = detectedCrop(from: trimmed) {
                     Task { @MainActor in self.applyDetectedCrop(crop) }
                 }

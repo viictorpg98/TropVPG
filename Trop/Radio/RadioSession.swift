@@ -1436,6 +1436,8 @@ final class RadioSession {
                 return
             }
             self.appendToQueue(built, label: "tanda nueva")
+            // Si Gemini dio tan pocas que la cola sigue corta, la siguiente tanda se pide dentro de un rato y no en el acto.
+            if np.queueSongs.count - np.queueIndex - 1 <= (recipe.picked ? 8 : 5) { self.topUpRetryAt = Date().addingTimeInterval(90) }
         }
     }
 

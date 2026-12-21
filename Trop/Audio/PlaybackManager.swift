@@ -380,10 +380,21 @@ actor PlaybackManager {
     /// enfriamientos y las exclusiones, como hace Metrolist, que apunta los fallos por red.
     private var networkChangeSeen = Date.distantPast
 
-    /// Verdadero si TODOS los clientes de la cadena estan enfriados (10 min). Quien baja musica por su cuenta (la mezcla sin conexion) espera en vez de
-    /// probar canciones una a una contra clientes que YouTube ya esta rechazando.
-    func allClientsCooledDown() async -> Bool {
+    /// Cuando YouTube rechazo algo por ultima vez: aviso "not a bot" o un 403 (comprobacion, reproductor, descarga o lectura con FFmpeg).
+    private var lastRejectionAt = Date.distantPast
+
+    func noteRejection() { lastRejectionAt = Date() }
+
+    /// Verdadero si quien baja musica por su cuenta (la mezcla sin conexion) tiene que esperar: YouTube rechazo algo en los ultimos 10 minutos
+    /// o todos los clientes de la cadena estan enfriados.
+    func backgroundDownloadsShouldWait() async -> Bool {
         await resetHealthIfNetworkChanged()
+        if Date().timeIntervalSince(lastRejectionAt) < Self.cooldownSeconds { return true }
+        return allClientsCooledDown()
+    }
+
+    /// Verdadero si TODOS los clientes de la cadena estan enfriados (10 min).
+    private func allClientsCooledDown() -> Bool {
         let now = Date()
         clientCooldowns = clientCooldowns.filter { $0.value > now }
         guard !clientCooldowns.isEmpty else { return false }
@@ -394,6 +405,7 @@ actor PlaybackManager {
         let changedAt = await MainActor.run { NetworkMonitor.shared.lastInterfaceChangeAt }
         guard changedAt > networkChangeSeen else { return }
         networkChangeSeen = changedAt
+        lastRejectionAt = .distantPast
         guard !clientCooldowns.isEmpty || !songExclusions.isEmpty || !environmentStrikes.isEmpty else { return }
         clientCooldowns = [:]
         songExclusions = [:]
@@ -488,6 +500,8 @@ actor PlaybackManager {
                     PlaybackReport.record("\(name): direccion \(check.valid ? "VALIDA" : "RECHAZADA") (inicio \(head), 1,1 MB \(deep)) \(ms) ms")
                     guard check.valid else {
                         if check.rejected {
+                            noteRejection()
+                            forgetLastClient(name)
                             await providers.onStreamRejection?()
                             if client.useWebPoTokens, result.streamUrl.contains("pot="), await PoTokenSource.shared.invalidate() {
                                 PlaybackReport.record("token: 403 con token en \(name), se crea un generador nuevo")
@@ -545,8 +559,17 @@ actor PlaybackManager {
             || text.contains("no direct stream url") || text.contains("needs to be reloaded")
         guard environment else { return }
         lastEnvironmentErrorAt = Date()
+        if text.contains("not a bot") { noteRejection() }
+        forgetLastClient(name)
         excludeForSong(videoId, client: name)
         registerStrike(name, videoId: videoId, reason: "error de entorno (excluido 2 min en la cancion)")
+    }
+
+    /// Un cliente que acaba de fallar deja de probarse el primero: vuelve el orden normal, con el HLS por delante de los de cifrado y token.
+    private func forgetLastClient(_ name: String) {
+        if UserDefaults.standard.string(forKey: Self.lastClientKey) == name {
+            UserDefaults.standard.removeObject(forKey: Self.lastClientKey)
+        }
     }
 
     /// Un golpe contra un cliente: a los 3, en al menos 2 canciones distintas y sin ningun acierto entre medias, se enfria 10 minutos (despues

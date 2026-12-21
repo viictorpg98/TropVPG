@@ -524,7 +524,11 @@ final class TrackAnalysisStore {
         guard ReturnCode.isSuccess(session?.getReturnCode()),
               let data = try? Data(contentsOf: temporary), data.count > 2 else {
             // Para saber por que falla (direccion caducada, 403, formato...): el final de lo que dijo FFmpeg.
-            let output = (session?.getOutput() ?? "").split(separator: "\n").suffix(3).joined(separator: " | ")
+            let said = session?.getOutput() ?? ""
+            if said.contains("403 Forbidden") {
+                Task { await PlaybackManager.shared.noteRejection() }
+            }
+            let output = said.split(separator: "\n").suffix(3).joined(separator: " | ")
             PlaybackReport.record(String(format: "%@: fallo en %.1f s (%@)", what, elapsed, String(output.prefix(240))))
             return nil
         }

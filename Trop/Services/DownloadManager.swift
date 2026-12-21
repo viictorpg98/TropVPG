@@ -564,11 +564,11 @@ extension DownloadManager {
     /// Devuelve false si se cancelo mientras esperaba.
     private func waitForMixTurn(_ videoId: String) async -> Bool {
         while true {
-            while await PlaybackManager.shared.allClientsCooledDown() {
+            while await PlaybackManager.shared.backgroundDownloadsShouldWait() {
                 if cancelledDownloadIds.contains(videoId) || Task.isCancelled { return false }
                 if Date().timeIntervalSince(lastMixPauseReport) > 600 {
                     lastMixPauseReport = Date()
-                    PlaybackReport.record("mezcla sin conexion: todos los clientes de YouTube estan enfriados, las descargas esperan")
+                    PlaybackReport.record("mezcla sin conexion: YouTube esta rechazando peticiones (bot, 403 o clientes enfriados), las descargas esperan")
                 }
                 try? await Task.sleep(for: .seconds(30))
             }
@@ -577,7 +577,7 @@ extension DownloadManager {
             nextMixStartAt = start.addingTimeInterval(Self.mixStartGap)
             if start > now { try? await Task.sleep(for: .seconds(start.timeIntervalSince(now))) }
             if cancelledDownloadIds.contains(videoId) || Task.isCancelled { return false }
-            if !(await PlaybackManager.shared.allClientsCooledDown()) { return true }
+            if !(await PlaybackManager.shared.backgroundDownloadsShouldWait()) { return true }
         }
     }
 
@@ -797,6 +797,9 @@ extension DownloadManager {
                     } else {
                         let output = session?.getOutput() ?? "unknown"
                         Log.downloadManager.debug("FFmpeg output: \(output)")
+                        if output.contains("403 Forbidden") {
+                            Task { await PlaybackManager.shared.noteRejection() }
+                        }
                         finish(.failure(NSError(
                             domain: "DownloadManager",
                             code: -1,

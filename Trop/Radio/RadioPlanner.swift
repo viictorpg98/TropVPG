@@ -877,8 +877,9 @@ enum RadioPlanner {
             pendingSongs = resolved.rest
             PlaybackReport.record("radio: tanda de Gemini: \(entries.count) propuestas, \(resolved.songs.count) encontradas en YouTube Music, \(resolved.notFound) sin encontrar, \(resolved.heard) ya oidas enteras hace poco")
         }
-        // Reserva: si salieron pocas, las radios de YouTube de las primeras canciones encontradas (o de la cancion de partida).
-        if collected.count < 8 {
+        // Reserva, solo al arrancar (`firstCount`): si salieron pocas, las radios de YouTube de las primeras canciones encontradas (o de la cancion
+        // de partida). El resto de la tanda y las tandas nuevas son listas cortas: rellenarlas metia 15 canciones de otro estilo.
+        if firstCount != nil, collected.count < 8 {
             var seeds: [(id: String, title: String)] = []
             var seedArtists = Set<String>()
             if let startSeed {
