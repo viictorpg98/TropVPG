@@ -192,10 +192,20 @@ final class AutoMixEngine {
 
     // MARK: - Preparacion del archivo de la mezcla
 
+    /// Tras un fallo al preparar un par, hasta cuando no se vuelve a probar solo (`tick` lo pide dos veces por segundo).
+    private var prepareRetryAfter: [String: Date] = [:]
+    /// La cancion desde la que se pulso "siguiente" con mezcla: si la mezcla no sale, se salta igual. Caduca al minuto (y al cambiar de
+    /// cancion o empezar la mezcla), para que un fallo posterior no salte sin que nadie lo pida.
+    private var skipRequest: (id: String, at: Date)?
+    private var skipOnAbort: String? {
+        skipRequest.flatMap { Date().timeIntervalSince($0.at) < 60 ? $0.id : nil }
+    }
+
     private func prepare(outId: String, inId: String, plan: TransitionPlan) {
         let key = pairKey(outId, inId)
         if prepared?.key == key { return }
         guard preparingKey != key else { return }
+        if !manualMix, let until = prepareRetryAfter[key], until > Date() { return }
         dropPrepared()
         preparingKey = key
         Task { [weak self] in
@@ -203,7 +213,8 @@ final class AutoMixEngine {
             guard let outSource = await AutoMixSource.source(for: outId, urgent: true),
                   let inSource = await AutoMixSource.source(for: inId, urgent: true) else {
                 // Sin direccion de alguna de las dos: una mezcla pedida a mano no se queda "preparando" para siempre.
-                if self?.manualMix == true { self?.abortManual("Can't mix right now.") }
+                self?.prepareRetryAfter[key] = Date().addingTimeInterval(15)
+                if self?.manualMix == true || self?.skipOnAbort == outId { self?.abortManual("Can't mix right now.") }
                 return
             }
             let outURL = outSource.url
@@ -235,13 +246,15 @@ final class AutoMixEngine {
             guard let rendered else {
                 PlaybackReport.record("automix: no se pudo preparar la mezcla \(outId) -> \(inId)")
                 // Plan B: se prueba la direccion de descarga de la entrante y se vuelve a planificar (sin guardar "sin mezcla"); si ya se probo, no.
-                let retrying = AutoMixSource.noteMixReadFailure(videoId: inId)
+                // Si la entrante se lee del telefono y la saliente por internet, la que fallo es la saliente.
+                let retrying = AutoMixSource.noteMixReadFailure(videoId: inURL.isFileURL && !outURL.isFileURL ? outId : inId)
+                self?.prepareRetryAfter[key] = Date().addingTimeInterval(15)
                 if retrying {
                     self?.planCache = nil
                 } else {
                     self?.planCache = (outId, inId, nil)
                 }
-                if self?.manualMix == true { self?.abortManual("Can't mix right now.") }
+                if self?.manualMix == true || self?.skipOnAbort == outId { self?.abortManual("Can't mix right now.") }
                 return
             }
             guard let self else { try? FileManager.default.removeItem(at: rendered.url); return }
@@ -353,6 +366,7 @@ final class AutoMixEngine {
         if controller.gaplessStage == 2 {
             // mpv ya paso al archivo de la mezcla (el de la mezcla anterior, si lo habia, ya no se usa).
             phase = .mixing
+            skipRequest = nil
             holdPillTask?.cancel()
             controller.clearTimeline()
             releasePlayingMix()
@@ -451,6 +465,7 @@ final class AutoMixEngine {
         planCache = nil
         handedOver = false
         manualMix = false
+        skipRequest = nil
         phase = .idle
     }
 
@@ -543,7 +558,9 @@ final class AutoMixEngine {
         let skippedAt = np.currentTime
         let skippedFrom = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex].title : "?"
         let wasIdle = phase == .idle && prepared == nil && preparingKey == nil
+        skipRequest = nil
         if SettingsStore.shared.mixOnSkip, np.hasNext, np.isPlaying, mixNow(announceFailure: false) {
+            skipRequest = skippedId.map { (id: $0, at: Date()) }
             // Cuenta como salto aunque la cancion siga unos segundos (los de la mezcla): se guarda por donde iba al pulsar.
             if wasIdle, let skippedId { np.lastMixSkip = NowPlaying.MixSkip(videoId: skippedId, position: skippedAt, at: Date()) }
             SonarLog.action("siguiente (con mezcla) desde «\(skippedFrom)» a los \(SonarLog.seconds(skippedAt)) s")
@@ -569,6 +586,14 @@ final class AutoMixEngine {
     private func abortManual(_ message: String? = nil) {
         AutoMixVisuals.shared.preparingManual = false
         manualMix = false
+        // Sin mensaje es que se ha cancelado (otra cancion); con el, que la mezcla no ha salido.
+        let skippedId = skipOnAbort
+        skipRequest = nil
+        if message != nil, let skippedId, NowPlaying.shared.videoId == skippedId {
+            PlaybackReport.record("automix: la mezcla del salto no se pudo preparar, se salta sin mezcla")
+            NowPlaying.shared.playNext()
+            return
+        }
         if let message { PlaybackNotice.shared.show(NSLocalizedString(message, comment: "")) }
     }
 
@@ -698,6 +723,7 @@ final class AutoMixEngine {
         holdPillTask?.cancel()
         AutoMixVisuals.shared.preparingManual = false
         manualMix = false
+        skipRequest = nil
         if phase != .idle {
             let controller = PlayerController.shared
             controller.disarmGaplessMix()

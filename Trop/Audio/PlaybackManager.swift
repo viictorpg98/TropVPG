@@ -383,6 +383,23 @@ actor PlaybackManager {
     /// Cuando YouTube rechazo algo por ultima vez: aviso "not a bot" o un 403 (comprobacion, reproductor, descarga o lectura con FFmpeg).
     private var lastRejectionAt = Date.distantPast
 
+    /// El HLS pedido como respaldo de mezclas y descargas: la respuesta, o que no lo hay, se recuerda un rato para no repetir las peticiones.
+    private var hlsFallbacks: [String: (result: PlaybackResult?, date: Date)] = [:]
+
+    /// El audio HLS de una cancion cuya direccion normal no sirve. No va a `StreamCache`: quien lo pide sabe que es una lista, no el audio.
+    func hlsFallback(videoId: String) async -> PlaybackResult? {
+        await resetHealthIfNetworkChanged()
+        if let known = hlsFallbacks[videoId], Date().timeIntervalSince(known.date) < (known.result == nil ? 120 : 1200) {
+            return known.result
+        }
+        let hls = await SonarHLS.resolve(videoId: videoId)
+        PlaybackReport.record(
+            "respaldo HLS de \(videoId): \(hls.result == nil ? "no hay" : "con lista de audio") (\(hls.requests) peticiones /player)"
+        )
+        hlsFallbacks[videoId] = (hls.result, Date())
+        return hls.result
+    }
+
     func noteRejection() { lastRejectionAt = Date() }
 
     /// Verdadero si quien baja musica por su cuenta (la mezcla sin conexion) tiene que esperar: YouTube rechazo algo en los ultimos 10 minutos
@@ -406,6 +423,8 @@ actor PlaybackManager {
         guard changedAt > networkChangeSeen else { return }
         networkChangeSeen = changedAt
         lastRejectionAt = .distantPast
+        // Las direcciones van ligadas a la red desde la que se pidieron.
+        hlsFallbacks = [:]
         guard !clientCooldowns.isEmpty || !songExclusions.isEmpty || !environmentStrikes.isEmpty else { return }
         clientCooldowns = [:]
         songExclusions = [:]

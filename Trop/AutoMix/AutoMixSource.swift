@@ -94,6 +94,7 @@ enum AutoMixSource {
             if let entry = AutoMixAudioCache.entry(videoId), Date().timeIntervalSince(entry.saved) < downloadAddressLifetime {
                 return Source(url: entry.file, isLocal: false, duration: entry.duration, streamURL: entry.streamURL)
             }
+            if let copy = await hlsCopy(videoId: videoId) { return copy }
             unresolvedUntil[videoId] = Date().addingTimeInterval(unresolvedPause)
             PlaybackReport.record("automix: \(videoId) sin direccion para la mezcla; no se vuelve a pedir en \(Int(unresolvedPause)) s")
             return nil
@@ -122,13 +123,28 @@ enum AutoMixSource {
                 // Las de mas de 7,5 min siguen por internet despues de la mezcla: sin una direccion que sirva, como antes.
                 if duration > MixRenderer.maxRestSeconds - 30 { return remote }
             }
-            return Source(url: file, isLocal: false, duration: duration, streamURL: remote.streamURL)
+            // La direccion de la que salio la copia (la del HLS si vino de ahi), no la que pueda estar dando 403.
+            return Source(
+                url: file, isLocal: false, duration: duration, streamURL: AutoMixAudioCache.entry(videoId)?.streamURL ?? remote.streamURL
+            )
         case .useStream:
+            // YouTube no deja bajarla (FFmpeg tampoco podra leerla): se prueba el HLS y, si no, como antes.
+            if let copy = await hlsCopy(videoId: videoId) { return copy }
             return remote
         case .failed:
             unresolvedUntil[videoId] = Date().addingTimeInterval(unresolvedPause)
             return nil
         }
+    }
+
+    /// La cancion sacada del audio HLS a una copia temporal (respaldo cuando la direccion normal da 403 o no la hay).
+    private static func hlsCopy(videoId: String) async -> Source? {
+        guard let result = await PlaybackManager.shared.hlsFallback(videoId: videoId),
+              let url = URL(string: result.streamUrl),
+              let duration = result.duration.flatMap({ $0 > 0 ? TimeInterval($0) : nil }),
+              duration <= TrackAnalysisStore.longSeconds,
+              let file = await AutoMixAudioCache.fetchHLS(videoId: videoId, url: url, duration: duration) else { return nil }
+        return Source(url: file, isLocal: false, duration: duration, streamURL: url)
     }
 
     nonisolated static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" +

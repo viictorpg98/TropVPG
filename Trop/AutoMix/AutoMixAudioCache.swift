@@ -32,6 +32,11 @@ enum AutoMixAudioCache {
     private static var fetching: [String: Task<Outcome, Never>] = [:]
     /// Canciones por las que alguien esta esperando: su bajada no cede el turno.
     private static var urgentIds: Set<String> = []
+    /// Direcciones que YouTube no dejo bajar a trozos: no se vuelven a intentar (informe 300: la misma se pedia varias veces por segundo,
+    /// bajando 1 MB cada vez). Va por direccion, asi que una nueva de la misma cancion si se prueba.
+    private static var rejectedURLs: Set<String> = []
+    /// Canciones cuyo HLS fallo hace poco.
+    private static var hlsFailed: [String: Date] = [:]
     private static let totalLimit = 60 * 1024 * 1024
     private static let songLimit = 25 * 1024 * 1024
     private static let directory: URL = {
@@ -60,6 +65,7 @@ enum AutoMixAudioCache {
     /// La copia de esta cancion, bajandola si hace falta (una sola bajada a la vez por cancion).
     static func fetch(videoId: String, url: URL, duration: TimeInterval, urgent: Bool) async -> Outcome {
         if let entry = entry(videoId) { return .file(entry.file) }
+        if rejectedURLs.contains(url.absoluteString) { return .useStream }
         if urgent { urgentIds.insert(videoId) }
         if let running = fetching[videoId] { return await running.value }
         let task = Task { await download(videoId: videoId, url: url, duration: duration) }
@@ -68,6 +74,37 @@ enum AutoMixAudioCache {
         fetching[videoId] = nil
         urgentIds.remove(videoId)
         return outcome
+    }
+
+    /// La copia sacada de la lista HLS (respaldo cuando la direccion normal no sirve). `nil` si no se pudo o quedo incompleta.
+    static func fetchHLS(videoId: String, url: URL, duration: TimeInterval) async -> URL? {
+        if let entry = entry(videoId) { return entry.file }
+        if let running = fetching[videoId] {
+            if case .file(let file) = await running.value { return file }
+        }
+        if let failedAt = hlsFailed[videoId], Date().timeIntervalSince(failedAt) < 120 { return nil }
+        let task = Task { () async -> Outcome in
+            let started = Date()
+            let file = directory.appendingPathComponent("\(videoId).m4a")
+            guard await HLSDownload.run(url, to: file, label: "automix \(videoId)", timeout: 45),
+                  await HLSDownload.isComplete(file, expected: duration),
+                  let bytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+                try? FileManager.default.removeItem(at: file)
+                return .failed
+            }
+            entries[videoId] = Entry(file: file, streamURL: url, duration: duration, bytes: bytes, saved: Date(), used: Date())
+            trim(keeping: videoId)
+            PlaybackReport.record(String(
+                format: "automix %@: %.1f MB por HLS en %.1f s", videoId, Double(bytes) / 1_048_576, Date().timeIntervalSince(started)
+            ))
+            return .file(file)
+        }
+        fetching[videoId] = task
+        let outcome = await task.value
+        fetching[videoId] = nil
+        if case .file(let file) = outcome { return file }
+        hlsFailed[videoId] = Date()
+        return nil
     }
 
     private static func download(videoId: String, url: URL, duration: TimeInterval) async -> Outcome {
@@ -93,6 +130,7 @@ enum AutoMixAudioCache {
             try? FileManager.default.removeItem(at: file)
             if let failure = error as? ChunkedDownload.Failure {
                 if case .timedOut = failure { return .failed }
+                rejectedURLs.insert(url.absoluteString)
                 return .useStream
             }
             return .failed

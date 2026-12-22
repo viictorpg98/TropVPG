@@ -383,31 +383,15 @@ extension DownloadManager {
             async let artworkData = prefetchArtwork(from: song.thumbnailUrl)
 
             setProgress(0.05, for: videoId)
-            let resolveStart = CFAbsoluteTimeGetCurrent()
-            let result = try await PlaybackManager.shared.resolve(
-                videoId: videoId,
-                forDownload: true
-            )
-            let resolveElapsed = CFAbsoluteTimeGetCurrent() - resolveStart
-            let streamURL = result.streamUrl
-            let isAACStream = result.mimeType.lowercased().contains("mp4a")
-                || result.mimeType.lowercased().contains("aac")
-            Log.downloadManager.debug("RESOLVE \(String(format: "%.1f", resolveElapsed))s codec=\(result.mimeType) isAAC=\(isAACStream)")
-
-            guard let url = URL(string: streamURL) else {
-                throw DownloadError.invalidStreamURL
-            }
-
-            let tempDownload = fileManager.temporaryDirectory
-                .appendingPathComponent("\(UUID().uuidString).\(isAACStream ? "m4a" : "webm")")
-            defer { try? fileManager.removeItem(at: tempDownload) }
             let dlStart = CFAbsoluteTimeGetCurrent()
-            try await downloadToFile(
-                from: url,
-                to: tempDownload,
+            let audio = try await fetchAudio(
                 videoId: videoId,
+                songDuration: song.duration,
                 allowsCellular: !(SettingsStore.shared.wifiOnlyDownloads || fromOfflineMix)
             )
+            let tempDownload = audio.file
+            let isAACStream = audio.isAAC
+            defer { try? fileManager.removeItem(at: tempDownload) }
             let dlElapsed = CFAbsoluteTimeGetCurrent() - dlStart
             let dlSize = (try? tempDownload.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             Log.downloadManager.debug("DOWNLOAD \(String(format: "%.1f", dlElapsed))s \(dlSize / 1024)KB")
@@ -740,6 +724,60 @@ extension DownloadManager {
 
     // MARK: - File Transfer
 
+    /// El audio de la cancion en un archivo temporal: por la direccion normal y, si YouTube no la da o la rechaza, por el HLS.
+    private func fetchAudio(videoId: String, songDuration: Int, allowsCellular: Bool) async throws -> (file: URL, isAAC: Bool) {
+        var temporary: URL?
+        do {
+            let result = try await PlaybackManager.shared.resolve(videoId: videoId, forDownload: true)
+            guard let url = URL(string: result.streamUrl) else { throw DownloadError.invalidStreamURL }
+            let isAAC = result.mimeType.lowercased().contains("mp4a") || result.mimeType.lowercased().contains("aac")
+            Log.downloadManager.debug("RESOLVE codec=\(result.mimeType) isAAC=\(isAAC)")
+            let file = fileManager.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(isAAC ? "m4a" : "webm")")
+            temporary = file
+            try await downloadToFile(from: url, to: file, videoId: videoId, allowsCellular: allowsCellular)
+            return (file, isAAC)
+        } catch {
+            if let temporary { try? fileManager.removeItem(at: temporary) }
+            if error is CancellationError || (error as? URLError)?.code == .cancelled || cancelledDownloadIds.contains(videoId) {
+                throw error
+            }
+            // El HLS va por FFmpeg, que no sabe quedarse en el Wi-Fi: si se ha perdido y la descarga no puede gastar datos, se deja.
+            if !allowsCellular, !isOnWiFi { throw error }
+            guard let hls = await PlaybackManager.shared.hlsFallback(videoId: videoId), let url = URL(string: hls.streamUrl),
+                  !cancelledDownloadIds.contains(videoId) else { throw error }
+            PlaybackReport.record("descarga \(videoId): la direccion normal no sirve (\(error.localizedDescription)), se prueba por HLS")
+            return (try await downloadHLS(url, videoId: videoId, expected: TimeInterval(hls.duration ?? songDuration)), true)
+        }
+    }
+
+    private func downloadHLS(_ url: URL, videoId: String, expected: TimeInterval) async throws -> URL {
+        let started = Date()
+        let file = fileManager.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        do {
+            try await runTransfer(HLSDownload.arguments(url, to: file), videoId: videoId)
+            guard await HLSDownload.isComplete(file, expected: expected) else { throw DownloadError.invalidStreamURL }
+        } catch {
+            try? fileManager.removeItem(at: file)
+            throw error
+        }
+        let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        PlaybackReport.record(String(
+            format: "descarga %@: %.1f MB por HLS en %.1f s", videoId, Double(bytes) / 1_048_576, Date().timeIntervalSince(started)
+        ))
+        return file
+    }
+
+    /// FFmpeg bajando a un archivo, con la barra de progreso de la cancion.
+    private func runTransfer(_ arguments: [String], videoId: String) async throws {
+        try await runFFmpeg(arguments: arguments, videoId: videoId) { [weak self] size in
+            Task { @MainActor in
+                // Asymptotic map so unknown Content-Length still moves the bar.
+                let fraction = 0.05 + 0.80 * (1 - exp(-Double(size) / 5_000_000))
+                self?.setProgress(fraction, for: videoId)
+            }
+        }
+    }
+
     /// A trozos; con FFmpeg solo si es una lista HLS o si YouTube no deja pedir los trozos.
     private func downloadToFile(
         from url: URL,
@@ -794,13 +832,7 @@ extension DownloadManager {
             destination.path
         ]
 
-        try await runFFmpeg(arguments: args, videoId: videoId) { [weak self] size in
-            Task { @MainActor in
-                // Asymptotic map so unknown Content-Length still moves the bar.
-                let fraction = 0.05 + 0.80 * (1 - exp(-Double(size) / 5_000_000))
-                self?.setProgress(fraction, for: videoId)
-            }
-        }
+        try await runTransfer(args, videoId: videoId)
     }
 
     /// Runs FFmpeg off the main actor via the async API; optionally reports size stats.
@@ -836,9 +868,8 @@ extension DownloadManager {
                     } else {
                         let output = session?.getOutput() ?? "unknown"
                         Log.downloadManager.debug("FFmpeg output: \(output)")
-                        if output.contains("403 Forbidden") {
-                            Task { await PlaybackManager.shared.noteRejection() }
-                        }
+                        // Tambien al registro de la sesion (y el 403 cuenta como rechazo de YouTube).
+                        HLSDownload.noteFailure(output, label: "descarga \(videoId ?? "-")")
                         finish(.failure(NSError(
                             domain: "DownloadManager",
                             code: -1,
