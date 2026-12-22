@@ -19,9 +19,9 @@ env:
 jobs:
   build-ios:
     name: Build iOS IPA
-    # Mac con chip Apple: la prueba compilo el mismo codigo en 6 min frente a 12 del Mac Intel. Si GitHub no tuviera ejecutores
-    # libres y la compilacion se quedara en cola, volver a 'macos-15-intel'.
-    runs-on: macos-15-intel
+    # Mac con chip Apple ('macos-15'): la prueba compilo el mismo codigo en 6 min frente a 12 del Mac Intel. Los dos se han quedado
+    # alguna vez sin ejecutores libres: si la compilacion se queda en cola o GitHub la rechaza, cambiar al otro ('macos-15-intel').
+    runs-on: macos-15
     permissions:
       contents: write
       actions: write
