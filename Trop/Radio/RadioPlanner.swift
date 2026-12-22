@@ -726,7 +726,7 @@ enum RadioPlanner {
     /// El nombre entero y cada artista suelto de "Duki, Bizarrap", "Tainy & Bad Bunny" o "Quevedo feat. Myke Towers", compactados y sin el "The" del principio.
     private static func artistForms(_ names: String) -> Set<String> {
         var pieces = names
-        for separator in [" & ", " x ", " feat. ", " feat ", " ft. ", " ft "] {
+        for separator in [" & ", " x ", " y ", " and ", " con ", " + ", " feat. ", " feat ", " ft. ", " ft "] {
             pieces = pieces.replacingOccurrences(of: separator, with: ",", options: .caseInsensitive)
         }
         let all = [names] + pieces.components(separatedBy: ",")
@@ -756,14 +756,19 @@ enum RadioPlanner {
         return base
     }
 
+    /// `compact` para titulos: "Vol. 52", "#52" y "52/66" son el mismo numero.
+    private static func titleKey(_ title: String) -> String {
+        compact(title.replacingOccurrences(of: "\\bvol(ume|\\.)?\\s*(?=\\d)|(?<=\\d)/\\d+", with: "", options: [.regularExpression, .caseInsensitive]))
+    }
+
     /// ¿El titulo del resultado es el pedido? Vale entero o sin parentesis; en el resultado, tambien cualquiera de los trozos de "Artista - Titulo"; en lo
     /// pedido, tambien lo de antes del guion ("Titulo - Remix").
     private static func matches(title asked: String, song: SongItem) -> Bool {
         let askedBare = bareTitle(asked)
-        let askedForms = [asked, askedBare, splitEntry(askedBare).artist].map { compact($0) }.filter { !$0.isEmpty }
+        let askedForms = [asked, askedBare, splitEntry(askedBare).artist].map { titleKey($0) }.filter { !$0.isEmpty }
         let found = bareTitle(song.title)
         let segments = found.replacingOccurrences(of: "\\s[-–—|:]\\s|:\\s", with: "\n", options: .regularExpression).components(separatedBy: "\n")
-        let foundForms = Set(([song.title, found] + segments).map { compact($0) }.filter { !$0.isEmpty })
+        let foundForms = Set(([song.title, found] + segments).map { titleKey($0) }.filter { !$0.isEmpty })
         return askedForms.contains { foundForms.contains($0) }
     }
 
@@ -827,8 +832,12 @@ enum RadioPlanner {
             requests += 1
             let found = await searchSongs(parts.artist.isEmpty ? entry : parts.artist + " " + parts.title, limit: 8)
             var picked: SongItem?
+            var rejected = false
             for candidate in found where picked == nil {
-                guard isAsked(candidate, entry: entry, parts: parts), allowed(candidate), !keys.contains(RadioBlocklist.dedupeKey(for: candidate)) else { continue }
+                guard isAsked(candidate, entry: entry, parts: parts) else { continue }
+                // Es la pedida pero no puede entrar (bloqueada, repetida...): en el registro no es un fallo de busqueda.
+                rejected = true
+                guard allowed(candidate), !keys.contains(RadioBlocklist.dedupeKey(for: candidate)) else { continue }
                 if seen.insert(candidate.videoId).inserted { picked = candidate }
             }
             if let picked {
@@ -838,7 +847,8 @@ enum RadioPlanner {
             } else {
                 notFound += 1
                 let first = found.first.map { "«\($0.artistNamesDisplay) - \($0.title)»" } ?? "nada"
-                PlaybackReport.record("radio: pedida «\(entry)»: ningun resultado vale (el primero: \(first))")
+                let why = rejected ? "esta, pero no puede entrar (bloqueada, repetida o ya en la cola)" : "no aparece (el primero: \(first))"
+                PlaybackReport.record("radio: pedida «\(entry)»: \(why)")
             }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }

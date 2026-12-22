@@ -32,7 +32,8 @@ final class NowPlaying {
     var duration: TimeInterval = 0 {
         didSet {
             // Las canciones que llegan sin duracion: el registro (y los gustos) usan la del reproductor cuando la sabe.
-            guard duration > 0, duration != oldValue, let videoId, PlayerController.shared.currentVideoId == videoId else { return }
+            // Sin mirar que archivo tiene ya cargado el reproductor: la duracion puede llegar antes de eso y no se repite.
+            guard duration > 0, duration != oldValue, let videoId else { return }
             PlayLog.noteDuration(duration, videoId: videoId)
         }
     }
