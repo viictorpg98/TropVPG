@@ -156,6 +156,20 @@ final class TasteMemory: @unchecked Sendable {
         return (heard[key] ?? []).contains { $0 >= limit }
     }
 
+    /// "artista - titulo" (normalizados) de lo oido entero hace menos de `days` dias, lo mas reciente primero.
+    func recentlyHeard(days: Double) -> [String] {
+        let limit = Date().timeIntervalSince1970 - days * 86_400
+        lock.lock()
+        defer { lock.unlock() }
+        let entries = heard.compactMap { entry -> (name: String, at: Double)? in
+            guard let at = entry.value.last, at >= limit, let cut = entry.key.lastIndex(of: "|") else { return nil }
+            let title = String(entry.key[..<cut])
+            let artist = String(entry.key[entry.key.index(after: cut)...])
+            return (name: artist.isEmpty ? title : artist + " - " + title, at: at)
+        }
+        return entries.sorted { $0.at > $1.at }.map { $0.name }
+    }
+
     /// El artista tiene una nota muy mala (varios saltos o un "no me gusta" recientes).
     func isDisfavored(artist: String) -> Bool {
         let now = Date().timeIntervalSince1970

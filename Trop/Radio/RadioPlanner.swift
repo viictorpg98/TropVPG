@@ -413,12 +413,21 @@ enum RadioPlanner {
         return formatter.string(from: Date())
     }
 
+    /// Lo oido entero en los ultimos 14 dias: la radio lo descarta (ver `resolve`), asi que Gemini tiene que saberlo para proponer otras.
+    private static func heardLine() -> String {
+        let names = TasteMemory.shared.recentlyHeard(days: 14)
+        guard !names.isEmpty else { return "" }
+        PlaybackReport.record("radio: a Gemini se le pasan \(names.count) canciones oidas hace poco")
+        return "YA LAS HA OIDO HACE POCO (la radio las descarta, elige OTRAS): " + names.joined(separator: " / ") + "\n"
+    }
+
     /// Gemini (el modelo bueno, que sabe mas de musica) interpreta la peticion y elige las canciones. `level`: esfuerzo de pensamiento ("medium" la primera vez, "low" para una radio desde una cancion).
     static func recipe(for spoken: String, taste: String, level: String = "medium") async throws -> RadioRecipe {
         var prompt = "FECHA DE HOY: \(todayText)\n"
         if !taste.isEmpty { prompt += taste + "\n" }
         let names = RadioMemory.recentNames
         if !names.isEmpty { prompt += "YA SONARON (no repetir): " + names.suffix(40).joined(separator: " / ") + "\n" }
+        prompt += heardLine()
         prompt += "\nLO QUE PIDIO LA PERSONA: " + spoken
         let json = try await Gemini.text(system: recipeSystem, prompt: prompt, temperature: 0.7, timeout: level == "low" ? 20 : 35, model: RadioSettings.humorModel, thinking: level)
         guard let data = json.data(using: .utf8),
@@ -455,6 +464,7 @@ enum RadioPlanner {
         var seenNames = Set<String>()
         let already = (queueNames + RadioMemory.recentNames).filter { seenNames.insert($0).inserted }
         prompt += "YA SONARON O ESTAN EN LA COLA (no repetir): " + already.suffix(90).joined(separator: " / ") + "\n"
+        prompt += heardLine()
         prompt += "\nLO QUE PIDIO LA PERSONA: \(recipe.request)\nLO QUE ENTENDISTE: \(recipe.interpretation)"
         let reactions = RadioReactions.summary()
         if !reactions.isEmpty { prompt += "\n\nLO QUE HA PASADO EN ESTA RADIO:\n" + reactions }

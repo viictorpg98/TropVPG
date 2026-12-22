@@ -126,6 +126,17 @@ enum SearchParser {
         func text(_ value: Any?) -> String {
             ((value as? [String: Any])?["runs"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
         }
+        /// Todo el texto que haya dentro de un bloque: el formato de los avisos de la busqueda varia.
+        func allText(_ value: Any) -> [String] {
+            if let dictionary = value as? [String: Any] {
+                return dictionary.sorted { $0.key < $1.key }.flatMap { entry -> [String] in
+                    if entry.key == "text" || entry.key == "simpleText", let string = entry.value as? String { return [string] }
+                    return allText(entry.value)
+                }
+            }
+            if let array = value as? [Any] { return array.flatMap { allText($0) } }
+            return []
+        }
         let parts = list.map { section -> String in
             guard let key = section.keys.first(where: { $0.hasSuffix("Renderer") }), let block = section[key] as? [String: Any] else {
                 return section.keys.sorted().joined(separator: "+")
@@ -133,7 +144,9 @@ enum SearchParser {
             let rows = block["contents"] as? [[String: Any]] ?? []
             var read = 0
             var unread = Set<String>()
+            var notices: [String] = []
             for row in rows {
+                if row["musicResponsiveListItemRenderer"] == nil { notices += allText(row) }
                 if let renderer = row["musicResponsiveListItemRenderer"] as? [String: Any], YTItem.fromResponsiveListItem(renderer) != nil {
                     read += 1
                 } else {
@@ -142,6 +155,7 @@ enum SearchParser {
             }
             var line = "\(key) \(read)/\(rows.count)"
             if !unread.isEmpty { line += " (sin leer: \(unread.sorted().joined(separator: ",")))" }
+            if !notices.isEmpty { line += " (dice: \(notices.joined(separator: " ").prefix(200)))" }
             if key == "musicCardShelfRenderer" { line += " «\(text(block["title"]))» [\(text(block["subtitle"]))]" }
             return line
         }
