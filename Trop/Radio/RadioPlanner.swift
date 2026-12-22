@@ -579,6 +579,20 @@ enum RadioPlanner {
         return Array(songs.prefix(limit))
     }
 
+    /// El filtro "Canciones" de la busqueda, el mismo de la pestaña de Buscar.
+    private static let songsFilter = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
+
+    /// Busqueda solo en "Canciones", para encontrar una concreta: la busqueda en todo devuelve a menudo las famosas del artista en vez de la pedida, y su
+    /// tarjeta de mejor resultado llega sin artista.
+    private static func searchCatalog(_ query: String, limit: Int) async -> [SongItem] {
+        guard let raw = try? await SearchService.shared.search(query: query, params: songsFilter) else { return [] }
+        let songs = SearchParser.parseFilterPage(from: raw).items.compactMap { item -> SongItem? in
+            if case .song(let song) = item { return song }
+            return nil
+        }
+        return Array(songs.prefix(limit))
+    }
+
     /// La cola de la radio (hasta 30 canciones) y cuantas peticiones a YouTube hizo. `exclude`: lo que ya sono o esta en la cola.
     /// `anchors`: busca primero las canciones concretas de la receta (solo al empezar; en las ampliaciones de la cola ya estan). Antes solo con epoca: sin ella la cola
     /// salia de busquedas por palabras y de radios sembradas con sus primeros resultados (a menudo relleno).
@@ -761,6 +775,11 @@ enum RadioPlanner {
         compact(title.replacingOccurrences(of: "\\bvol(ume|\\.)?\\s*(?=\\d)|(?<=\\d)/\\d+", with: "", options: [.regularExpression, .caseInsensitive]))
     }
 
+    /// El titulo con su version (remix, directo...) pero sin los invitados, para preferir la que se pidio.
+    private static func versionKey(_ title: String) -> String {
+        titleKey(title.replacingOccurrences(of: "\\s*[(\\[](feat\\.?|ft\\.|with|con)\\s[^)\\]]*[)\\]]", with: "", options: [.regularExpression, .caseInsensitive]))
+    }
+
     /// ¿El titulo del resultado es el pedido? Vale entero o sin parentesis; en el resultado, tambien cualquiera de los trozos de "Artista - Titulo"; en lo
     /// pedido, tambien lo de antes del guion ("Titulo - Remix").
     private static func matches(title asked: String, song: SongItem) -> Bool {
@@ -810,8 +829,8 @@ enum RadioPlanner {
         return artistForms(name).isDisjoint(with: artistForms(found.name)) ? nil : found
     }
 
-    /// Busca en YouTube Music cada "Artista - Titulo" (una peticion cada una, una tras otra y con una pausa corta) y se queda con el primer resultado que sea
-    /// esa cancion (artista y titulo). Lo que pidio Gemini y lo que se encontro queda en el registro.
+    /// Busca en "Canciones" de YouTube Music cada "Artista - Titulo" (una peticion cada una, una tras otra y con una pausa corta) y se queda con un resultado que sea
+    /// esa cancion (artista y titulo), primero el de la misma version. Lo que pidio Gemini y lo que se encontro queda en el registro.
     /// Se para al llegar a `limit` canciones; lo que no se llego a buscar vuelve en `rest`.
     private static func resolve(_ entries: [String], seen: inout Set<String>, keys: inout Set<String>, limit: Int, allowed: (SongItem) -> Bool) async -> (songs: [SongItem], requests: Int, rest: [String], notFound: Int, heard: Int) {
         var songs: [SongItem] = []
@@ -830,10 +849,13 @@ enum RadioPlanner {
                 continue
             }
             requests += 1
-            let found = await searchSongs(parts.artist.isEmpty ? entry : parts.artist + " " + parts.title, limit: 8)
+            let found = await searchCatalog(parts.artist.isEmpty ? entry : parts.artist + " " + parts.title, limit: 8)
+            // Primero la del titulo tal cual: un directo o un remix no le quita el sitio a la original (ni al reves).
+            let wanted = versionKey(parts.title)
+            let ordered = found.filter { versionKey($0.title) == wanted } + found.filter { versionKey($0.title) != wanted }
             var picked: SongItem?
             var rejected = false
-            for candidate in found where picked == nil {
+            for candidate in ordered where picked == nil {
                 guard isAsked(candidate, entry: entry, parts: parts) else { continue }
                 // Es la pedida pero no puede entrar (bloqueada, repetida...): en el registro no es un fallo de busqueda.
                 rejected = true
@@ -846,8 +868,8 @@ enum RadioPlanner {
                 PlaybackReport.record("radio: pedida «\(entry)» -> \(picked.videoId) «\(picked.artistNamesDisplay) - \(picked.title)»")
             } else {
                 notFound += 1
-                let first = found.first.map { "«\($0.artistNamesDisplay) - \($0.title)»" } ?? "nada"
-                let why = rejected ? "esta, pero no puede entrar (bloqueada, repetida o ya en la cola)" : "no aparece (el primero: \(first))"
+                let shown = found.prefix(3).map { "«\($0.artistNamesDisplay) - \($0.title)»" }.joined(separator: ", ")
+                let why = rejected ? "esta, pero no puede entrar (bloqueada, repetida o ya en la cola)" : "no aparece (salen: \(shown.isEmpty ? "nada" : shown))"
                 PlaybackReport.record("radio: pedida «\(entry)»: \(why)")
             }
             try? await Task.sleep(nanoseconds: 150_000_000)

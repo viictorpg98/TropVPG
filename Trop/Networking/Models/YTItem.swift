@@ -317,11 +317,22 @@ struct SongItem: Codable, Hashable {
         playlistId: String?
     ) -> SongItem? {
         let title = flexText(flexColumns, index: 0) ?? "Unknown"
-        let runs = flexTextRuns(flexColumns, index: 1)
-        let segments = splitRunsBySeparator(runs)
-        let artists: [YTArtist]
+        var runs = flexTextRuns(flexColumns, index: 1)
         var album: String?
         var albumId: String?
+        // Un run que enlaza a un disco (MPREb_) nombra el disco, no a un artista: en la busqueda de canciones salia como un artista mas.
+        func releaseId(_ run: [String: Any]) -> String? {
+            let endpoint = (run["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any]
+            guard let id = endpoint?["browseId"] as? String, id.hasPrefix("MPREb_") else { return nil }
+            return id
+        }
+        if let release = runs.first(where: { releaseId($0) != nil }) {
+            album = release["text"] as? String
+            albumId = releaseId(release)
+            runs.removeAll { releaseId($0) != nil }
+        }
+        let segments = splitRunsBySeparator(runs)
+        let artists: [YTArtist]
 
         // Try flexColumns[2] first — dedicated album column with navigation endpoint (like Metrolist)
         if flexColumns.indices.contains(2) {
