@@ -1126,7 +1126,9 @@ extension PlayerController {
     func assertAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
-            if session.category != .playback || session.mode != .default {
+            // Con la radio sonando no se cambia el modo (mpv deja el suyo): reconfigurar la sesion cortaba la voz. Se corrige en la siguiente llamada.
+            if session.category != .playback || session.mode != .default,
+               session.category != .playback || !RadioAudioHold.holds("cambia el modo desde la app") {
                 try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
             }
             try session.setActive(true)

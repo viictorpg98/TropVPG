@@ -302,6 +302,8 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
     private var continuation: CheckedContinuation<Bool, Never>?
     private var currentToken = UUID()
 
+    deinit { RadioAudioHold.end(self) }
+
     func play(_ data: Data) async -> Bool {
         stop()
         guard let player = try? AVAudioPlayer(data: data) else { return false }
@@ -313,6 +315,7 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
         currentToken = token
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             self.continuation = continuation
+            RadioAudioHold.begin(self)
             if !player.play() {
                 finish(false)
                 return
@@ -333,11 +336,11 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
     /// Si el audio se para SOLO antes de acabar (el sistema o el reproductor de musica tocan la sesion de audio justo cuando entra la siguiente cancion), se reanuda donde
     /// iba (hasta 3 veces) y queda anotado en el informe. Si se paro porque alguien lo corto (`stop`, o ya acabo), no se hace nada.
     private func watch(_ player: AVAudioPlayer, token: UUID, resumes: Int, started: Date, lastTime: TimeInterval, stalledSince: Date?, kicks: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (player.isPlaying ? 0.1 : 0.25)) { [weak self] in
             guard let self, self.currentToken == token, self.continuation != nil else { return }
             var count = resumes
             // Atascada: dice que suena pero la posicion no avanza (pasa cuando el reproductor de musica recarga o cambia de cancion y toca la sesion de audio justo ahora).
-            // Primero se intenta reanudar; si sigue igual, se da por cortada ya (antes se esperaban 3 s mas con la musica bajada).
+            // Se reanuda enseguida y se insiste; si a los 1,8 s sigue igual, se da por cortada (antes se esperaban 3 s mas con la musica bajada).
             let now = player.currentTime
             var stalled = stalledSince
             var kickCount = kicks
@@ -345,16 +348,21 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
                 let since = stalled ?? Date()
                 stalled = since
                 let waited = Date().timeIntervalSince(since)
-                if kickCount == 0, waited >= 0.7 {
-                    kickCount = 1
-                    PlaybackReport.record("radio: la voz se atasco a los \(String(format: "%.1f", now)) s de \(String(format: "%.1f", player.duration)) s (suena pero no avanza); se intenta reanudar")
-                    player.pause()
-                    _ = player.play()
-                } else if kickCount == 1, waited >= 1.8 {
+                // Al arrancar se le da mas margen (Bluetooth o CarPlay tardan en empezar a sonar).
+                let threshold = (now > 0.05 ? 0.4 : 0.7) + 0.5 * Double(kickCount)
+                if waited >= 1.8 {
                     PlaybackReport.record("radio: la voz sigue atascada a los \(String(format: "%.1f", now)) s; se da por cortada y se devuelve el volumen a la musica")
                     player.stop()
                     self.finish(false)
                     return
+                } else if waited >= threshold {
+                    if kickCount == 0 {
+                        PlaybackReport.record("radio: la voz se atasco a los \(String(format: "%.1f", now)) s de \(String(format: "%.1f", player.duration)) s (suena pero no avanza); se intenta reanudar")
+                    }
+                    kickCount += 1
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    player.pause()
+                    _ = player.play()
                 }
             } else if now != lastTime {
                 stalled = nil
@@ -363,6 +371,7 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
             if !player.isPlaying, player.currentTime > 0.05, player.currentTime < player.duration - 0.2, count < 3 {
                 count += 1
                 PlaybackReport.record("radio: la voz se paro sola a los \(String(format: "%.1f", player.currentTime)) s de \(String(format: "%.1f", player.duration)) s; se reanuda (\(count))")
+                try? AVAudioSession.sharedInstance().setActive(true)
                 player.play()
             } else if !player.isPlaying, Date().timeIntervalSince(started) >= player.duration + 0.3 {
                 // Ya paso el tiempo que dura el clip y el reproductor no suena, pero el sistema no aviso de que acabo
@@ -387,6 +396,7 @@ final class RadioClipPlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendabl
     }
 
     private func finish(_ ok: Bool) {
+        RadioAudioHold.end(self)
         continuation?.resume(returning: ok)
         continuation = nil
     }
@@ -413,7 +423,11 @@ final class RadioBedPlayer: @unchecked Sendable {
         player.numberOfLoops = loop ? -1 : 0
         player.volume = volume
         player.prepareToPlay()
-        guard player.play() else { return nil }
+        RadioAudioHold.begin(self)
+        guard player.play() else {
+            RadioAudioHold.end(self)
+            return nil
+        }
         self.player = player
         return player.duration
     }
@@ -430,7 +444,10 @@ final class RadioBedPlayer: @unchecked Sendable {
     }
 
     func stop() {
+        RadioAudioHold.end(self)
         player?.stop()
         player = nil
     }
+
+    deinit { RadioAudioHold.end(self) }
 }
