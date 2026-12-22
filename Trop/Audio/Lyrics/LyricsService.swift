@@ -129,9 +129,9 @@ actor LyricsService {
         }
         guard let query = await resolveQuery(videoId: videoId) else { return }
         let savedQuality = saved?.quality ?? 0
-        let hit = await LyricsManager.shared.find(query: query, wantsWords: true, reference: saved?.lines) { hit in
-            guard hit.quality > savedQuality else { return }
-            await publish(LyricsDocument(lines: hit.lines, provider: hit.providerName))
+        let hit = await LyricsManager.shared.find(query: query, wantsWords: true, reference: saved?.lines) { partial in
+            guard partial.quality > savedQuality else { return }
+            await publish(LyricsDocument(lines: partial.lines, provider: partial.providerName))
         }
         if Task.isCancelled { return }
         // Una puesta a mano mientras se buscaba no se toca.

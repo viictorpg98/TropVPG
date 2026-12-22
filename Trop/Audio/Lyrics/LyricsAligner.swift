@@ -168,9 +168,9 @@ enum LyricsAligner {
         var position = 0
         while position < samples.count, !Task.isCancelled {
             let end = min(samples.count, position + chunk)
-            guard let buffer = buffer(samples[position..<end], rate: format.sampleRate, format: format) else { break }
+            guard let chunked = makeBuffer(samples[position..<end], rate: format.sampleRate, format: format) else { break }
             input.yield(AnalyzerInput(
-                buffer: buffer,
+                buffer: chunked,
                 bufferStartTime: CMTime(seconds: Double(position) / format.sampleRate, preferredTimescale: 48_000)
             ))
             position = end
@@ -199,7 +199,7 @@ enum LyricsAligner {
     }
 
     /// Un trozo del audio en el formato que pide el reconocimiento.
-    nonisolated private static func buffer(_ samples: ArraySlice<Int16>, rate: Double, format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    nonisolated private static func makeBuffer(_ samples: ArraySlice<Int16>, rate: Double, format: AVAudioFormat) -> AVAudioPCMBuffer? {
         guard let sourceFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
               let source = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: AVAudioFrameCount(samples.count)),
               let channel = source.floatChannelData?[0] else { return nil }

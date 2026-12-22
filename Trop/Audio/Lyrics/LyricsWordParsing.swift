@@ -208,9 +208,9 @@ enum TtmlLyrics {
     }
 
     static func time(_ value: String) -> TimeInterval? {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.hasSuffix("ms") { return Double(value.dropLast(2)).map { $0 / 1000 } }
-        let stripped = value.hasSuffix("s") ? String(value.dropLast()) : value
+        let clock = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clock.hasSuffix("ms") { return Double(clock.dropLast(2)).map { $0 / 1000 } }
+        let stripped = clock.hasSuffix("s") ? String(clock.dropLast()) : clock
         let pieces = stripped.split(separator: ":").map { Double($0) }
         guard !pieces.isEmpty, pieces.count <= 3, pieces.allSatisfy({ $0 != nil }) else { return nil }
         return pieces.reduce(0) { $0 * 60 + ($1 ?? 0) }
