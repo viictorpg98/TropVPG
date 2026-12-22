@@ -18,10 +18,15 @@ env:
 
 jobs:
   build-ios:
-    name: Build iOS IPA
-    # Mac con chip Apple ('macos-15'): la prueba compilo el mismo codigo en 6 min frente a 12 del Mac Intel. Los dos se han quedado
-    # alguna vez sin ejecutores libres: si la compilacion se queda en cola o GitHub la rechaza, cambiar al otro ('macos-15-intel').
-    runs-on: macos-15
+    name: Build iOS IPA (${{ matrix.runner }})
+    # La misma compilación se lanza a la vez en cuatro tipos de Mac, porque GitHub se queda a veces sin ejecutores libres en
+    # alguno. El primero que termina publica el IPA; los demás no publican nada. La ejecución puede salir en rojo aunque el IPA
+    # esté publicado (los Mac que no llegaron a arrancar cuentan como fallo): lo que manda es el número de la release "nightly".
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
       actions: write
@@ -70,9 +75,35 @@ jobs:
           FFMPEG_KIT_TAG: ${{ env.FFMPEG_KIT_TAG }}
           CURRENT_PROJECT_VERSION: ${{ github.run_number }}
 
+      # Reserva la publicación: crear una etiqueta es atómico, así que solo lo consigue el primer Mac que termina. No lleva el
+      # número de intento a propósito: relanzar un Mac rezagado no debe volver a publicar (pisaría Trop-anterior.ipa).
+      - name: Claim the publication
+        id: claim
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="publish-claim-${GITHUB_RUN_ID}"
+          WON=true
+          if gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null 2>&1; then
+            # Se borran las reservas de compilaciones anteriores.
+            gh api "repos/$REPO/git/matching-refs/tags/publish-claim-" --jq '.[].ref' | while read -r ref; do
+              if [ "$ref" != "refs/tags/$TAG" ]; then gh api -X DELETE "repos/$REPO/git/$ref" >/dev/null 2>&1 || true; fi
+            done || true
+          elif gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            WON=false
+            echo "::notice::Otro Mac ya ha publicado esta compilación o la está publicando: aquí no se publica."
+          else
+            echo "::warning::No se pudo reservar la publicación; se publica de todos modos."
+          fi
+          echo "won=$WON" >> "$GITHUB_OUTPUT"
+
       # El IPA que se instala sale de la release "nightly"; el artefacto es solo una copia. Se borran los antiguos (se habia
       # llenado el espacio de artefactos y la subida fallaba, saltandose la publicacion) y, aunque falle, no impide publicar.
       - name: Delete old artifacts
+        if: steps.claim.outputs.won == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,15 +113,16 @@ jobs:
           done
 
       - name: Upload iOS IPA artifact
+        if: github.ref != 'refs/heads/main' || steps.claim.outputs.won == 'true'
         continue-on-error: true
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: Trop-iOS
+          name: Trop-iOS-${{ matrix.runner }}
           path: build/Trop.ipa
           retention-days: 1
 
       - name: Publish nightly release
-        if: github.ref == 'refs/heads/main'
+        if: steps.claim.outputs.won == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_NUMBER: ${{ github.run_number }}
@@ -136,7 +168,14 @@ jobs:
           BODY="$(printf 'Latest main build (#%s). %s (real)\n\nTiempos de la compilacion:\n%s\n' "$RUN_NUMBER" "$NOTES" "$TIMING")"
           gh release edit nightly --notes "$BODY"
 
-      # Deja el final de los registros en la rama "run-logs-<rama>" (archivos de texto): asi se puede ver por que falla una
+      # Si la publicación falla o se cancela, se suelta la reserva para que pueda publicar otro Mac o un relanzamiento.
+      - name: Release the claim if publishing failed
+        if: (failure() || cancelled()) && steps.claim.outputs.won == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/publish-claim-${GITHUB_RUN_ID}"
+
+      # Deja el final de los registros en la rama "run-logs-<rama>-<Mac>" (archivos de texto): asi se puede ver por que falla una
       # compilacion sin abrir GitHub.
       - name: Save the logs of this run
         if: always()
@@ -144,6 +183,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
+          LABEL: ${{ matrix.runner }}
         run: |
           mkdir -p runlogs
           cp build/timing.txt runlogs/timing.txt 2>/dev/null || true
@@ -152,7 +192,7 @@ jobs:
           BUILD_LOG="$(find build -name xcodebuild.log 2>/dev/null | head -n 1)"
           if [ -n "$BUILD_LOG" ]; then tail -n 150 "$BUILD_LOG" > runlogs/xcodebuild-tail.txt; fi
           {
-            echo "runner: ${{ runner.os }} ${{ runner.arch }} | rama ${{ github.ref_name }} | commit ${{ github.sha }} | ejecucion ${{ github.run_number }}"
+            echo "runner: ${{ matrix.runner }} ${{ runner.arch }} | rama ${{ github.ref_name }} | commit ${{ github.sha }} | ejecucion ${{ github.run_number }}"
             sw_vers
             xcodebuild -version
           } > runlogs/info.txt 2>&1 || true
@@ -160,9 +200,9 @@ jobs:
           cp runlogs/* "$WORK/"
           cd "$WORK"
           git init -q
-          git checkout -q -b "run-logs-$BRANCH"
+          git checkout -q -b "run-logs-$BRANCH-$LABEL"
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"
           git add .
           git commit -q -m "Registros de la ejecucion ${{ github.run_number }}"
-          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "run-logs-$BRANCH"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "run-logs-$BRANCH-$LABEL"
