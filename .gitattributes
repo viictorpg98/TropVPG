@@ -1,0 +1,5 @@
+# Modelo de Core ML y tablas: binarios (sin conversion de saltos de linea).
+Trop/Resources/BeatThis/** -text
+*.f32 binary
+*.mlmodel binary
+*.bin binary

@@ -1062,5 +1062,7 @@
   "Delete Saved Songs": "Borrar canciones guardadas",
   "Heard Songs": "Canciones oídas",
   "Keeps the songs AutoMix already downloads to mix them, so they start instantly next time without using data. Needs AutoMix turned on. The least recently played ones are removed first.": "Conserva las canciones que AutoMix ya baja para mezclarlas, así la próxima vez empiezan al momento y sin gastar datos. Necesita AutoMix activado. Se borran primero las que hace más que no escuchas.",
-  "%d songs saved (%@)": "%d canciones guardadas (%@)"
+  "%d songs saved (%@)": "%d canciones guardadas (%@)",
+  "Correct Rhythm with AI": "Corregir el ritmo con IA",
+  "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.": "Un modelo pequeño, dentro de tu iPhone, escucha un minuto de cada canción nueva y corrige el tempo cuando el análisis normal se ha equivocado. No gasta datos, y las canciones ya analizadas se quedan como están."
 }

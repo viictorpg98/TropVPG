@@ -68,8 +68,9 @@ enum TrackStructureAnalyzer {
     private static let maxIntroMs: Int64 = 45_000
     private static let maxOutroMs: Int64 = 30_000
 
-    /// `nil` si hay menos de 30 s de sonido o muy pocos pulsos para encontrar un compas.
-    static func analyze(_ pcm: [Int16]) -> TrackStructure? {
+    /// `nil` si hay menos de 30 s de sonido o muy pocos pulsos para encontrar un compas. `modelBeats`: los pulsos que oye el modelo en un
+    /// trozo de la cancion (segundos desde su principio), para corregir el tempo si aqui se ha tomado otro pulso.
+    static func analyze(_ pcm: [Int16], modelBeats: [Double]? = nil) -> TrackStructure? {
         let frames = pcm.count / hop
         guard frames > 0 else { return nil }
         var full = [Double](repeating: 0, count: frames)
@@ -80,8 +81,14 @@ enum TrackStructureAnalyzer {
               Double(last - first) >= minSoundSeconds * fps else { return nil }
 
         let onset = onsetEnvelope(full, low)
-        let (bpm, period) = combTempo(onset, first: first, last: last)
-        let beats = beatTrack(onset, period: period).filter { $0 >= first && $0 <= last }
+        var (bpm, period) = combTempo(onset, first: first, last: last)
+        var beats = beatTrack(onset, period: period).filter { $0 >= first && $0 <= last }
+        if let modelBeats, let fixed = correctedPulse(onset, beats: beats, model: modelBeats, first: first, last: last) {
+            PlaybackReport.record(String(format: "ritmo: tempo corregido de %.1f a %.1f BPM con el modelo", bpm, 60 * fps / fixed.period))
+            beats = fixed.beats
+            period = fixed.period
+            bpm = 60 * fps / period
+        }
         guard beats.count >= 4 * sectionBars * 2 else { return nil }
         let bars = downbeats(beats, full: full, low: low)
         guard let lastDownbeat = bars.last else { return nil }
@@ -244,6 +251,63 @@ enum TrackStructureAnalyzer {
         }
         while bpm < 100 { bpm *= 2 }
         return (bpm, 60 * fps / bpm)
+    }
+
+    // MARK: - Correccion con el modelo de pulsos
+
+    /// El analizador a veces toma una figura con puntillo o tresillo por el pulso (2/3 o 3/2 del de verdad), y entonces los pulsos caen donde
+    /// no toca. Solo en ese caso se vuelven a seguir los ataques a la velocidad que oye el modelo, y solo se acepta si caen sobre los suyos.
+    /// El doble o la mitad se dejan como estan (el planificador ya los cuenta unos contra otros).
+    private static func correctedPulse(
+        _ onset: [Double], beats: [Int], model heard: [Double], first: Int, last: Int
+    ) -> (beats: [Int], period: Double)? {
+        var model = heard.map { Int(($0 * fps).rounded()) }.filter { $0 >= first && $0 <= last }
+        guard model.count >= 16, let modelMedian = medianGap(model) else { return nil }
+        // Media de los huecos parecidos a la mediana (los pulsos del modelo vienen de 2 en 2 tramos).
+        let gaps = zip(model.dropFirst(), model).map { Double($0 - $1) }.filter { abs($0 - modelMedian) <= modelMedian * 0.15 }
+        guard !gaps.isEmpty else { return nil }
+        var period = gaps.reduce(0, +) / Double(gaps.count)
+        // Como aqui: el tempo se cuenta entre 100 y 200 BPM, metiendo un pulso en medio si hace falta.
+        while period > 60 * fps / 100 {
+            var doubled: [Int] = []
+            for (index, beat) in model.enumerated() {
+                doubled.append(beat)
+                if index + 1 < model.count { doubled.append((beat + model[index + 1]) / 2) }
+            }
+            model = doubled
+            period /= 2
+        }
+        guard period >= 60 * fps / 210, let low = model.first, let high = model.last else { return nil }
+        let own = beats.filter { $0 >= low - 7 && $0 <= high + 7 }
+        guard own.count >= 16, let ownPeriod = medianGap(own) else { return nil }
+        let ratio = ownPeriod / period
+        // 3/2 y 2/3, y lo mismo contando el doble o la mitad.
+        guard [1.5, 2.0 / 3, 4.0 / 3, 0.75].contains(where: { abs(ratio / $0 - 1) <= 0.04 }),
+              agreement(own, model) < 0.8 else { return nil }
+        let retracked = beatTrack(onset, period: period).filter { $0 >= first && $0 <= last }
+        let inSpan = retracked.filter { $0 >= low - 7 && $0 <= high + 7 }
+        guard retracked.count >= 4 * sectionBars * 2, inSpan.count >= 16, agreement(inSpan, model) >= 0.8 else { return nil }
+        return (retracked, period)
+    }
+
+    private static func medianGap(_ beats: [Int]) -> Double? {
+        guard beats.count >= 2 else { return nil }
+        let gaps = zip(beats.dropFirst(), beats).map { $0 - $1 }.sorted()
+        return Double(gaps[gaps.count / 2])
+    }
+
+    /// Parte de `beats` que tiene un pulso de `other` a 70 ms o menos.
+    private static func agreement(_ beats: [Int], _ other: [Int]) -> Double {
+        guard !beats.isEmpty, !other.isEmpty else { return 0 }
+        var index = 0
+        var matched = 0
+        for beat in beats {
+            while index + 1 < other.count, other[index + 1] <= beat { index += 1 }
+            var nearest = abs(other[index] - beat)
+            if index + 1 < other.count { nearest = min(nearest, abs(other[index + 1] - beat)) }
+            if nearest <= 7 { matched += 1 }
+        }
+        return Double(matched) / Double(beats.count)
     }
 
     // MARK: - Pulsos

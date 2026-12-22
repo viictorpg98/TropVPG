@@ -276,8 +276,9 @@ final class TrackAnalysisStore {
                    duration - NowPlaying.shared.currentTime > Self.tailLeadSeconds {
                     analysis = Analysis(structure: nil, wave: nil, decoded: true, longSeconds: duration, deferred: true)
                 } else {
+                    let useBeatModel = SettingsStore.shared.beatModelEnabled
                     analysis = await Task.detached(priority: .utility) {
-                        await Self.analyze(url, isLocal: local, role: role, duration: duration)
+                        await Self.analyze(url, isLocal: local, role: role, duration: duration, useBeatModel: useBeatModel)
                     }.value
                 }
             }
@@ -421,7 +422,9 @@ final class TrackAnalysisStore {
     // MARK: - Lectura del audio y analisis (fuera del hilo principal)
 
     /// Decodifica la cancion (o su ventana, si es larga) a mono, 16 bits, 8 kHz y la analiza.
-    nonisolated private static func analyze(_ url: URL, isLocal: Bool, role: Role, duration: TimeInterval?) async -> Analysis {
+    nonisolated private static func analyze(
+        _ url: URL, isLocal: Bool, role: Role, duration: TimeInterval?, useBeatModel: Bool
+    ) async -> Analysis {
         if let duration, duration > longSeconds {
             return analyzeWindow(url, isLocal: isLocal, role: role, duration: duration)
         }
@@ -443,7 +446,21 @@ final class TrackAnalysisStore {
             return Analysis(structure: structure, wave: nil, decoded: true, longUnknown: true, windowed: true)
         }
         let wave: [Float]? = pcm.count > WaveformStore.buckets * 4 ? WaveformStore.envelope(pcm) : nil
-        return Analysis(structure: TrackStructureAnalyzer.analyze(pcm), wave: wave, decoded: true)
+        let heardBeats = useBeatModel ? modelBeats(url, seconds: seconds) : nil
+        return Analysis(structure: TrackStructureAnalyzer.analyze(pcm, modelBeats: heardBeats), wave: wave, decoded: true)
+    }
+
+    /// Lo que oye el modelo de pulsos en un minuto del medio de la cancion (basta para saber su tempo y gasta mucho menos que entera). Solo
+    /// si esta en el telefono (descargada o la copia de AutoMix): no se gastan datos para esto.
+    nonisolated private static func modelBeats(_ url: URL, seconds: Double) -> [Double]? {
+        guard url.isFileURL, seconds >= 45, let model = BeatModel.shared else { return nil }
+        let length = min(60, seconds)
+        let start = max(0, min(seconds * 0.3, seconds - length))
+        guard let pcm = decodePCM(url, isLocal: true, start: start, length: length, timeout: 30, rate: BeatModel.sampleRate) else { return nil }
+        let began = Date()
+        let beats = model.beats(pcm.map { Float($0) / 32_768 })
+        PlaybackReport.record(String(format: "ritmo: el modelo escucho %.0f s en %.1f s", length, Date().timeIntervalSince(began)))
+        return beats?.map { start + $0 }
     }
 
     /// Una cancion larga: solo se lee su principio (entrante) o sus ultimos 2 minutos (saliente).
@@ -470,7 +487,7 @@ final class TrackAnalysisStore {
     /// lenta) se corta y se da por fallida.
     nonisolated static func decodePCM(
         _ url: URL, isLocal: Bool, start: TimeInterval, length: TimeInterval?, timeout: TimeInterval,
-        isWave: Bool = false, giveUpAt: Date? = nil
+        isWave: Bool = false, giveUpAt: Date? = nil, rate: Int = TrackStructureAnalyzer.sampleRate
     ) -> [Int16]? {
         // Las lecturas de fondo ceden ante la reproduccion: ninguna justo despues de un salto del usuario (el audio abre su
         // propia conexion y las de fondo la frenaban) y como mucho 4 a la vez (2 para los analisis, que no pueden quitarle
@@ -501,7 +518,7 @@ final class TrackAnalysisStore {
         if let length { arguments += ["-t", String(format: "%.3f", length)] }
         arguments += [
             "-i", url.isFileURL ? url.path : url.absoluteString,
-            "-vn", "-ac", "1", "-ar", String(TrackStructureAnalyzer.sampleRate),
+            "-vn", "-ac", "1", "-ar", String(rate),
             "-f", "s16le", temporary.path
         ]
         let began = Date()

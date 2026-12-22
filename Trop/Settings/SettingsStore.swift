@@ -514,6 +514,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(smartCleanupEnabled, forKey: Keys.smartCleanupEnabled) }
     }
 
+    /// El analisis de AutoMix corrige con un modelo de pulsos el tempo cuando ha tomado otro.
+    var beatModelEnabled: Bool {
+        didSet { Self.defaults.set(beatModelEnabled, forKey: Keys.beatModelEnabled) }
+    }
+
     /// Conserva en el movil las canciones que AutoMix ya baja para mezclar, y el reproductor suena desde ellas.
     var keepHeardSongs: Bool {
         didSet { Self.defaults.set(keepHeardSongs, forKey: Keys.keepHeardSongs) }
@@ -615,6 +620,7 @@ final class SettingsStore {
         static let offlineMixSize = "settings.offlineMixSize"
         static let smartCleanupEnabled = "settings.smartCleanupEnabled"
         static let keepHeardSongs = "settings.keepHeardSongs"
+        static let beatModelEnabled = "settings.beatModelEnabled"
         static let heardSongsLimit = "settings.heardSongsLimit"
         static let syncArtists = "settings.syncArtists"
         static let syncPlaylists = "settings.syncPlaylists"
@@ -710,6 +716,7 @@ final class SettingsStore {
         offlineMixSize = Self.load(Keys.offlineMixSize, default: 30)
         smartCleanupEnabled = Self.load(Keys.smartCleanupEnabled, default: true)
         keepHeardSongs = Self.load(Keys.keepHeardSongs, default: true)
+        beatModelEnabled = Self.load(Keys.beatModelEnabled, default: true)
         heardSongsLimit = HeardSongsLimit(rawValue: Self.load(Keys.heardSongsLimit, default: HeardSongsLimit.mb500.rawValue)) ?? .mb500
         let sync = Self.load(Keys.syncLibrary, default: true)
         syncLibrary = sync

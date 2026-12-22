@@ -22,6 +22,12 @@ struct AutoMixSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Correct Rhythm with AI", icon: "metronome", isOn: $settings.beatModelEnabled)
+            } footer: {
+                Text("A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.")
+            }
+
+            Section {
                 SettingsToggleRow("Mix When Skipping", icon: "forward.end.fill", isOn: $settings.mixOnSkip)
             } footer: {
                 Text("With AutoMix on, the next button blends into the next song as soon as possible, like a DJ. Tap it again to skip right away.")
