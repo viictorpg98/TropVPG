@@ -35,6 +35,8 @@ enum TransitionPlanner {
     static let rampPortion = 0.6
     /// Solape maximo de voces que se admite (ms), como en LastWave.
     static let maxVocalOverlapMs = 350
+    /// Cuando las voces se van a pisar en cualquier colocacion, lo que dura el cambio (un fundido, sin mezcla larga).
+    static let clashFadeMs: Int64 = 2_000
 
     /// Cuando se canta en cada cancion; `nil` si no se sabe.
     struct Vocals {
@@ -56,13 +58,24 @@ enum TransitionPlanner {
         result.plan.styleKey = style?.key
         result.plan.sound = style?.sound ?? .blend
         result.plan.curves = style?.curves
-        return result
+        // Las voces se van a pisar si o si: mejor un cambio corto que dos cantando a la vez. Lo elegido a mano en el editor se respeta.
+        if result.clash, style?.manual != true {
+            // Sin punto pedido, acaba donde acababa la mezcla; la entrante entra desde su principio, sin estirar ninguna.
+            let start = forcedStartMs != nil ? result.plan.outgoingStartMs : max(result.plan.outgoingEndMs - clashFadeMs, result.plan.outgoingStartMs)
+            result.plan = TransitionPlan(
+                outgoingStartMs: start, outgoingEndMs: start + clashFadeMs, durationMs: clashFadeMs,
+                incomingStartMs: forcedIncomingMs ?? incoming.firstSoundMs, outgoingSpeedRatio: 1, incomingSpeedRatio: 1,
+                styleKey: nil, sound: .fade
+            )
+            result.note += ", fundido corto"
+        }
+        return (result.plan, result.note)
     }
 
     private static func planUnstyled(
         outgoing: TrackStructure, incoming: TrackStructure, vocals: Vocals?, forcedStartMs: Int64?, style: MixStyle?,
         maxEarlyMs: Int64, forcedIncomingMs: Int64?
-    ) -> (plan: TransitionPlan, note: String)? {
+    ) -> (plan: TransitionPlan, note: String, clash: Bool)? {
         guard outgoing.beatMs > 0, outgoing.bpm > 0, incoming.bpm > 0 else { return nil }
         // El cambio de tempo se reparte entre las dos canciones (cada una la raiz de la diferencia), asi ninguna se
         // estira mucho, y como maximo un 6 % cada una (mas, en voces, suena mal).
@@ -112,7 +125,7 @@ enum TransitionPlanner {
                             maxEarlyMs: maxEarlyMs, forcedIncomingMs: forcedIncomingMs
                         ) else { continue }
                         guard knownVocals, let out = vocals?.outgoing, let inc = vocals?.incoming else {
-                            return (candidate, "voces desconocidas, mezcla limitada a \(duration / 1000) s")
+                            return (candidate, "voces desconocidas, mezcla limitada a \(duration / 1000) s", false)
                         }
                         let overlap = VocalMaskStore.overlapMs(
                             outgoing: out, incoming: inc,
@@ -121,7 +134,8 @@ enum TransitionPlanner {
                             duration: Double(candidate.durationMs) / 1000
                         )
                         if overlap <= maxVocalOverlapMs {
-                            return (candidate, incomingShift < 0 ? "voces: solape \(overlap) ms (entrando mas tarde)" : "voces: solape \(overlap) ms")
+                            let note = incomingShift < 0 ? "voces: solape \(overlap) ms (entrando mas tarde)" : "voces: solape \(overlap) ms"
+                            return (candidate, note, false)
                         }
                         if best == nil || overlap < best!.overlap { best = (candidate, overlap) }
                     }
@@ -129,7 +143,7 @@ enum TransitionPlanner {
             }
         }
         guard let best else { return nil }
-        return (best.plan, "voces: solape \(best.overlap) ms (no se pudo evitar)")
+        return (best.plan, "voces: solape \(best.overlap) ms (no se pudo evitar)", true)
     }
 
     /// Una colocacion concreta: `cutShiftMs` retrasa el corte de la saliente e `incomingShiftMs` adelanta la entrada de la
