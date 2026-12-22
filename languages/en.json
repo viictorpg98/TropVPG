@@ -1068,5 +1068,8 @@
   "Last Resort Playback (SABR)": "Last Resort Playback (SABR)",
   "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.": "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.",
   "Reorder Songs": "Reorder Songs",
-  "YouTube didn't save that change. The list will be reloaded as it is there.": "YouTube didn't save that change. The list will be reloaded as it is there."
+  "YouTube didn't save that change. The list will be reloaded as it is there.": "YouTube didn't save that change. The list will be reloaded as it is there.",
+  "Keep Screen On": "Keep Screen On",
+  "Time Words on Device": "Time Words on Device",
+  "When no source has word-by-word timing, the iPhone listens to the song and works it out. The audio stays on the phone; iOS downloads a speech model once per language.": "When no source has word-by-word timing, the iPhone listens to the song and works it out. The audio stays on the phone; iOS downloads a speech model once per language."
 }

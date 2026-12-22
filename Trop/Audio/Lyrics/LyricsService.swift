@@ -14,8 +14,6 @@ final class LyricsState {
 
     /// Songs with confirmed lyrics. Populated by preload/fetch.
     var availableVideoIds: Set<String> = []
-    var providerName: String?
-    var refreshToken: Int = 0
 
     private init() {}
 }
@@ -23,160 +21,196 @@ final class LyricsState {
 actor LyricsService {
     static let shared = LyricsService()
 
-    private var cache: [String: [LyricLine]] = [:]
-    private var customs: [String: (lines: [LyricLine], providerName: String)] = [:]
-    private var inFlight: [String: Task<FetchResult, Error>] = [:]
+    private var cache: [String: LyricsDocument] = [:]
+    private var inFlight: [String: Task<LyricsDocument?, Never>] = [:]
 
     private init() {}
 
     private static func customKey(_ videoId: String) -> String { "lyrics.custom.\(videoId)" }
     private static func customProviderKey(_ videoId: String) -> String { "lyrics.customProvider.\(videoId)" }
 
-    private struct FetchResult: Sendable {
-        let lines: [LyricLine]
-        let providerName: String?
+    private static let directory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let folder = base.appendingPathComponent("lyrics", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
+    private static func file(_ videoId: String) -> URL { directory.appendingPathComponent("\(videoId).json") }
+
+    // MARK: - Lo guardado
+
+    /// La puesta a mano manda; despues, lo ya encontrado (en memoria o en el disco).
+    private func stored(_ videoId: String) -> LyricsDocument? {
+        var saved = cache[videoId]
+        if saved == nil, let data = try? Data(contentsOf: Self.file(videoId)) {
+            saved = try? JSONDecoder().decode(LyricsDocument.self, from: data)
+        }
+        if let raw = UserDefaults.standard.string(forKey: Self.customKey(videoId)) {
+            // Lo calculado en el telefono sobre esa misma letra sigue valiendo.
+            if let saved, saved.manualText == raw {
+                cache[videoId] = saved
+                return saved
+            }
+            let lines = LyricsParsing.parseStoredText(raw)
+            if !lines.isEmpty {
+                let provider = UserDefaults.standard.string(forKey: Self.customProviderKey(videoId)) ?? "Manual"
+                let document = LyricsDocument(lines: lines, provider: provider, searchedWords: true, manualText: raw)
+                cache[videoId] = document
+                return document
+            }
+        }
+        if let saved, saved.manualText == nil {
+            cache[videoId] = saved
+            return saved
+        }
+        return nil
     }
 
-    func fetchLyrics(videoId: String) async throws -> [LyricLine] {
-        if let custom = customEntry(for: videoId) {
-            await updateAvailability(videoId: videoId, available: true, providerName: custom.providerName)
-            return custom.lines
+    private func remember(_ videoId: String, _ document: LyricsDocument) {
+        cache[videoId] = document
+        if let data = try? JSONEncoder().encode(document) {
+            try? data.write(to: Self.file(videoId), options: .atomic)
         }
-        if let cached = cache[videoId] {
-            await updateAvailability(videoId: videoId, available: !cached.isEmpty)
-            return cached
+    }
+
+    private func forget(_ videoId: String) {
+        cache.removeValue(forKey: videoId)
+        try? FileManager.default.removeItem(at: Self.file(videoId))
+    }
+
+    // MARK: - Buscar
+
+    /// La primera letra que sirva (precarga y AutoMix): no espera a las de palabra a palabra.
+    func fetchLyrics(videoId: String) async throws -> [LyricLine] {
+        if let document = stored(videoId) {
+            await updateAvailability(videoId: videoId, available: true)
+            return document.lines
         }
         if let flight = inFlight[videoId] {
-            return try await flight.value.lines
+            if let document = await flight.value { return document.lines }
+            throw LyricsError.notFound
         }
         guard let query = await resolveQuery(videoId: videoId) else {
             await updateAvailability(videoId: videoId, available: false)
             throw LyricsError.notFound
         }
-        let flight = Task<FetchResult, Error> {
-            let (lines, providerName) = try await LyricsManager.shared.fetchLyricsReturningProvider(query: query)
-            return FetchResult(lines: lines, providerName: providerName)
+        let flight = Task<LyricsDocument?, Never> {
+            guard let hit = await LyricsManager.shared.find(query: query, wantsWords: false) else { return nil }
+            return LyricsDocument(lines: hit.lines, provider: hit.providerName)
         }
         inFlight[videoId] = flight
-        do {
-            let result = try await flight.value
-            inFlight.removeValue(forKey: videoId)
-            // Only cache successful lookups — empty results should be retried later
-            // since lyrics can be matched/published after playback starts.
-            if !result.lines.isEmpty {
-                cache[videoId] = result.lines
-            }
-            await updateAvailability(videoId: videoId, available: !result.lines.isEmpty, providerName: result.providerName)
-            return result.lines
-        } catch {
-            inFlight.removeValue(forKey: videoId)
-            if !(error is CancellationError) {
-                await updateAvailability(videoId: videoId, available: false)
-            }
-            throw error
+        let document = await flight.value
+        inFlight.removeValue(forKey: videoId)
+        // Only cache successful lookups — empty results should be retried later
+        // since lyrics can be matched/published after playback starts.
+        guard let document else {
+            await updateAvailability(videoId: videoId, available: false)
+            throw LyricsError.notFound
         }
+        // Mientras tanto puede haberse guardado una mejor (la busqueda completa de la que suena).
+        if stored(videoId) == nil { remember(videoId, document) }
+        await updateAvailability(videoId: videoId, available: true)
+        return document.lines
+    }
+
+    /// Para la cancion que se esta mirando: lo guardado al momento y, si no es palabra a palabra, a buscar algo mejor.
+    func load(videoId: String, publish: @escaping @Sendable (LyricsDocument) async -> Void) async {
+        let saved = stored(videoId)
+        if let saved {
+            await updateAvailability(videoId: videoId, available: true)
+            await publish(saved)
+            if saved.hasWords || saved.searchedWords { return }
+        }
+        guard let query = await resolveQuery(videoId: videoId) else { return }
+        let savedQuality = saved?.quality ?? 0
+        let hit = await LyricsManager.shared.find(query: query, wantsWords: true, reference: saved?.lines) { hit in
+            guard hit.quality > savedQuality else { return }
+            await publish(LyricsDocument(lines: hit.lines, provider: hit.providerName))
+        }
+        if Task.isCancelled { return }
+        // Una puesta a mano mientras se buscaba no se toca.
+        if UserDefaults.standard.string(forKey: Self.customKey(videoId)) != nil { return }
+        var result: LyricsDocument?
+        if let hit, hit.quality > savedQuality {
+            result = LyricsDocument(lines: hit.lines, provider: hit.providerName)
+        } else {
+            result = saved
+        }
+        guard var document = result else {
+            await updateAvailability(videoId: videoId, available: false)
+            return
+        }
+        document.searchedWords = true
+        remember(videoId, document)
+        await updateAvailability(videoId: videoId, available: true)
+        await publish(document)
+    }
+
+    /// Guarda lo que ha salido de calcular los tiempos en el telefono (o que se intento y no salio).
+    func saveAlignment(videoId: String, lines: [LyricLine]?) -> LyricsDocument? {
+        guard var document = stored(videoId) else { return nil }
+        document.alignmentTried = true
+        if let lines {
+            document.lines = lines
+            document.alignedOnDevice = true
+        }
+        remember(videoId, document)
+        return document
     }
 
     // MARK: - Manual Manipulations (edit / refetch / search selection / copy)
 
     /// Raw text of the active lyrics for the editor.
     func editableText(videoId: String) -> String {
-        if let custom = customEntry(for: videoId) {
-            return LyricsParsing.serializeLines(custom.lines)
-        }
-        if let cached = cache[videoId] {
-            return LyricsParsing.serializeLines(cached)
-        }
-        return ""
+        stored(videoId).map { LyricsParsing.serializeLines($0.lines) } ?? ""
     }
 
     /// Plain text without timestamps for the clipboard.
     func plainTextForCopy(videoId: String) -> String? {
-        if let custom = customEntry(for: videoId) {
-            return LyricsParsing.plainText(custom.lines)
-        }
-        if let cached = cache[videoId] {
-            return LyricsParsing.plainText(cached)
-        }
-        return nil
+        stored(videoId).map { LyricsParsing.plainText($0.lines) }
     }
 
     /// Stores edited or search-selected lyrics and signals the view to reload.
-    func saveCustom(videoId: String, rawText: String, providerName: String?) {
+    func saveCustom(videoId: String, rawText: String, providerName: String?) async {
         let lines = LyricsParsing.parseStoredText(rawText)
         guard !lines.isEmpty else { return }
+        // Guardar sin haber cambiado nada no debe perder los tiempos por palabra.
+        if rawText == editableText(videoId: videoId) { return }
         // Edits keep the existing provider; fresh selections pass their own.
         let provider = providerName
-            ?? customs[videoId]?.providerName
             ?? UserDefaults.standard.string(forKey: Self.customProviderKey(videoId))
             ?? "Manual"
-        customs[videoId] = (lines, provider)
         UserDefaults.standard.set(rawText, forKey: Self.customKey(videoId))
         UserDefaults.standard.set(provider, forKey: Self.customProviderKey(videoId))
-        cache.removeValue(forKey: videoId)
-        Task {
-            await MainActor.run {
-                LyricsState.shared.availableVideoIds.insert(videoId)
-                LyricsState.shared.providerName = provider
-                LyricsState.shared.refreshToken += 1
-            }
-        }
+        forget(videoId)
+        await updateAvailability(videoId: videoId, available: true)
+        await LyricsStore.shared.reload(videoId)
     }
 
     /// Re-fetches from providers; replaces any manual override with the fresh
     /// result (explicit user intent), like Metrolist's refetchLyrics.
     func refetch(videoId: String) async {
-        cache.removeValue(forKey: videoId)
-        func signalReload() {
-            Task { await MainActor.run { LyricsState.shared.refreshToken += 1 } }
-        }
-        guard let query = await resolveQuery(videoId: videoId),
-              let (fetchedLines, fetchedProvider) = try? await LyricsManager.shared.fetchLyricsReturningProvider(query: query),
-              !fetchedLines.isEmpty else {
-            await updateAvailability(videoId: videoId, available: false)
-            signalReload()
-            return
-        }
-        cache[videoId] = fetchedLines
-        let raw = LyricsParsing.serializeLines(fetchedLines)
-        let provider = fetchedProvider ?? "Manual"
-        customs[videoId] = (fetchedLines, provider)
-        UserDefaults.standard.set(raw, forKey: Self.customKey(videoId))
-        UserDefaults.standard.set(provider, forKey: Self.customProviderKey(videoId))
-        await updateAvailability(videoId: videoId, available: true, providerName: provider)
-        signalReload()
-    }
-
-    private func customEntry(for videoId: String) -> (lines: [LyricLine], providerName: String)? {
-        if let entry = customs[videoId] { return entry }
-        guard let raw = UserDefaults.standard.string(forKey: Self.customKey(videoId)) else { return nil }
-        let lines = LyricsParsing.parseStoredText(raw)
-        guard !lines.isEmpty else { return nil }
-        let provider = UserDefaults.standard.string(forKey: Self.customProviderKey(videoId)) ?? "Manual"
-        let entry = (lines, provider)
-        customs[videoId] = entry
-        return entry
+        UserDefaults.standard.removeObject(forKey: Self.customKey(videoId))
+        UserDefaults.standard.removeObject(forKey: Self.customProviderKey(videoId))
+        forget(videoId)
+        await LyricsStore.shared.reload(videoId)
     }
 
     func preload(videoId: String, upcoming: [String] = []) async {
         _ = try? await fetchLyrics(videoId: videoId)
-        for id in upcoming where cache[id] == nil && customEntry(for: id) == nil {
+        for id in upcoming {
             _ = try? await fetchLyrics(videoId: id)
         }
     }
 
-    private func updateAvailability(videoId: String, available: Bool, providerName: String? = nil) async {
+    private func updateAvailability(videoId: String, available: Bool) async {
         await MainActor.run {
             if available {
                 LyricsState.shared.availableVideoIds.insert(videoId)
             } else {
                 LyricsState.shared.availableVideoIds.remove(videoId)
             }
-        }
-        let currentId = await MainActor.run { NowPlaying.shared.videoId }
-        guard currentId == videoId else { return }
-        await MainActor.run {
-            if available { LyricsState.shared.providerName = providerName }
         }
     }
 
@@ -210,7 +244,13 @@ actor LyricsService {
             title = npTitle
             artist = npArtist
             album = npAlbum
-            duration = npDuration
+            // Al cambiar de cancion la duracion tarda en llegar, y sin ella no se distingue una version de otra.
+            if npDuration > 0 {
+                duration = npDuration
+            } else {
+                let known = queue.first { $0.videoId == videoId }?.duration ?? 0
+                duration = TimeInterval(known > 0 ? known : (DurationCache.get(videoId) ?? 0))
+            }
         } else if let song = queue.first(where: { $0.videoId == videoId }) {
             title = song.title
             artist = song.artists.map(\.name).joined(separator: ", ")
@@ -227,7 +267,8 @@ actor LyricsService {
             title: cleaned.title,
             artist: cleaned.artist,
             album: cleaned.album,
-            duration: duration > 0 ? duration : 0
+            duration: duration > 0 ? duration : 0,
+            rawTitle: title
         )
     }
 

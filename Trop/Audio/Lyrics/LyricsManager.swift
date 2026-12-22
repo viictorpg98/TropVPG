@@ -44,7 +44,9 @@ enum LyricsProviderRegistry {
         BetterLyricsProvider(),
         SimpMusicProvider(),
         UnisonProvider(),
-        LRCredProvider()
+        LRCredProvider(),
+        PaxSenixProvider(),
+        LyricsPlusProvider()
     ]
 
     static let defaultOrder: [String] = [
@@ -56,7 +58,9 @@ enum LyricsProviderRegistry {
         "betterlyrics",
         "simpmusic",
         "unison",
-        "lrc.red"
+        "lrc.red",
+        "paxsenix",
+        "lyricsplus"
     ]
 
     static func provider(for id: String) -> LyricsProvider? {
@@ -84,11 +88,6 @@ actor LyricsManager {
         }
     }
 
-    func fetchLyrics(query: LyricsQuery) async throws -> [LyricLine] {
-        let (lines, _) = try await fetchLyricsReturningProvider(query: query)
-        return lines
-    }
-
     /// Queries every enabled provider concurrently and returns all matches.
     func searchAll(query: LyricsQuery) async -> [LyricSearchResult] {
         let order = await LyricsSettings.shared.providerOrder
@@ -113,81 +112,117 @@ actor LyricsManager {
         }
     }
 
-    private struct ProviderHit: Sendable {
+    struct Hit: Sendable {
         let order: Int
         let lines: [LyricLine]
         let providerName: String
+        /// Buscada por el identificador del video: es la de esta grabacion seguro.
+        let exact: Bool
+
+        var quality: Int {
+            if lines.contains(where: { !$0.words.isEmpty }) { return 3 }
+            return lines.contains { $0.startTime != nil } ? 2 : 1
+        }
     }
 
     /// Lo que paso con cada proveedor (para el registro): cuanto tardo y si tenia la letra.
-    private struct ProviderOutcome: Sendable {
+    private struct Outcome: Sendable {
         let order: Int
         let providerName: String
-        let lines: [LyricLine]?
+        let hit: Hit?
         let milliseconds: Int
     }
 
-    func fetchLyricsReturningProvider(query: LyricsQuery) async throws -> ([LyricLine], providerName: String?) {
+    private static let exactProviders: Set<String> = ["simpmusic", "unison"]
+
+    /// Pregunta a todas las fuentes a la vez.
+    /// Sin `wantsWords` (precarga, AutoMix) devuelve la primera sincronizada en cuanto contestan las que van por delante.
+    /// Con `wantsWords` sigue hasta dar con una palabra a palabra; `improved` recibe lo que va mejorando mientras tanto.
+    func find(
+        query: LyricsQuery, wantsWords: Bool, reference: [LyricLine]? = nil,
+        improved: (@Sendable (Hit) async -> Void)? = nil
+    ) async -> Hit? {
         let order = await LyricsSettings.shared.providerOrder
         let disabled = SettingsStore.shared.disabledLyricsProviders
         let candidates: [(index: Int, provider: LyricsProvider)] = order.enumerated().compactMap { index, id in
             guard !disabled.contains(id), let provider = LyricsProviderRegistry.provider(for: id) else { return nil }
             return (index, provider)
         }
-        guard !candidates.isEmpty else { throw LyricsError.notFound }
+        guard !candidates.isEmpty else { return nil }
 
         let started = Date()
-        let outcomes = await withTaskGroup(of: ProviderOutcome.self) { group in
+        var outcomes: [Outcome] = []
+        var best: Hit?
+        var shownQuality = 0
+        await withTaskGroup(of: Outcome.self) { group in
             for (index, provider) in candidates {
                 group.addTask {
                     let begin = Date()
-                    var found: [LyricLine]?
-                    do {
-                        let lines = try await Self.withTimeout(seconds: 10) {
-                            try await provider.fetch(query: query)
-                        }
-                        if !lines.isEmpty { found = lines }
-                    } catch {
-                        found = nil
+                    var hit: Hit?
+                    let found = try? await Self.withTimeout(seconds: 10) { try await provider.fetch(query: query) }
+                    if let found, !found.isEmpty, LyricsMatching.plausible(found, duration: query.duration) {
+                        hit = Hit(
+                            order: index, lines: found, providerName: provider.name,
+                            exact: Self.exactProviders.contains(provider.id)
+                        )
                     }
-                    return ProviderOutcome(
-                        order: index, providerName: provider.name, lines: found,
+                    return Outcome(
+                        order: index, providerName: provider.name, hit: hit,
                         milliseconds: Int(Date().timeIntervalSince(begin) * 1000)
                     )
                 }
             }
-            var collected: [ProviderOutcome] = []
-            var bestOrder: Int?
             for await outcome in group {
-                collected.append(outcome)
-                if outcome.lines != nil, outcome.order < (bestOrder ?? Int.max) { bestOrder = outcome.order }
-                // En cuanto hay una letra y todos los proveedores que van por delante de ella ya han contestado, no hace falta esperar al resto
-                // (antes se esperaba a los diez segundos del mas lento aunque ya se tuviera la buena).
-                if let bestOrder, !candidates.contains(where: { candidate in
-                    candidate.index < bestOrder && !collected.contains(where: { $0.order == candidate.index })
-                }) {
+                outcomes.append(outcome)
+                if let hit = outcome.hit {
+                    // Una cronometrada por palabras buscada por texto tiene que decir lo mismo que la que ya se tiene.
+                    let trusted = reference ?? best.flatMap { $0.quality < 3 ? $0.lines : nil }
+                    let agrees = hit.quality < 3 || hit.exact || trusted == nil || LyricsMatching.agree(trusted ?? [], hit.lines)
+                    if agrees, best == nil || hit.quality > (best?.quality ?? 0)
+                        || (hit.quality == best?.quality && hit.order < (best?.order ?? Int.max)) {
+                        best = hit
+                    }
+                }
+                guard let current = best else { continue }
+                let waitingForBetter = candidates.contains { candidate in
+                    candidate.index < current.order && !outcomes.contains { $0.order == candidate.index }
+                }
+                let elapsed = Date().timeIntervalSince(started)
+                if wantsWords {
+                    // Se enseña en cuanto merece la pena y despues solo si mejora de tipo (sin cambiar de una de lineas a otra).
+                    if current.quality > shownQuality, current.quality == 3 || (current.quality == 2 && (!waitingForBetter || elapsed > 1.2))
+                        || elapsed > 3 {
+                        shownQuality = current.quality
+                        await improved?(current)
+                    }
+                    if current.quality == 3 {
+                        group.cancelAll()
+                        break
+                    }
+                } else if current.quality >= 2, !waitingForBetter {
                     group.cancelAll()
                     break
                 }
             }
-            return collected
         }
-        let best = outcomes.filter { $0.lines != nil }.min { $0.order < $1.order }
-        Self.log(query: query, best: best, outcomes: outcomes, total: candidates.count, milliseconds: Int(Date().timeIntervalSince(started) * 1000))
-        guard let best, let lines = best.lines else { throw LyricsError.notFound }
-        return (lines, best.providerName)
+        if Task.isCancelled { return nil }
+        Self.log(
+            query: query, best: best, outcomes: outcomes, total: candidates.count,
+            milliseconds: Int(Date().timeIntervalSince(started) * 1000)
+        )
+        return best
     }
 
-    /// Una linea por cancion: que proveedor dio la letra (o que no hubo), si va sincronizada, y como contestaron los demas.
-    private static func log(query: LyricsQuery, best: ProviderOutcome?, outcomes: [ProviderOutcome], total: Int, milliseconds: Int) {
+    /// Una linea por cancion: que proveedor dio la letra (o que no hubo), de que tipo es, y como contestaron los demas.
+    private static func log(query: LyricsQuery, best: Hit?, outcomes: [Outcome], total: Int, milliseconds: Int) {
         let tried = outcomes.sorted { $0.order < $1.order }
-            .map { "\($0.providerName) \($0.milliseconds)ms \($0.lines == nil ? "no" : "si")" }
+            .map { "\($0.providerName) \($0.milliseconds)ms \($0.hit == nil ? "no" : ($0.hit?.quality == 3 ? "palabras" : "si"))" }
             .joined(separator: ", ")
         let pending = total - outcomes.count
         let song = String(query.title.prefix(28))
-        if let best, let lines = best.lines {
-            let synced = lines.contains { $0.startTime != nil } ? "sincronizada" : "sin sincronizar"
-            DiagLog.event("letra", "[\(song)] de \(best.providerName), \(synced), \(lines.count) lineas, \(milliseconds) ms; probados: \(tried)\(pending > 0 ? "; sin esperar a \(pending)" : "")")
+        if let best {
+            let kind = best.quality == 3 ? "palabra a palabra" : (best.quality == 2 ? "sincronizada" : "sin sincronizar")
+            DiagLog.event("letra", "[\(song)] de \(best.providerName), \(kind), \(best.lines.count) lineas, \(milliseconds) ms; probados: \(tried)\(pending > 0 ? "; sin esperar a \(pending)" : "")")
         } else {
             DiagLog.event("letra", "[\(song)] sin letra en \(total) proveedores, \(milliseconds) ms; probados: \(tried)")
         }

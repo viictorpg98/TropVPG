@@ -33,7 +33,7 @@ struct LRCLIBProvider: LyricsProvider {
         }
 
         if let synced = json["syncedLyrics"] as? String, !synced.isEmpty {
-            let lines = LyricsParsing.parseLrc(synced)
+            let lines = LyricsParsing.parseStoredText(synced)
             if !lines.isEmpty { return lines }
         }
 

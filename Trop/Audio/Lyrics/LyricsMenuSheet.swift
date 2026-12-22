@@ -561,7 +561,7 @@ struct SearchLyricsSheet: View {
     }
 
     private func select(_ result: LyricsManager.LyricSearchResult) {
-        let raw = LyricsParsing.serializeLines(result.lines)
+        let raw = LyricsParsing.serializeLines(result.lines, words: true)
         Task {
             await LyricsService.shared.saveCustom(videoId: videoId, rawText: raw, providerName: result.providerName)
         }

@@ -17,26 +17,32 @@ struct LRCredProvider: LyricsProvider {
         let artistName: String?
         let duration: Double?
         let lyricsUrl: String?
+        let timingType: String?
 
         enum CodingKeys: String, CodingKey {
             case trackName = "track_name"
             case artistName = "artist_name"
             case duration
             case lyricsUrl
+            case timingType = "timing_type"
         }
     }
 
     func fetch(query: LyricsQuery) async throws -> [LyricLine] {
         guard var components = URLComponents(string: "https://lrc.red/api/v1") else { throw LyricsError.invalidURL }
-        components.queryItems = [URLQueryItem(name: "q", value: "\(query.title) \(query.artist)")]
+        var items = [URLQueryItem(name: "track", value: query.title), URLQueryItem(name: "artist", value: query.artist)]
+        if query.durationSeconds > 0 { items.append(URLQueryItem(name: "duration", value: String(query.durationSeconds))) }
+        components.queryItems = items
         guard let url = components.url else { throw LyricsError.invalidURL }
         let response = try await LyricsHTTP.decoded(SearchResponse.self, URLRequest(url: url))
-        guard let result = response.results.first(where: { candidate in
+        let fitting = response.results.filter { candidate in
             guard let title = candidate.trackName, let artist = candidate.artistName else { return false }
-            return LyricsMatching.titleMatches(query.title, title)
-                && LyricsMatching.artistMatches(query.artist, artist)
-                && LyricsMatching.durationMatches(query.durationSeconds, candidate.duration ?? 0)
-        }), let lyricsURL = result.lyricsUrl,
+            let tolerance: Double = candidate.timingType == "word" ? 3 : 6
+            return LyricsMatching.sameRecording(
+                query, title: title, artist: artist, duration: candidate.duration ?? 0, tolerance: tolerance
+            )
+        }
+        guard let result = fitting.first(where: { $0.timingType == "word" }) ?? fitting.first, let lyricsURL = result.lyricsUrl,
               let resolvedURL = URL(string: lyricsURL.hasPrefix("/") ? "https://lrc.red\(lyricsURL)" : lyricsURL) else {
             throw LyricsError.notFound
         }

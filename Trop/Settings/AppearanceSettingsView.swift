@@ -56,7 +56,7 @@ struct AppearanceSettingsView: View {
 
             Section {
                 SettingsPickerRow("Lyrics Alignment", icon: settings.lyricsAlignment.iconName, selection: $settings.lyricsAlignment)
-                Stepper(value: $settings.lyricsFontSize, in: 12...28) {
+                Stepper(value: $settings.lyricsFontSize, in: 20...44, step: 2) {
                     HStack {
                         SettingsLabel(title: "Lyrics Font Size", icon: "textformat.size")
                         Spacer(minLength: 8)
@@ -65,8 +65,12 @@ struct AppearanceSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                SettingsToggleRow("Keep Screen On", icon: "sun.max", isOn: $settings.lyricsKeepScreenOn)
+                SettingsToggleRow("Time Words on Device", icon: "waveform", isOn: $settings.lyricsAlignOnDevice)
             } header: {
                 Text("Lyrics")
+            } footer: {
+                Text("When no source has word-by-word timing, the iPhone listens to the song and works it out. The audio stays on the phone; iOS downloads a speech model once per language.")
             }
         }
         .sonarSettingsList()

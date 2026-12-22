@@ -255,6 +255,16 @@ final class SettingsStore {
         didSet { Self.defaults.set(lyricsOffsetSeconds, forKey: Keys.lyricsOffsetSeconds) }
     }
 
+    /// La pantalla no se apaga mientras se ve la letra y suena la cancion.
+    var lyricsKeepScreenOn: Bool {
+        didSet { Self.defaults.set(lyricsKeepScreenOn, forKey: Keys.lyricsKeepScreenOn) }
+    }
+
+    /// Si ninguna fuente da los tiempos de cada palabra, se calculan en el telefono escuchando la cancion.
+    var lyricsAlignOnDevice: Bool {
+        didSet { Self.defaults.set(lyricsAlignOnDevice, forKey: Keys.lyricsAlignOnDevice) }
+    }
+
     /// Shows a progress ring during long instrumental gaps in synced lyrics.
     var showIntervalIndicator: Bool {
         didSet { Self.defaults.set(showIntervalIndicator, forKey: Keys.showIntervalIndicator) }
@@ -572,8 +582,11 @@ final class SettingsStore {
         static let accentName = "settings.accentName"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let defaultTab = "settings.defaultTab"
-        static let lyricsFontSize = "settings.lyricsFontSize"
-        static let lyricsAlignment = "settings.lyricsAlignment"
+        // Con "2": la letra paso a ser grande y a la izquierda, y lo guardado antes era para la pantalla de antes.
+        static let lyricsFontSize = "settings.lyricsFontSize2"
+        static let lyricsAlignment = "settings.lyricsAlignment2"
+        static let lyricsKeepScreenOn = "settings.lyricsKeepScreenOn"
+        static let lyricsAlignOnDevice = "settings.lyricsAlignOnDevice"
         static let lyricsOffsetSeconds = "settings.lyricsOffsetSeconds"
         static let showIntervalIndicator = "settings.showIntervalIndicator"
         static let romanizeCurrentTrack = "settings.romanizeCurrentTrack"
@@ -662,8 +675,10 @@ final class SettingsStore {
         playerBackgroundStyle = .dynamic
         // Migrated when Explore took index 2 (was Search): stored 2 → 3.
         defaultTab = 0
-        lyricsFontSize = Self.load(Keys.lyricsFontSize, default: 17)
-        lyricsAlignment = Self.loadEnum(Keys.lyricsAlignment, default: .center)
+        lyricsFontSize = Self.load(Keys.lyricsFontSize, default: 32)
+        lyricsAlignment = Self.loadEnum(Keys.lyricsAlignment, default: .left)
+        lyricsKeepScreenOn = Self.load(Keys.lyricsKeepScreenOn, default: true)
+        lyricsAlignOnDevice = Self.load(Keys.lyricsAlignOnDevice, default: true)
         lyricsOffsetSeconds = Self.load(Keys.lyricsOffsetSeconds, default: 0)
         showIntervalIndicator = Self.load(Keys.showIntervalIndicator, default: true)
         romanizeCurrentTrack = Self.load(Keys.romanizeCurrentTrack, default: true)

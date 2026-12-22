@@ -35,6 +35,7 @@ struct MusixmatchProvider: LyricsProvider {
             URLQueryItem(name: "q_duration", value: String(dur)),
             URLQueryItem(name: "f_subtitle_length", value: String(dur)),
             URLQueryItem(name: "usertoken", value: token),
+            URLQueryItem(name: "optional_calls", value: "track.richsync"),
             URLQueryItem(name: "part", value: "track_lyrics_translation_status,track_structure,track_performer_tagging")
         ]
 
@@ -43,7 +44,7 @@ struct MusixmatchProvider: LyricsProvider {
         applyHeaders(to: &request)
 
         let json = try await LyricsHTTP.getJSON(request)
-        return try parse(json)
+        return try parse(json, query: query)
     }
 
     // MARK: - Token
@@ -66,7 +67,7 @@ struct MusixmatchProvider: LyricsProvider {
 
     // MARK: - Parsing
 
-    private func parse(_ json: [String: Any]) throws -> [LyricLine] {
+    private func parse(_ json: [String: Any], query: LyricsQuery) throws -> [LyricLine] {
         guard let message = json["message"] as? [String: Any],
               let body = message["body"] as? [String: Any],
               let macro = body["macro_calls"] as? [String: Any] else {
@@ -94,6 +95,15 @@ struct MusixmatchProvider: LyricsProvider {
            let lyrics = lBody["lyrics"] as? [String: Any],
            (lyrics["restricted"] as? Bool) == true {
             throw LyricsError.notFound
+        }
+
+        // Palabra a palabra: solo si es la misma grabacion (si no, los tiempos irian corridos).
+        if let title = track["track_name"] as? String, let artist = track["artist_name"] as? String,
+           LyricsMatching.sameRecording(
+               query, title: title, artist: artist, duration: (track["track_length"] as? NSNumber)?.doubleValue ?? 0, tolerance: 4
+           ) {
+            let words = Self.richsync(macro)
+            if !words.isEmpty { return words }
         }
 
         // Synced
@@ -126,6 +136,38 @@ struct MusixmatchProvider: LyricsProvider {
         }
 
         throw LyricsError.notFound
+    }
+
+    /// `[{"ts": 13.17, "te": 14.57, "l": [{"c": "Yeah", "o": 0.03}], "x": "Yeah"}]`: los espacios vienen como trozos aparte.
+    private static func richsync(_ macro: [String: Any]) -> [LyricLine] {
+        guard let call = macro["track.richsync.get"] as? [String: Any],
+              let message = call["message"] as? [String: Any],
+              let body = message["body"] as? [String: Any],
+              let richsync = body["richsync"] as? [String: Any],
+              let raw = richsync["richsync_body"] as? String,
+              let data = raw.data(using: .utf8),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return rows.compactMap { row -> LyricLine? in
+            guard let start = (row["ts"] as? NSNumber)?.doubleValue,
+                  let end = (row["te"] as? NSNumber)?.doubleValue,
+                  let chunks = row["l"] as? [[String: Any]] else { return nil }
+            let pieces = chunks.compactMap { chunk -> (text: String, offset: Double)? in
+                guard let text = chunk["c"] as? String else { return nil }
+                return (text, (chunk["o"] as? NSNumber)?.doubleValue ?? 0)
+            }
+            let runs = pieces.enumerated().map { index, piece in
+                LyricRun(
+                    start: start + piece.offset,
+                    end: index + 1 < pieces.count ? start + pieces[index + 1].offset : end,
+                    raw: piece.text
+                )
+            }
+            let words = LyricsRuns.words(from: runs)
+            guard let first = words.first else { return nil }
+            return LyricLine(
+                text: words.map(\.text).joined(separator: " "), startTime: min(start, first.start), words: words, endTime: end
+            )
+        }
     }
 
     // MARK: - Headers
