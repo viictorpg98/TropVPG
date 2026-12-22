@@ -54,7 +54,7 @@ enum AutoMixAudioCache {
     /// bajando 1 MB cada vez). Va por direccion, asi que una nueva de la misma cancion si se prueba.
     private static var rejectedURLs: Set<String> = []
     /// Canciones cuyo HLS fallo hace poco.
-    private static var hlsFailed: [String: Date] = [:]
+    private static var hlsFailed: [String: (url: String, date: Date)] = [:]
     private static var totalLimit: Int {
         SettingsStore.shared.keepHeardSongs ? SettingsStore.shared.heardSongsLimit.bytes : 60 * 1024 * 1024
     }
@@ -164,12 +164,22 @@ enum AutoMixAudioCache {
         if let running = fetching[videoId] {
             if case .file(let file) = await running.value { return file }
         }
-        if let failedAt = hlsFailed[videoId], Date().timeIntervalSince(failedAt) < 120 { return nil }
+        // Solo se frena la MISMA lista: una nueva (la que acaba de sacar la reproduccion) se prueba.
+        if let failed = hlsFailed[videoId], failed.url == url.absoluteString, Date().timeIntervalSince(failed.date) < 120 { return nil }
         let task = Task { () async -> Outcome in
             let started = Date()
             let file = directory.appendingPathComponent("\(videoId).m4a")
-            guard await HLSDownload.run(url, to: file, label: "automix \(videoId)", timeout: 45),
-                  await HLSDownload.isComplete(file, expected: duration),
+            do {
+                try await HLSDownload.fetch(
+                    url, to: file, label: "automix \(videoId)",
+                    allowsCellular: SettingsStore.shared.autoMixUsesMobileData, timeout: 45
+                )
+            } catch {
+                PlaybackReport.record("automix \(videoId): el HLS fallo (\(error.localizedDescription))")
+                try? FileManager.default.removeItem(at: file)
+                return .failed
+            }
+            guard await HLSDownload.isComplete(file, expected: duration),
                   let bytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
                 try? FileManager.default.removeItem(at: file)
                 return .failed
@@ -184,7 +194,9 @@ enum AutoMixAudioCache {
         let outcome = await task.value
         fetching[videoId] = nil
         if case .file(let file) = outcome { return file }
-        hlsFailed[videoId] = Date()
+        hlsFailed[videoId] = (url.absoluteString, Date())
+        // Puede que la lista haya caducado: la proxima vez se pide otra.
+        await PlaybackManager.shared.forgetHLSFallback(videoId: videoId, url: url.absoluteString)
         return nil
     }
 

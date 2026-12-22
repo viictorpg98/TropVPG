@@ -183,6 +183,13 @@ final class TrackAnalysisStore {
         return min(1800, 90 * pow(2, Double(count - 1)))
     }
 
+    /// Hay una direccion nueva que funciona: el analisis de esta cancion no espera a su reintento.
+    func noteFreshAddress(_ videoId: String) {
+        for role in [Role.whole, .outgoing, .incoming] {
+            retryAfter[Job(videoId: videoId, role: role).key] = nil
+        }
+    }
+
     // MARK: - Cola
 
     /// Pide analizar una cancion; no hace nada si ya esta hecha o en cola.

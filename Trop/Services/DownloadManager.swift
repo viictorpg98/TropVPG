@@ -741,23 +741,38 @@ extension DownloadManager {
             if error is CancellationError || (error as? URLError)?.code == .cancelled || cancelledDownloadIds.contains(videoId) {
                 throw error
             }
-            // El HLS va por FFmpeg, que no sabe quedarse en el Wi-Fi: si se ha perdido y la descarga no puede gastar datos, se deja.
+            // Sin Wi-Fi y sin permiso para gastar datos no se pide nada mas.
             if !allowsCellular, !isOnWiFi { throw error }
             guard let hls = await PlaybackManager.shared.hlsFallback(videoId: videoId), let url = URL(string: hls.streamUrl),
                   !cancelledDownloadIds.contains(videoId) else { throw error }
             PlaybackReport.record("descarga \(videoId): la direccion normal no sirve (\(error.localizedDescription)), se prueba por HLS")
-            return (try await downloadHLS(url, videoId: videoId, expected: TimeInterval(hls.duration ?? songDuration)), true)
+            let file = try await downloadHLS(
+                url, videoId: videoId, expected: TimeInterval(hls.duration ?? songDuration), allowsCellular: allowsCellular
+            )
+            return (file, true)
         }
     }
 
-    private func downloadHLS(_ url: URL, videoId: String, expected: TimeInterval) async throws -> URL {
+    private func downloadHLS(_ url: URL, videoId: String, expected: TimeInterval, allowsCellular: Bool) async throws -> URL {
         let started = Date()
         let file = fileManager.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        let transfer = Task { () async throws -> Int in
+            try await HLSDownload.fetch(url, to: file, label: "descarga \(videoId)", allowsCellular: allowsCellular) { [weak self] fraction in
+                await self?.noteTransferProgress(fraction, for: videoId)
+            }
+        }
+        activeTransfers[videoId] = transfer
+        defer { activeTransfers[videoId] = nil }
         do {
-            try await runTransfer(HLSDownload.arguments(url, to: file), videoId: videoId)
+            _ = try await transfer.value
             guard await HLSDownload.isComplete(file, expected: expected) else { throw DownloadError.invalidStreamURL }
         } catch {
             try? fileManager.removeItem(at: file)
+            PlaybackReport.record("descarga \(videoId): el HLS fallo (\(error.localizedDescription))")
+            // Puede que la lista haya caducado: el siguiente intento pide otra.
+            if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
+                await PlaybackManager.shared.forgetHLSFallback(videoId: videoId, url: url.absoluteString)
+            }
             throw error
         }
         let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0

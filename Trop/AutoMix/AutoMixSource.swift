@@ -43,6 +43,11 @@ enum AutoMixSource {
     private static var unresolvedUntil: [String: Date] = [:]
     private static let unresolvedPause: TimeInterval = 60
 
+    /// La reproduccion acaba de encontrar una direccion que funciona: se vuelve a pedir ya.
+    static func noteFreshAddress(videoId: String) {
+        unresolvedUntil[videoId] = nil
+    }
+
     /// El analisis o la preparacion de una mezcla no pudo leer esta cancion en streaming.
     static func noteReadFailure(videoId: String) {
         AutoMixAudioCache.remove(videoId)
@@ -108,8 +113,15 @@ enum AutoMixSource {
     /// Baja la cancion a trozos y devuelve la copia para que FFmpeg la lea del telefono. Sigue `isLocal == false`: un fallo al leerla no
     /// descarta la cancion para siempre. Las largas (o de duracion desconocida) se quedan en streaming: FFmpeg lee solo lo que necesita.
     private static func withLocalCopy(_ remote: Source, videoId: String, urgent: Bool) async -> Source? {
-        guard let duration = remote.duration, duration <= TrackAnalysisStore.longSeconds,
-              !ChunkedDownload.isPlaylist(remote.url) else { return remote }
+        guard let duration = remote.duration, duration <= TrackAnalysisStore.longSeconds else { return remote }
+        if ChunkedDownload.isPlaylist(remote.url) {
+            // FFmpeg no puede leer la lista: si no se saca la copia, no hay audio para la mezcla.
+            guard let file = await AutoMixAudioCache.fetchHLS(videoId: videoId, url: remote.url, duration: duration) else {
+                unresolvedUntil[videoId] = Date().addingTimeInterval(unresolvedPause)
+                return nil
+            }
+            return Source(url: file, isLocal: false, duration: duration, streamURL: file)
+        }
         let alreadyCopied = AutoMixAudioCache.entry(videoId) != nil
         // Si no se guarda lo oido, el reproductor no usa la copia: se comprueba que la direccion sirve tambien para sonar.
         let playerUsesCopy = SettingsStore.shared.keepHeardSongs

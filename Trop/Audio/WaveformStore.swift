@@ -157,6 +157,10 @@ final class WaveformStore {
             url = file
             local = true
             knownLength = (try? await AVURLAsset(url: file).load(.duration))?.seconds
+        } else if let entry = AutoMixAudioCache.entry(videoId) {
+            // La copia de la mezcla: sin pedir nada. Puede ser webm, que AVFoundation no abre: la lee FFmpeg (`local` sigue falso).
+            url = entry.file
+            knownLength = entry.duration
         } else {
             guard NetworkMonitor.shared.hasConnection else { return nil }
             // En streaming hace falta la direccion de YouTube: la de la que suena ya esta pedida (no se pide otra vez); las
@@ -172,9 +176,14 @@ final class WaveformStore {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
             }
-            if let resolved = try? await PlaybackManager.shared.resolve(videoId: videoId) {
-                url = URL(string: resolved.streamUrl)
+            if let resolved = try? await PlaybackManager.shared.resolve(videoId: videoId),
+               let address = URL(string: resolved.streamUrl), !ChunkedDownload.isPlaylist(address) {
+                url = address
                 knownLength = resolved.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil }
+            } else if let source = await AutoMixSource.source(for: videoId), source.url.isFileURL {
+                // Sin direccion normal (la cancion suena por HLS): la onda sale de la copia que se saca por el respaldo.
+                url = source.url
+                knownLength = source.duration
             }
         }
         guard let url else { return nil }

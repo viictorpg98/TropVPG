@@ -462,6 +462,11 @@ actor PlaybackManager {
         return hls.result
     }
 
+    /// La lista HLS `url` no se pudo bajar: no se reutiliza.
+    func forgetHLSFallback(videoId: String, url: String) {
+        if hlsFallbacks[videoId]?.result?.streamUrl == url { hlsFallbacks[videoId] = nil }
+    }
+
     func noteRejection() { lastRejectionAt = Date() }
 
     /// Verdadero si quien baja musica por su cuenta (la mezcla sin conexion) tiene que esperar: YouTube rechazo algo en los ultimos 10 minutos
@@ -542,6 +547,10 @@ actor PlaybackManager {
                 PlaybackReport.record("HLS de \(videoId): \(hls.hadManifest ? "con lista de audio" : "sin lista HLS (la cancion no la ofrece)")")
                 if let result = hls.result {
                     // El HLS no se guarda en la cache de direcciones (`resolve()` de otros usos se lo encontraria).
+                    // La mezcla y la onda usan esta misma lista, que es la que funciona ahora, sin esperar a su reintento.
+                    hlsFallbacks[videoId] = (result, Date())
+                    await AutoMixSource.noteFreshAddress(videoId: videoId)
+                    await TrackAnalysisStore.shared.noteFreshAddress(videoId)
                     PlaybackReport.record("pedir \(videoId): resuelta con HLS tras \(asked) peticiones /player")
                     return result
                 }
