@@ -702,8 +702,10 @@ enum RadioPlanner {
     // MARK: - Cola con receta nueva (Gemini elige, YouTube busca)
 
     private static func splitEntry(_ entry: String) -> (artist: String, title: String) {
-        if let range = entry.range(of: " - ") {
-            return (String(entry[..<range.lowerBound]), String(entry[range.upperBound...]))
+        for separator in [" - ", " – ", " — "] {
+            if let range = entry.range(of: separator) {
+                return (String(entry[..<range.lowerBound]), String(entry[range.upperBound...]))
+            }
         }
         return ("", entry)
     }
@@ -714,13 +716,65 @@ enum RadioPlanner {
         return normalized.components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? names
     }
 
-    /// ¿El resultado es de ese artista? El nombre pedido esta en alguno de sus artistas o al reves ("Tainy & Bad Bunny" vale con cualquiera de los dos).
+    /// Un nombre o titulo reducido a letras y numeros seguidos, sin acentos ni mayusculas ("J. Balvin" y "J Balvin" son el mismo).
+    private static func compact(_ text: String) -> String {
+        let folded = HiddenArtists.normalize(text)
+        let kept = String(folded.filter { $0.isLetter || $0.isNumber })
+        return kept.isEmpty ? folded : kept
+    }
+
+    /// El nombre entero y cada artista suelto de "Duki, Bizarrap", "Tainy & Bad Bunny" o "Quevedo feat. Myke Towers", compactados y sin el "The" del principio.
+    private static func artistForms(_ names: String) -> Set<String> {
+        var pieces = names
+        for separator in [" & ", " x ", " feat. ", " feat ", " ft. ", " ft "] {
+            pieces = pieces.replacingOccurrences(of: separator, with: ",", options: .caseInsensitive)
+        }
+        let all = [names] + pieces.components(separatedBy: ",")
+        return Set(all.map { name -> String in
+            let normalized = HiddenArtists.normalize(name)
+            return compact(normalized.hasPrefix("the ") ? String(normalized.dropFirst(4)) : normalized)
+        }.filter { !$0.isEmpty })
+    }
+
+    /// ¿El resultado es de ese artista? Con el nombre ENTERO: antes bastaba un trozo y "Mora" daba por bueno a "Mora C".
     private static func matches(artist asked: String, song: SongItem) -> Bool {
-        let names = song.artists.map { HiddenArtists.normalize($0.name) }.filter { !$0.isEmpty }
-        let parts = asked.replacingOccurrences(of: " & ", with: ",").replacingOccurrences(of: " x ", with: ",")
-            .components(separatedBy: ",").map { HiddenArtists.normalize($0) }.filter { $0.count >= 2 }
-        if parts.isEmpty { return true }
-        return parts.contains { part in names.contains { $0.contains(part) || part.contains($0) } }
+        let wanted = artistForms(asked)
+        if wanted.isEmpty { return true }
+        return song.artists.contains { !wanted.isDisjoint(with: artistForms($0.name)) }
+    }
+
+    /// El titulo sin lo que va entre parentesis o corchetes ni el "feat." del final.
+    private static func bareTitle(_ title: String) -> String {
+        var base = title
+        while let open = base.firstIndex(where: { "([（【".contains($0) }),
+              let close = base[open...].firstIndex(where: { ")]）】".contains($0) }) {
+            base.removeSubrange(open...close)
+        }
+        if let range = base.range(of: "\\s(feat\\.?|ft\\.)\\s.*$", options: [.regularExpression, .caseInsensitive]) {
+            base.removeSubrange(range)
+        }
+        return base
+    }
+
+    /// ¿El titulo del resultado es el pedido? Vale entero o sin parentesis; en el resultado, tambien cualquiera de los trozos de "Artista - Titulo"; en lo
+    /// pedido, tambien lo de antes del guion ("Titulo - Remix").
+    private static func matches(title asked: String, song: SongItem) -> Bool {
+        let askedBare = bareTitle(asked)
+        let askedForms = [asked, askedBare, splitEntry(askedBare).artist].map { compact($0) }.filter { !$0.isEmpty }
+        let found = bareTitle(song.title)
+        let segments = found.replacingOccurrences(of: "\\s[-–—|:]\\s|:\\s", with: "\n", options: .regularExpression).components(separatedBy: "\n")
+        let foundForms = Set(([song.title, found] + segments).map { compact($0) }.filter { !$0.isEmpty })
+        return askedForms.contains { foundForms.contains($0) }
+    }
+
+    /// El resultado de una busqueda es la cancion pedida: mismo artista y mismo titulo. Sin artista en la entrada ("Titulo" a secas) basta con que
+    /// el titulo encontrado este dentro de lo pedido.
+    private static func isAsked(_ song: SongItem, entry: String, parts: (artist: String, title: String)) -> Bool {
+        if parts.artist.isEmpty {
+            let title = compact(bareTitle(song.title))
+            return title.count >= 3 && compact(entry).contains(title)
+        }
+        return matches(artist: parts.artist, song: song) && matches(title: parts.title, song: song)
     }
 
     private static func isStale(_ song: SongItem, skips: [String: Int], recent: Set<String>) -> Bool {
@@ -748,12 +802,11 @@ enum RadioPlanner {
         }
         // Que sea el artista pedido y no otro que se le parece.
         guard let found else { return nil }
-        let asked = HiddenArtists.normalize(name)
-        let got = HiddenArtists.normalize(found.name)
-        return got.contains(asked) || asked.contains(got) ? found : nil
+        return artistForms(name).isDisjoint(with: artistForms(found.name)) ? nil : found
     }
 
-    /// Busca en YouTube Music cada "Artista - Titulo" (una peticion cada una, una tras otra y con una pausa corta) y se queda con el primer resultado que sea de ese artista.
+    /// Busca en YouTube Music cada "Artista - Titulo" (una peticion cada una, una tras otra y con una pausa corta) y se queda con el primer resultado que sea
+    /// esa cancion (artista y titulo). Lo que pidio Gemini y lo que se encontro queda en el registro.
     /// Se para al llegar a `limit` canciones; lo que no se llego a buscar vuelve en `rest`.
     private static func resolve(_ entries: [String], seen: inout Set<String>, keys: inout Set<String>, limit: Int, allowed: (SongItem) -> Bool) async -> (songs: [SongItem], requests: Int, rest: [String], notFound: Int, heard: Int) {
         var songs: [SongItem] = []
@@ -772,17 +825,20 @@ enum RadioPlanner {
                 continue
             }
             requests += 1
-            let found = await searchSongs(entry.replacingOccurrences(of: " - ", with: " "), limit: 4)
+            let found = await searchSongs(parts.artist.isEmpty ? entry : parts.artist + " " + parts.title, limit: 8)
             var picked: SongItem?
             for candidate in found where picked == nil {
-                guard matches(artist: parts.artist, song: candidate), allowed(candidate), !keys.contains(RadioBlocklist.dedupeKey(for: candidate)) else { continue }
+                guard isAsked(candidate, entry: entry, parts: parts), allowed(candidate), !keys.contains(RadioBlocklist.dedupeKey(for: candidate)) else { continue }
                 if seen.insert(candidate.videoId).inserted { picked = candidate }
             }
             if let picked {
                 keys.insert(RadioBlocklist.dedupeKey(for: picked))
                 songs.append(picked)
+                PlaybackReport.record("radio: pedida «\(entry)» -> \(picked.videoId) «\(picked.artistNamesDisplay) - \(picked.title)»")
             } else {
                 notFound += 1
+                let first = found.first.map { "«\($0.artistNamesDisplay) - \($0.title)»" } ?? "nada"
+                PlaybackReport.record("radio: pedida «\(entry)»: ningun resultado vale (el primero: \(first))")
             }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }

@@ -29,7 +29,13 @@ final class NowPlaying {
         }
     }
     var currentTime: TimeInterval = 0
-    var duration: TimeInterval = 0
+    var duration: TimeInterval = 0 {
+        didSet {
+            // Las canciones que llegan sin duracion: el registro (y los gustos) usan la del reproductor cuando la sabe.
+            guard duration > 0, duration != oldValue, let videoId, PlayerController.shared.currentVideoId == videoId else { return }
+            PlayLog.noteDuration(duration, videoId: videoId)
+        }
+    }
     var progress: Float {
         duration > 0 ? Float(currentTime / duration) : 0
     }
@@ -114,6 +120,8 @@ final class NowPlaying {
         let at: Date
     }
     @ObservationIgnored var lastMixSkip: MixSkip?
+    /// La ultima cancion cuya direccion fallo al cargar (403 y similares): su "final" a los 0 s no es un salto del usuario (ver PlayLog.ended).
+    @ObservationIgnored var failedLoad: (videoId: String, at: Date)?
     /// Cuantas canciones se estan cargando a la vez (si se salta rapido puede haber varias; la ultima es la que cuenta).
     private var resolvingCount = 0
     private var isResolvingNext: Bool { resolvingCount > 0 }
@@ -1030,6 +1038,7 @@ final class NowPlaying {
             isPlaying = false
             return
         }
+        failedLoad = (videoId, Date())
         PlayerController.shared.handleVideoStreamFailure()
         // Sin conexion no hay nada que volver a resolver: se pasa a lo siguiente que se pueda oir.
         if !NetworkMonitor.shared.hasConnection, !DownloadManager.shared.isDownloaded(videoId: videoId) {

@@ -174,14 +174,16 @@ final class LogSpool: @unchecked Sendable {
 // MARK: - Lo que suena
 
 /// Una linea por cancion que ha sonado, al acabar (en `reproducciones.tsv`): para ver repeticiones, saltos y de donde sale cada cancion.
-/// Columnas: inicio, id, titulo, artista, duracion, origen, fuente, posicion en la cola, segundos oidos, como acabo, "dormir" (vacio si no fue en una sesion de dormir).
+/// Columnas: inicio, id, titulo, artista, duracion, origen, fuente, posicion en la cola, segundos oidos, como acabo (entera, saltada, automatica, cortada o fallo), "dormir" (vacio si no fue en una sesion de dormir).
 @MainActor
 enum PlayLog {
     private struct Info {
         let videoId: String
         let title: String
         let artist: String
-        let duration: Double
+        var duration: Double
+        /// La duracion venia en la cola: no se cambia por la del reproductor.
+        let durationListed: Bool
         let startedAt: Date
         let origin: String
         let source: String
@@ -221,6 +223,7 @@ enum PlayLog {
             title: song?.title ?? "?",
             artist: song?.artistNamesDisplay ?? "?",
             duration: length,
+            durationListed: (song?.duration ?? 0) > 0,
             startedAt: date,
             origin: origin,
             source: DownloadManager.shared.isDownloaded(videoId: videoId) ? "descarga" : "stream",
@@ -230,6 +233,13 @@ enum PlayLog {
         )
         current = info
         PlaybackReport.record("reproduccion: empieza \(videoId) «\(info.title)» de \(info.artist) (\(Int(info.duration)) s; \(info.source); \(info.origin.isEmpty ? "cola" : info.origin); puesto \(info.position))")
+    }
+
+    /// La duracion que da el reproductor. Muchas canciones de radio llegan sin ella y asi no contaban nunca como oidas enteras.
+    static func noteDuration(_ seconds: Double, videoId: String) {
+        guard var info = current, info.videoId == videoId, !info.durationListed, seconds.isFinite, seconds > 0 else { return }
+        info.duration = seconds
+        current = info
     }
 
     /// La cancion deja de sonar tras `elapsed` segundos oidos (sin las pausas).
@@ -248,8 +258,13 @@ enum PlayLog {
         // Un salto entre los 2 y los 20 s se apunta en SkipLog al dejar de sonar la cancion (PlaybackStateService); con mezcla la cancion suena mas de 20 s en total y no se
         // apuntaba. Si el tiempo real aun cae en 2-20 s, ya lo apunto el otro: no se duplica.
         if let skip = mixSkip, skip.position >= 2, skip.position < 20, realElapsed >= 20, !info.sleep { SkipLog.record(videoId: videoId) }
+        // La direccion fallo al cargar y se pide de nuevo: no es un salto del usuario y de ahi no se aprende nada.
+        let failed = elapsed < 2 && (np.failedLoad.map { $0.videoId == videoId && abs(date.timeIntervalSince($0.at)) < 10 } ?? false)
+        if failed { np.failedLoad = nil }
         let reason: String
-        if manual {
+        if failed {
+            reason = "fallo"
+        } else if manual {
             reason = "saltada"
         } else if info.duration > 0, elapsed >= info.duration - 6 {
             reason = "entera"
@@ -268,10 +283,12 @@ enum PlayLog {
         ].joined(separator: "\t")
         // Lo que sabe la app de tus gustos (TasteMemory) sale de como acaba cada cancion. Nada de esto depende de la subida de registros.
         // Una sesion de dormir, o una cancion marcada como de dormir, no enseña nada.
-        if !info.sleep, !SleepFilter.shared.isSleep(videoId: videoId) {
+        if !failed, !info.sleep, !SleepFilter.shared.isSleep(videoId: videoId) {
             TasteMemory.shared.recordPlay(title: info.title, artist: info.firstArtist, duration: info.duration, elapsed: elapsed, reason: reason)
         }
-        ListeningCounters.record(origin: info.origin, reason: reason, elapsed: elapsed, sleep: info.sleep || SleepFilter.shared.isSleep(videoId: videoId))
+        if !failed {
+            ListeningCounters.record(origin: info.origin, reason: reason, elapsed: elapsed, sleep: info.sleep || SleepFilter.shared.isSleep(videoId: videoId))
+        }
         LogSpool.shared.appendPlay(line)
         PlaybackReport.record("reproduccion: acaba \(videoId) tras \(Int(elapsed)) s de \(Int(info.duration)) s (\(reason))" + (mixSkip != nil ? "; salto con mezcla (sonaron \(Int(realElapsed)) s en total)" : ""))
     }
