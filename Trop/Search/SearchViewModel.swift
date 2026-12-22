@@ -185,7 +185,7 @@ final class SearchViewModel {
     private static func addingCard(_ card: [YTItem], to items: [YTItem], key: String) -> [YTItem] {
         let top = card.first { item in
             switch item {
-            case .song: return key == "Songs" || key == "Videos"
+            case .song(let song): return key == (song.isMusicVideo ? "Videos" : "Songs")
             case .album: return key == "Albums"
             case .artist: return key == "Artists"
             case .playlist: return key == "Playlists"

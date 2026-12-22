@@ -155,6 +155,7 @@ final class RadioSession {
     /// La busqueda de la cola y lo que sigue añadiendo canciones con la musica ya puesta.
     @ObservationIgnored private var searchTask: Task<RadioQueue, Never>?
     @ObservationIgnored private var fillTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingConfirmation: Task<RadioClip?, Never>?
     /// Sube con cada busqueda (lo que cuente una anterior ya no vale) y con cada parada (una voz pendiente ya no suena).
     @ObservationIgnored private var prepToken = 0
     @ObservationIgnored private var stopCount = 0
@@ -311,6 +312,7 @@ final class RadioSession {
         // 4) La confirmacion y la busqueda, cada una por su lado: la voz suena en cuanto esta lista, sin esperar a las canciones.
         let talks = !RadioSettings.musicOnly
         let confirmationTask: Task<RadioClip?, Never>? = talks ? Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: recipe) } : nil
+        pendingConfirmation = confirmationTask
         let voiceTask = Task { [weak self] in
             _ = await fillerTask.value
             guard let self, let confirmationTask else { return }
@@ -368,7 +370,8 @@ final class RadioSession {
         resume = false
         // La cola se pone antes de activar la radio: su reloj no debe ver la cola anterior.
         if !seedPlaying { await startQueue(queue) }
-        activate(songs: queue, recipe: recipe, familiar: taste.familiar)
+        // La primera puede haberse cambiado por su version de audio (otro id y a veces otro titulo): la radio apunta las dos.
+        activate(songs: seedPlaying ? queue : queue + np.queueSongs, recipe: recipe, familiar: taste.familiar)
         sources = initialSources
         if seedPlaying {
             // La cancion ya suena: no se reinicia, solo se cambia lo que viene detras.
@@ -395,6 +398,8 @@ final class RadioSession {
         np.radioPreparing = true
         if isSeed(song, original: song) {
             if !np.isPlaying { PlayerController.shared.setPaused(false) }
+            // La que suena de verdad (puede ser su version de audio): si no, la radio de reserva la reiniciaria.
+            if np.queueSongs.indices.contains(np.queueIndex), np.queueSongs[np.queueIndex].videoId == np.videoId { return np.queueSongs[np.queueIndex] }
             return song
         }
         let item = await AudioCounterpartStore.shared.resolve(song)
@@ -472,7 +477,8 @@ final class RadioSession {
         toppingUp = true
         NowPlaying.shared.radioPreparing = true
         let add: (SongItem) -> Void = { [weak self] song in
-            guard let self, self.isActive, self.queueEpoch == epoch, findings.used.insert(song.videoId).inserted else { return }
+            // Si acabas de poner otra cosa (y el reloj de la radio aun no la ha parado), no se le añade nada.
+            guard let self, self.isActive, self.queueEpoch == epoch, self.isPlayingRadioQueue, findings.used.insert(song.videoId).inserted else { return }
             self.appendFound(song)
             findings.streamed.append(song)
         }
@@ -491,6 +497,13 @@ final class RadioSession {
             self.report("cola: \(NowPlaying.shared.queueSongs.count) canciones a los \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s (peticiones a YouTube \(built.requests))")
             self.finishPending(built, recipe: recipe)
         }
+    }
+
+    private var isPlayingRadioQueue: Bool {
+        let np = NowPlaying.shared
+        guard np.queueSongs.indices.contains(np.queueIndex) else { return false }
+        let current = np.queueSongs[np.queueIndex]
+        return radioIds.contains(current.videoId) || radioKeys.contains(RadioBlocklist.key(for: current))
     }
 
     private func appendFound(_ song: SongItem) {
@@ -840,6 +853,8 @@ final class RadioSession {
         guard isActive else { return }
         isActive = false
         stopCount += 1
+        pendingConfirmation?.cancel()
+        pendingConfirmation = nil
         cancelPreparation()
         WidgetDataStore.shared.radioChanged(false)
         loop?.cancel()
