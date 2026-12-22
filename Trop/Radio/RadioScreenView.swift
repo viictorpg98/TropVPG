@@ -342,7 +342,15 @@ struct RadioScreenView: View {
             let coming = Array(upcoming.prefix(next))
             if !coming.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    sectionLabel("Up Next")
+                    HStack(spacing: 6) {
+                        sectionLabel("Up Next")
+                        // Con la musica ya puesta, la cola se sigue completando: por donde va.
+                        if let progress = radio.preparation, progress.searched > 0 {
+                            Text(verbatim: "· " + searchingText(progress))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     ForEach(Array(coming.enumerated()), id: \.offset) { _, song in
                         upcomingRow(song)
                     }
@@ -565,8 +573,29 @@ struct RadioScreenView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            foundSoFar
         }
         .frame(maxWidth: .infinity, alignment: .leading))
+    }
+
+    /// Mientras se prepara: las ultimas canciones que se han encontrado (van apareciendo).
+    private var foundSoFar: AnyView {
+        guard radio.isStarting, let found = radio.preparation?.found, !found.isEmpty else { return AnyView(EmptyView()) }
+        return AnyView(VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(found.suffix(3).enumerated()), id: \.offset) { _, name in
+                Label {
+                    Text(verbatim: name).lineLimit(1)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(SonarPalette.pink)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+        })
+    }
+
+    private func searchingText(_ progress: RadioPreparation) -> String {
+        String(format: NSLocalizedString("Searching %1$d of %2$d", comment: ""), min(progress.searched, progress.total), progress.total)
     }
 
     /// Solo se escribe una linea de estado cuando pasa algo (preparando, sin configurar o sin voz); si no, no ocupa sitio.
@@ -731,7 +760,11 @@ struct RadioScreenView: View {
     }
 
     private var statusText: String {
-        if radio.isStarting { return NSLocalizedString("Getting the radio ready…", comment: "") }
+        if radio.isStarting {
+            guard let progress = radio.preparation else { return NSLocalizedString("Getting the radio ready…", comment: "") }
+            if progress.total == 0 || progress.searched == 0 { return NSLocalizedString("Choosing songs…", comment: "") }
+            return searchingText(progress)
+        }
         if voiceBlocked {
             return NSLocalizedString("Voice limit reached: music only until the daily reset (9:00 in Spain).", comment: "")
         }

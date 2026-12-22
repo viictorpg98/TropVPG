@@ -864,6 +864,8 @@
   "Stop the Radio": "Parar la radio",
   "Ask for Music": "Pedir música",
   "Getting the radio ready…": "Preparando la radio…",
+  "Choosing songs…": "Eligiendo canciones…",
+  "Searching %1$d of %2$d": "Buscando %1$d de %2$d",
   "On the air: %@": "En el aire: %@",
   "Voice requests today: %d": "Peticiones de voz hoy: %d",
   "Voice limit reached: music only until the daily reset (9:00 in Spain).": "Cupo de voz agotado: solo música hasta el reinicio diario (9:00 en España).",

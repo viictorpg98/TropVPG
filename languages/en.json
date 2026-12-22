@@ -864,6 +864,8 @@
   "Stop the Radio": "Stop the Radio",
   "Ask for Music": "Ask for Music",
   "Getting the radio ready…": "Getting the radio ready…",
+  "Choosing songs…": "Choosing songs…",
+  "Searching %1$d of %2$d": "Searching %1$d of %2$d",
   "On the air: %@": "On the air: %@",
   "Voice requests today: %d": "Voice requests today: %d",
   "Voice limit reached: music only until the daily reset (9:00 in Spain).": "Voice limit reached: music only until the daily reset (9:00 in Spain).",

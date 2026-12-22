@@ -253,7 +253,8 @@ enum PlayLog {
             mixSkip = skip
         }
         let elapsed = mixSkip.map { min(realElapsed, $0.position + 1) } ?? realElapsed
-        let manual = mixSkip != nil || (np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false)
+        let byRadio = np.lastRadioAdvance != nil && np.lastRadioAdvance == np.lastManualSkipTime
+        let manual = mixSkip != nil || (!byRadio && (np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false))
         let automatic = date.timeIntervalSince(np.lastAutomaticChange) < 3
         // Un salto entre los 2 y los 20 s se apunta en SkipLog al dejar de sonar la cancion (PlaybackStateService); con mezcla la cancion suena mas de 20 s en total y no se
         // apuntaba. Si el tiempo real aun cae en 2-20 s, ya lo apunto el otro: no se duplica.

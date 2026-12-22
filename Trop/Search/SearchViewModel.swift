@@ -155,8 +155,10 @@ final class SearchViewModel {
                 guard let self, query == self.submittedQuery else { return }
                 let parsed = SearchParser.parseFilterPage(from: json)
                 var page = self.filterPages[key] ?? FilterPage()
+                // El "mejor resultado" de la primera pagina tambien es del filtro: a veces es la unica vez que sale lo buscado.
+                let found = continuation == nil ? Self.addingCard(parsed.card, to: parsed.items, key: key) : parsed.items
                 var seen = Set(page.items.map(\.id))
-                page.items += parsed.items.filter { seen.insert($0.id).inserted }
+                page.items += found.filter { seen.insert($0.id).inserted }
                 page.continuation = parsed.continuation
                 page.isLoading = false
                 page.loaded = true
@@ -177,6 +179,29 @@ final class SearchViewModel {
                 self.filterPages[key] = page
             }
         }
+    }
+
+    /// La tarjeta de mejor resultado, la primera de la lista, si es de lo que se esta mirando.
+    private static func addingCard(_ card: [YTItem], to items: [YTItem], key: String) -> [YTItem] {
+        let top = card.first { item in
+            switch item {
+            case .song: return key == "Songs" || key == "Videos"
+            case .album: return key == "Albums"
+            case .artist: return key == "Artists"
+            case .playlist: return key == "Playlists"
+            case .podcast: return key == "Podcasts"
+            case .episode: return key == "Episodes"
+            }
+        }
+        guard let top else { return items }
+        var result = items
+        // Si tambien viene en las filas, gana la fila (trae mas datos).
+        if let index = result.firstIndex(where: { $0.id == top.id }) {
+            result.insert(result.remove(at: index), at: 0)
+        } else {
+            result.insert(top, at: 0)
+        }
+        return result
     }
 
     /// Active result ordering (persisted).

@@ -113,6 +113,10 @@ final class NowPlaying {
     private var timerInterval: TimeInterval = 0.25
     private var tickCount = 0
     var lastManualSkipTime: Date?
+    /// Cuando la radio paso a la siguiente por su cuenta (relevo de una seccion): no es un salto tuyo.
+    @ObservationIgnored var lastRadioAdvance: Date?
+    /// La radio esta buscando todavia su cola: mientras tanto no se rellena con la radio de YouTube.
+    @ObservationIgnored var radioPreparing = false
     /// "Siguiente" con mezcla: la cancion de la que se pidio saltar, por donde iba y cuando. La mezcla tarda unos segundos en cerrar la saliente, asi que el registro de
     /// reproducciones y la memoria de gustos usan esto para contarlo como salto (antes salia "automatica" y no se aprendia nada).
     struct MixSkip {
@@ -381,7 +385,8 @@ final class NowPlaying {
         }
     }
 
-    func playNext(automatic: Bool = false) {
+    /// `byRadio`: el relevo de la radio tras una seccion (carga como un salto, pero no cuenta como que la hayas saltado).
+    func playNext(automatic: Bool = false, byRadio: Bool = false) {
         guard hasNext else { return }
         // El paso automatico espera a que termine la carga en curso; los toques del usuario no se ignoran.
         if automatic, isResolvingNext { return }
@@ -407,7 +412,13 @@ final class NowPlaying {
                 return
             }
         }
-        if !automatic {
+        if byRadio {
+            let now = Date()
+            // La misma hora en las dos marcas: asi `PlayLog` sabe que no fuiste tu (un salto tuyo posterior cambia solo la primera).
+            lastManualSkipTime = now
+            lastRadioAdvance = now
+            lastAutomaticChange = now
+        } else if !automatic {
             lastManualSkipTime = Date()
             SonarLog.action("siguiente desde «\(queueSongs.indices.contains(queueIndex) ? queueSongs[queueIndex].title : "?")» a los \(SonarLog.seconds(currentTime)) s")
         }
@@ -876,7 +887,7 @@ final class NowPlaying {
     /// La cola no se acaba: cuando quedan pocas canciones por sonar, se anaden mas de la radio de la que suena (como YouTube
     /// Music). Asi no hay que esperar al final para pedirlas, y AutoMix siempre tiene una siguiente.
     func extendQueueIfNeeded() {
-        guard SettingsStore.shared.autoplaySimilar, !isRepeatOn, !isExtendingQueue,
+        guard SettingsStore.shared.autoplaySimilar, !isRepeatOn, !isExtendingQueue, !radioPreparing,
               !offlineQueueActive, !offlineFallbackActive, NetworkMonitor.shared.hasConnection,
               queueSongs.indices.contains(queueIndex),
               queueSongs.count - queueIndex - 1 <= 4,

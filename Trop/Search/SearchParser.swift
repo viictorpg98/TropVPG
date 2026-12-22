@@ -82,9 +82,11 @@ enum SearchParser {
         return order.map { SearchSection(title: $0, items: byTitle[$0] ?? []) }
     }
 
-    /// Una pagina de una busqueda con filtro (solo canciones, solo albumes...) o su continuacion: todos los elementos y el token de la pagina siguiente.
-    static func parseFilterPage(from json: [String: Any]) -> (items: [YTItem], continuation: String?) {
+    /// Una pagina de una busqueda con filtro (solo canciones, solo albumes...) o su continuacion: todos los elementos, la tarjeta de "mejor resultado" (ella y sus
+    /// filas; vacia si no hay) y el token de la pagina siguiente. La cancion buscada puede venir SOLO en la tarjeta.
+    static func parseFilterPage(from json: [String: Any]) -> (items: [YTItem], card: [YTItem], continuation: String?) {
         var items: [YTItem] = []
+        var card: [YTItem] = []
         var continuation: String?
         func take(_ shelf: [String: Any]) {
             for dict in shelf["contents"] as? [[String: Any]] ?? [] {
@@ -102,10 +104,48 @@ enum SearchParser {
             }
         }
         for sectionDict in sectionListContents(from: json) ?? [] {
+            if let cardShelf = sectionDict["musicCardShelfRenderer"] as? [String: Any] {
+                if let top = parseTopResult(from: cardShelf) { card.append(top) }
+                for dict in cardShelf["contents"] as? [[String: Any]] ?? [] {
+                    if let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any],
+                       let item = YTItem.fromResponsiveListItem(renderer) {
+                        card.append(item)
+                    }
+                }
+            }
             if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any] { take(shelf) }
+            if let section = sectionDict["itemSectionRenderer"] as? [String: Any] { take(section) }
         }
         if let next = (json["continuationContents"] as? [String: Any])?["musicShelfContinuation"] as? [String: Any] { take(next) }
-        return (items, continuation)
+        return (items, card, continuation)
+    }
+
+    /// Como venia una respuesta de busqueda, en una linea y para el informe: cada bloque con sus filas leidas y recibidas, y la tarjeta de mejor resultado.
+    static func describe(_ json: [String: Any]) -> String {
+        guard let list = sectionListContents(from: json) else { return "respuesta sin lista" }
+        func text(_ value: Any?) -> String {
+            ((value as? [String: Any])?["runs"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
+        }
+        let parts = list.map { section -> String in
+            guard let key = section.keys.first(where: { $0.hasSuffix("Renderer") }), let block = section[key] as? [String: Any] else {
+                return section.keys.sorted().joined(separator: "+")
+            }
+            let rows = block["contents"] as? [[String: Any]] ?? []
+            var read = 0
+            var unread = Set<String>()
+            for row in rows {
+                if let renderer = row["musicResponsiveListItemRenderer"] as? [String: Any], YTItem.fromResponsiveListItem(renderer) != nil {
+                    read += 1
+                } else {
+                    unread.formUnion(row.keys)
+                }
+            }
+            var line = "\(key) \(read)/\(rows.count)"
+            if !unread.isEmpty { line += " (sin leer: \(unread.sorted().joined(separator: ",")))" }
+            if key == "musicCardShelfRenderer" { line += " «\(text(block["title"]))» [\(text(block["subtitle"]))]" }
+            return line
+        }
+        return parts.isEmpty ? "vacia" : parts.joined(separator: "; ")
     }
 
     private static func rawSections(from json: [String: Any]) -> [SearchSection] {
@@ -221,15 +261,24 @@ enum SearchParser {
 
         if let watch = nav?["watchEndpoint"] as? [String: Any],
            let videoId = watch["videoId"] as? String {
+            // La tarjeta trae artistas, duracion y tipo en su subtitulo ("Song • Artista • 3:05"): sin ellos no se puede saber si es la cancion pedida.
+            let runs = (cardShelf["subtitle"] as? [String: Any])?["runs"] as? [[String: Any]] ?? []
+            let texts = runs.compactMap { ($0["text"] as? String)?.trimmingCharacters(in: .whitespaces) }
+            var duration = 0
+            if let clock = texts.last(where: { $0.range(of: #"^\d{1,2}(:\d{2}){1,2}$"#, options: .regularExpression) != nil }) {
+                duration = clock.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+            }
             return .song(SongItem(
                 videoId: videoId,
                 title: title,
-                artists: [],
+                artists: ArtistCredits.parse(runs: runs).map { YTArtist(name: $0.name, id: $0.browseId) },
                 album: nil,
-                duration: 0,
+                duration: duration,
                 thumbnailUrl: thumbnailUrl,
                 isExplicit: false,
-                playlistId: watch["playlistId"] as? String
+                playlistId: watch["playlistId"] as? String,
+                isVideo: texts.first?.lowercased() == "video" ? true : nil,
+                musicVideoType: VideoAvailability.rowMusicVideoType(["navigationEndpoint": nav ?? [:]])
             ))
         }
 

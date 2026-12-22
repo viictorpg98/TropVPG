@@ -14,6 +14,37 @@ import AVFoundation
 import Foundation
 import Observation
 
+/// Por donde va la busqueda de la cola: cuantas propuestas se han mirado, de cuantas, y las encontradas.
+struct RadioPreparation: Equatable {
+    var searched = 0
+    var total = 0
+    var found: [String] = []
+}
+
+/// Lo que va encontrando la busqueda mientras se prepara la radio.
+@MainActor
+private final class RadioFindings {
+    private(set) var songs: [SongItem] = []
+    /// Ids (los de la busqueda, antes de cambiar a la version de audio) que ya estan en la cola.
+    var used: Set<String> = []
+    /// Las que se han añadido con la musica ya puesta.
+    var streamed: [SongItem] = []
+    var sink: ((SongItem) -> Void)?
+    var result: RadioQueue?
+    /// Otra subida de la cancion de partida no entra.
+    private let skipKey: String?
+
+    init(skipKey: String?) {
+        self.skipKey = skipKey
+    }
+
+    func add(_ song: SongItem) {
+        guard skipKey == nil || RadioBlocklist.key(for: song) != skipKey else { return }
+        songs.append(song)
+        sink?(song)
+    }
+}
+
 @Observable
 @MainActor
 final class RadioSession {
@@ -119,6 +150,14 @@ final class RadioSession {
     @ObservationIgnored private var sources: [String: String] = [:]
     /// Sube al empezar la radio o al cambiar el ambiente: una ampliacion de la cola que tarda y llega despues ya no vale.
     @ObservationIgnored private var queueEpoch = 0
+    /// Por donde va la busqueda de la cola (para la pantalla); `nil` si no se esta buscando nada.
+    private(set) var preparation: RadioPreparation?
+    /// La busqueda de la cola y lo que sigue añadiendo canciones con la musica ya puesta.
+    @ObservationIgnored private var searchTask: Task<RadioQueue, Never>?
+    @ObservationIgnored private var fillTask: Task<Void, Never>?
+    /// Sube con cada busqueda (lo que cuente una anterior ya no vale) y con cada parada (una voz pendiente ya no suena).
+    @ObservationIgnored private var prepToken = 0
+    @ObservationIgnored private var stopCount = 0
 
     private init() {}
 
@@ -186,14 +225,26 @@ final class RadioSession {
             return
         }
         isStarting = true
-        defer { isStarting = false }
+        // Si la musica no llega a arrancar con la cola nueva, no queda nada buscando ni bloqueado.
+        var armed = false
+        defer {
+            isStarting = false
+            if !armed { cancelPreparation() }
+        }
         if isActive { stop(reason: "nueva peticion") }
+        cancelPreparation()
+        let token = stopCount
         let startedAt = Date()
+        func elapsed() -> String { String(format: "%.1f", Date().timeIntervalSince(startedAt)) }
         report("empieza (gasto estimado de hoy \(String(format: "%.3f", RadioSettings.spentToday)) €)")
 
         PlayerController.shared.assertAudioSession()
+        let np = NowPlaying.shared
+        // Desde una cancion: esa suena ya, mientras se preparan las parecidas.
+        var seed: SongItem?
+        if let startSong { seed = await playSeed(startSong) }
         // Con una peticion escrita (las pildoras de la pestaña Radio) no hay pregunta ni micrófono, y la musica sigue hasta que llega la nueva cola.
-        let wasPlaying = NowPlaying.shared.isPlaying && typed == nil
+        let wasPlaying = np.isPlaying && typed == nil
         if wasPlaying { PlayerController.shared.setPaused(true) }
         var resume = wasPlaying
         defer { if resume { PlayerController.shared.setPaused(false) } }
@@ -224,6 +275,7 @@ final class RadioSession {
         guard let spoken = heard else { return }
 
         // 3) La receta, mientras suena una frase de relleno guardada.
+        preparation = RadioPreparation()
         let taste = await RadioPlanner.taste()
         let recipeStarted = Date()
         // Si Gemini no responde a la primera (timeout de 8 s o error), se reintenta una vez.
@@ -238,9 +290,9 @@ final class RadioSession {
         guard let recipe else {
             _ = await fillerTask.value
             resume = false
-            if let startSong {
+            if let startSong, let seed {
                 report("receta: sin respuesta a tiempo; se pone la radio de YouTube de la cancion")
-                PlaybackQueue.startRadio(for: startSong)
+                if isSeed(seed, original: startSong) { PlaybackQueue.startRadio(for: seed) }
             } else {
                 report("receta: sin respuesta a tiempo; se pone Para ti")
                 _ = await SonarMix.start()
@@ -256,17 +308,43 @@ final class RadioSession {
         frequency = Self.frequency(for: spoken)
         report("receta (\(recipeMs) ms): \(recipe.summary); confianza \(recipe.confidence); \(recipe.songs.count) canciones y \(recipe.artists.count) artistas elegidos por Gemini\(recipe.wantsNew ? "; pide novedades" : ""); entendio: \(recipe.interpretation)")
 
-        // 4) La frase de confirmacion y la cola de canciones, a la vez (la confirmacion va en otra llamada para que sus reintentos no retrasen la musica).
+        // 4) La confirmacion y la busqueda, cada una por su lado: la voz suena en cuanto esta lista, sin esperar a las canciones.
         let talks = !RadioSettings.musicOnly
         let confirmationTask: Task<RadioClip?, Never>? = talks ? Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: recipe) } : nil
-        let queueTask = Task { await RadioPlanner.buildQueue(recipe: recipe, familiar: taste.familiar, exclude: Set([startSong?.videoId].compactMap { $0 }), seed: startSong) }
-        _ = await fillerTask.value
-        let built = await SonarMix.withTimeout(seconds: 40) { () async -> RadioQueue? in await queueTask.value }
-        guard let built, built.songs.count >= 5 else {
-            report("cola: \(built?.songs.count ?? 0) canciones (peticiones a YouTube \(built?.requests ?? 0)); se pone \(startSong == nil ? "Para ti" : "la radio de YouTube de la cancion")")
+        let voiceTask = Task { [weak self] in
+            _ = await fillerTask.value
+            guard let self, let confirmationTask else { return }
+            await self.playConfirmation(confirmationTask, token: token, startedAt: startedAt)
+        }
+        let startKey = startSong.map { RadioBlocklist.key(for: $0) }
+        let findings = RadioFindings(skipKey: startKey)
+        let search = startSearch(recipe, familiar: taste.familiar, exclude: Set([startSong?.videoId, seed?.videoId].compactMap { $0 }), seed: startSong, findings: findings)
+        // Se espera solo a las primeras (una si ya suena la cancion de partida, dos si no); el resto se busca con la musica puesta.
+        let needed = startSong == nil ? 2 : 1
+        var waits = 0
+        while findings.result == nil, findings.songs.count < needed, waits < 400 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waits += 1
+        }
+        if let startSong, let seed, !isSeed(seed, original: startSong), np.lastAutomaticChange < startedAt {
+            report("has puesto otra musica mientras se preparaba: no se toca")
             resume = false
-            if let startSong {
-                PlaybackQueue.startRadio(for: startSong)
+            stopCount += 1
+            confirmationTask?.cancel()
+            player.stop()
+            await voiceTask.value
+            restoreVolumeNow()
+            return
+        }
+        let built = findings.result
+        let found = built?.songs ?? findings.songs
+        let enough = built == nil ? !findings.songs.isEmpty : (found.count >= 5 || findings.songs.count >= needed)
+        guard enough else {
+            report("cola: \(found.count) canciones (peticiones a YouTube \(built?.requests ?? 0)); se pone \(startSong == nil ? "Para ti" : "la radio de YouTube de la cancion")")
+            await voiceTask.value
+            resume = false
+            if let startSong, let seed {
+                if isSeed(seed, original: startSong) { PlaybackQueue.startRadio(for: seed) }
             } else {
                 _ = await SonarMix.start()
             }
@@ -274,44 +352,170 @@ final class RadioSession {
         }
         // Desde una cancion: ella va la primera y las parecidas detras.
         // (sin otra subida de la misma: el video oficial y el audio, o un remaster, tienen otro id pero la misma clave)
-        let startKey = startSong.map { RadioBlocklist.key(for: $0) }
-        let queue = startSong.map { [$0] + built.songs.filter { RadioBlocklist.key(for: $0) != startKey } } ?? built.songs
-        report("cola: \(queue.count) canciones, peticiones a YouTube \(built.requests)")
-        var initialSources = built.sources
-        if let startSong { initialSources[startSong.videoId] = "semilla" }
-        SonarLog.queue("radio: cola inicial", queue) { initialSources[$0.videoId] ?? "" }
-        RadioMemory.note(queue)
-
-        // 5) La musica empieza ya (bajita) y la confirmacion suena por encima.
-        let controller = PlayerController.shared
-        if talks {
-            controller.volumeScale = duckLevel
-            controller.applyPlayerVolume()
+        var queue = found.filter { RadioBlocklist.key(for: $0) != startKey }
+        findings.used = Set(queue.map(\.videoId))
+        var initialSources = built?.sources ?? Dictionary(queue.map { ($0.videoId, "gemini") }, uniquingKeysWith: { first, _ in first })
+        var seedPlaying = false
+        if let startSong, let seed {
+            var head = seed
+            seedPlaying = isSeed(seed, original: startSong)
+            if seedPlaying, np.queueSongs.indices.contains(np.queueIndex) { head = np.queueSongs[np.queueIndex] }
+            queue.insert(head, at: 0)
+            initialSources[head.videoId] = "semilla"
         }
+
+        // 5) La musica empieza ya (si los locutores estan hablando, la voz la baja sola).
+        resume = false
+        // La cola se pone antes de activar la radio: su reloj no debe ver la cola anterior.
+        if !seedPlaying { await startQueue(queue) }
         activate(songs: queue, recipe: recipe, familiar: taste.familiar)
         sources = initialSources
-        if let startSong, NowPlaying.shared.videoId == startSong.videoId {
+        if seedPlaying {
             // La cancion ya suena: no se reinicia, solo se cambia lo que viene detras.
-            NowPlaying.shared.queueSongs = queue
-            NowPlaying.shared.queueIndex = 0
-            NowPlaying.shared.applyAudioVersions()
-        } else {
-            PlaybackQueue.play(queue, startIndex: 0, log: Log.nowPlaying, context: "radio")
+            np.queueSongs = queue
+            np.queueIndex = 0
+            np.persistQueueState()
+            np.applyAudioVersions()
+            if !AutoMixEngine.shared.isActive { AutoMixEngine.shared.replan() }
         }
-        resume = false
-        // Lo que quedaba por buscar de la tanda se busca ya con la musica sonando.
+        armed = true
+        report("musica a los \(elapsed()) s con \(queue.count) canciones")
+        SonarLog.queue("radio: cola inicial", queue) { initialSources[$0.videoId] ?? "" }
+        RadioMemory.note(queue)
         RadioReactions.reset()
-        finishPending(built, recipe: recipe)
+        // Lo que falta de la tanda se busca ya con la musica sonando.
+        fill(search, findings: findings, recipe: recipe, startedAt: startedAt)
+        await voiceTask.value
+        report("en marcha tras \(elapsed()) s en total")
+    }
 
-        let confirmation = await SonarMix.withTimeout(seconds: 12) { () async -> RadioClip? in await confirmationTask?.value }
-        if let confirmation {
-            report("confirmacion: \(String(format: "%.1f", confirmation.seconds)) s de voz")
-            _ = await playClipDucked(confirmation)
-        } else if talks {
-            report("sin confirmacion (no llego a tiempo o fallo)")
+    /// Desde una cancion: la pone a sonar (si no sonaba) sin esperar a la receta ni a la cola. Devuelve la que suena (puede ser su version de audio).
+    private func playSeed(_ song: SongItem) async -> SongItem {
+        let np = NowPlaying.shared
+        np.radioPreparing = true
+        if isSeed(song, original: song) {
+            if !np.isPlaying { PlayerController.shared.setPaused(false) }
+            return song
         }
+        let item = await AudioCounterpartStore.shared.resolve(song)
+        await startQueue([item])
+        return item
+    }
+
+    /// ¿Lo que suena (o esta puesto) es la cancion de partida? Vale tambien su version de audio, que tiene otro id.
+    private func isSeed(_ seed: SongItem, original: SongItem) -> Bool {
+        let np = NowPlaying.shared
+        let ids: Set<String> = [seed.videoId, original.videoId, AudioCounterpartStore.shared.preferAudio(original).videoId]
+        if let id = np.videoId, ids.contains(id) { return true }
+        return np.queueSongs.indices.contains(np.queueIndex) && ids.contains(np.queueSongs[np.queueIndex].videoId)
+    }
+
+    /// Pone la cola de la radio y la arranca. Al volver, la cola YA es la nueva: `PlaybackQueue.play` puede tardar en ponerla y lo que se añadiera antes se perderia.
+    private func startQueue(_ songs: [SongItem]) async {
+        guard let first = songs.first else { return }
+        var list = songs
+        list[0] = await AudioCounterpartStore.shared.resolve(first)
+        let videoId = list[0].videoId
+        SonarLog.action("reproducir (radio): «\(list[0].title)», puesto 1 de \(list.count)")
+        PlayLog.setQueueLabel("lista:radio", seed: videoId)
+        let np = NowPlaying.shared
+        np.setQueue(list, startIndex: 0)
+        np.beginLoadingFeedback(videoId: videoId)
+        AnimatedArtworkService.shared.prefetch(list[0])
+        loggedTask(Log.nowPlaying, "radio failed") {
+            try await PlaybackManager.shared.resolveAndPlay(videoId: videoId, onlyIfCurrent: true)
+        }
+    }
+
+    private func playConfirmation(_ task: Task<RadioClip?, Never>, token: Int, startedAt: Date) async {
+        let confirmation = await SonarMix.withTimeout(seconds: 15) { () async -> RadioClip? in await task.value }
+        guard stopCount == token else { return }
+        guard let confirmation else {
+            report("sin confirmacion (no llego a tiempo o fallo)")
+            return
+        }
+        report("confirmacion a los \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s: \(String(format: "%.1f", confirmation.seconds)) s de voz")
+        _ = await playClipDucked(confirmation)
         await duck(to: 1, over: 1.0)
-        report("en marcha tras \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s en total")
+    }
+
+    // MARK: - Busqueda de la cola
+
+    private func startSearch(_ recipe: RadioRecipe, familiar: [SongItem], exclude: Set<String>, seed: SongItem?, findings: RadioFindings) -> Task<RadioQueue, Never> {
+        prepToken += 1
+        let token = prepToken
+        preparation = RadioPreparation(total: recipe.songs.count)
+        let task = Task { () async -> RadioQueue in
+            let built = await RadioPlanner.buildQueue(recipe: recipe, familiar: familiar, exclude: exclude, seed: seed, onEvent: { [weak self] event in
+                self?.noteSearch(event, token: token)
+                if case .found(let song) = event { findings.add(song) }
+            })
+            findings.result = built
+            return built
+        }
+        searchTask = task
+        return task
+    }
+
+    private func noteSearch(_ event: RadioSearchEvent, token: Int) {
+        guard token == prepToken else { return }
+        switch event {
+        case .searching: preparation?.searched += 1
+        case .found(let song): preparation?.found.append("\(song.artistNamesDisplay) - \(song.title)")
+        }
+    }
+
+    /// Con la musica ya puesta: lo que la busqueda va encontrando se añade al final de la cola y, al acabar, lo que falte de la tanda.
+    private func fill(_ search: Task<RadioQueue, Never>, findings: RadioFindings, recipe: RadioRecipe, startedAt: Date) {
+        let epoch = queueEpoch
+        // Ni la radio pide otra tanda ni la cola se rellena con la de YouTube mientras esta se esta buscando.
+        toppingUp = true
+        NowPlaying.shared.radioPreparing = true
+        let add: (SongItem) -> Void = { [weak self] song in
+            guard let self, self.isActive, self.queueEpoch == epoch, findings.used.insert(song.videoId).inserted else { return }
+            self.appendFound(song)
+            findings.streamed.append(song)
+        }
+        findings.sink = add
+        findings.songs.forEach(add)
+        fillTask = Task { [weak self] in
+            let built = await search.value
+            findings.sink = nil
+            guard let self, !Task.isCancelled, self.isActive, self.queueEpoch == epoch else { return }
+            self.sources.merge(built.sources) { old, new in old == "semilla" ? old : new }
+            if !findings.streamed.isEmpty { SonarLog.queue("radio: ampliacion", findings.streamed) { self.sources[$0.videoId] ?? "" } }
+            var rest = built
+            rest.songs = built.songs.filter { !findings.used.contains($0.videoId) && !self.radioKeys.contains(RadioBlocklist.key(for: $0)) }
+            self.toppingUp = false
+            if !rest.songs.isEmpty { self.appendToQueue(rest, label: "tanda") }
+            self.report("cola: \(NowPlaying.shared.queueSongs.count) canciones a los \(String(format: "%.1f", Date().timeIntervalSince(startedAt))) s (peticiones a YouTube \(built.requests))")
+            self.finishPending(built, recipe: recipe)
+        }
+    }
+
+    private func appendFound(_ song: SongItem) {
+        let np = NowPlaying.shared
+        np.queueSongs.append(song)
+        np.persistQueueState()
+        np.applyAudioVersions()
+        radioKeys.insert(RadioBlocklist.key(for: song))
+        radioIds.insert(song.videoId)
+        if sources[song.videoId] == nil { sources[song.videoId] = "gemini" }
+        RadioMemory.note([song])
+    }
+
+    private func endPreparation() {
+        preparation = nil
+        NowPlaying.shared.radioPreparing = false
+    }
+
+    private func cancelPreparation() {
+        searchTask?.cancel()
+        searchTask = nil
+        fillTask?.cancel()
+        fillTask = nil
+        prepToken += 1
+        endPreparation()
     }
 
     /// "Sónar FM para ti": un toque, sin pregunta ni microfono. Mezcla lo que mas escuchas, favoritas que llevas tiempo sin poner y novedades, y los locutores
@@ -416,18 +620,30 @@ final class RadioSession {
             : Task { await RadioPlanner.confirmationClip(spoken: spoken, recipe: newRecipe) }
         let exclude = Set(np.queueSongs.map(\.videoId))
         let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
-        let built = await SonarMix.withTimeout(seconds: 40) { () async -> RadioQueue? in
-            await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude, excludeKeys: excludeKeys)
+        prepToken += 1
+        let vibeToken = prepToken
+        preparation = RadioPreparation(total: newRecipe.songs.count)
+        // Se crea aqui (hilo principal) y no dentro del cierre del limite de tiempo.
+        let listener: (RadioSearchEvent) -> Void = { [weak self] event in
+            self?.noteSearch(event, token: vibeToken)
+        }
+        let built = await SonarMix.withTimeout(seconds: 75) { () async -> RadioQueue? in
+            await RadioPlanner.buildQueue(recipe: newRecipe, familiar: familiarSnapshot, exclude: exclude, excludeKeys: excludeKeys, onEvent: listener)
         }
         guard isActive, let built, built.songs.count >= 5 else {
+            preparation = nil
             report("cambio de ambiente: \(built?.songs.count ?? 0) canciones; la radio sigue como estaba")
             PlaybackNotice.shared.show(NSLocalizedString("Couldn't change the vibe. The radio keeps going.", comment: ""), style: .error)
             return
         }
         guard isActive, np.queueSongs.indices.contains(np.queueIndex) else {
+            preparation = nil
             report("cambio de ambiente: la radio ya no estaba en el aire; no se toca la cola")
             return
         }
+        // Lo que quedara por añadir del ambiente anterior ya no entra.
+        searchTask?.cancel()
+        fillTask?.cancel()
         // La cancion que suena se queda y lo que viene detras es nuevo (sin reiniciarla, como en "desde esta cancion"). Si hay una mezcla de AutoMix armada o un corte de
         // seccion en marcha, tambien se queda la siguiente (esa mezcla o ese corte ya cuentan con ella): el ambiente nuevo empieza una cancion mas tarde.
         let keepNext = AutoMixEngine.shared.isActive || breakActive
@@ -564,7 +780,10 @@ final class RadioSession {
     }
 
     private func playFiller() async {
-        if !RadioSettings.musicOnly, let filler = RadioContent.cachedFiller() { _ = await playClip(filler) }
+        guard !RadioSettings.musicOnly, let filler = RadioContent.cachedFiller() else { return }
+        // Con la musica por debajo si esta sonando (desde una cancion, o mientras sigue la anterior).
+        _ = await playClipDucked(filler)
+        await duck(to: 1, over: 0.6)
     }
 
     // MARK: - Sesion
@@ -620,6 +839,8 @@ final class RadioSession {
     func stop(reason: String = "parada") {
         guard isActive else { return }
         isActive = false
+        stopCount += 1
+        cancelPreparation()
         WidgetDataStore.shared.radioChanged(false)
         loop?.cancel()
         loop = nil
@@ -1284,7 +1505,7 @@ final class RadioSession {
             controller.seek(to: 0)
             controller.setPaused(false)
         } else if np.hasNext {
-            np.playNext()
+            np.playNext(byRadio: true)
         } else {
             controller.setPaused(false)
         }
@@ -1360,7 +1581,7 @@ final class RadioSession {
                 controller.seek(to: 0)
                 controller.setPaused(false)
             } else if NowPlaying.shared.hasNext {
-                NowPlaying.shared.playNext()
+                NowPlaying.shared.playNext(byRadio: true)
             } else {
                 controller.setPaused(false)
             }
@@ -1443,17 +1664,26 @@ final class RadioSession {
 
     /// Lo que quedaba por buscar de la tanda de arranque (canciones o artistas de novedades) se busca con la musica ya sonando y se añade al final de la cola.
     private func finishPending(_ built: RadioQueue, recipe: RadioRecipe) {
-        guard !built.pendingSongs.isEmpty || !built.pendingArtists.isEmpty else { return }
+        guard !built.pendingSongs.isEmpty || !built.pendingArtists.isEmpty else {
+            endPreparation()
+            return
+        }
         let np = NowPlaying.shared
         let exclude = Set(np.queueSongs.map(\.videoId))
         let excludeKeys = Set(np.queueSongs.map { RadioBlocklist.dedupeKey(for: $0) })
         let epoch = queueEpoch
+        let token = prepToken
         toppingUp = true
-        Task { [weak self] in
-            let more = await RadioPlanner.continueQueue(recipe: recipe, songs: built.pendingSongs, artists: built.pendingArtists, exclude: exclude, excludeKeys: excludeKeys)
-            guard let self, self.isActive, self.queueEpoch == epoch else { return }
+        np.radioPreparing = true
+        let listener: (RadioSearchEvent) -> Void = { [weak self] event in
+            self?.noteSearch(event, token: token)
+        }
+        fillTask = Task { [weak self] in
+            let more = await RadioPlanner.continueQueue(recipe: recipe, songs: built.pendingSongs, artists: built.pendingArtists, exclude: exclude, excludeKeys: excludeKeys, onEvent: listener)
+            guard let self, !Task.isCancelled, self.isActive, self.queueEpoch == epoch else { return }
             self.toppingUp = false
             self.appendToQueue(more, label: "resto de la tanda")
+            self.endPreparation()
         }
     }
 
