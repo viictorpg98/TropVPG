@@ -104,7 +104,7 @@ final class PlaylistDetailViewModel {
                         playlistId: pid,
                         songId: song.videoId,
                         position: index,
-                        setVideoId: nil
+                        setVideoId: index < parsed.setVideoIds.count && !parsed.setVideoIds[index].isEmpty ? parsed.setVideoIds[index] : nil
                     )
                     try map.insert(db, onConflict: .ignore)
                 }
@@ -123,7 +123,9 @@ final class PlaylistDetailViewModel {
         if partialFirstPage == nil { partialFirstPage = page }
         partialRows += rows
         guard let first = partialFirstPage else { return }
-        playlist = Self.parsePlaylistDetail(firstPage: first, rows: partialRows, playlistId: playlistId)
+        var partial = Self.parsePlaylistDetail(firstPage: first, rows: partialRows, playlistId: playlistId)
+        partial.isComplete = false
+        playlist = partial
         isLoading = false
     }
 
@@ -247,6 +249,7 @@ extension PlaylistDetailViewModel {
         var duration = 0
         var thumbnailUrl: String?
         var songs: [SongItem] = []
+        var setVideoIds: [String] = []
 
         let firstTabSectionInner = BrowseLens.firstSectionItem(json)
         let firstTabSection = firstTabSectionInner
@@ -372,6 +375,7 @@ extension PlaylistDetailViewModel {
             if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
                let song = SongItem.from(renderer) {
                 songs.append(song)
+                setVideoIds.append(Self.setVideoId(in: renderer) ?? "")
             }
         }
 
@@ -392,8 +396,38 @@ extension PlaylistDetailViewModel {
             duration: duration,
             thumbnailUrl: thumbnailUrl,
             playlistId: playlistId,
-            songs: songs
+            songs: songs,
+            isEditable: Self.containsEditableHeader(json),
+            setVideoIds: setVideoIds
         )
+    }
+
+    /// El `playlistSetVideoId` de una fila (su sitio cambia segun la forma de la fila).
+    private static func setVideoId(in renderer: [String: Any]) -> String? {
+        var stack: [Any] = [renderer]
+        while let node = stack.popLast() {
+            if let dictionary = node as? [String: Any] {
+                if let found = dictionary["playlistSetVideoId"] as? String, !found.isEmpty { return found }
+                stack.append(contentsOf: dictionary.values)
+            } else if let array = node as? [Any] {
+                stack.append(contentsOf: array)
+            }
+        }
+        return nil
+    }
+
+    /// `musicEditablePlaylistDetailHeaderRenderer` en cualquier parte de la pagina: la lista es del usuario.
+    private static func containsEditableHeader(_ json: [String: Any]) -> Bool {
+        var stack: [Any] = [json]
+        while let node = stack.popLast() {
+            if let dictionary = node as? [String: Any] {
+                if dictionary["musicEditablePlaylistDetailHeaderRenderer"] != nil { return true }
+                stack.append(contentsOf: dictionary.values)
+            } else if let array = node as? [Any] {
+                stack.append(contentsOf: array)
+            }
+        }
+        return false
     }
 }
 
@@ -404,6 +438,7 @@ struct PlaylistDetailView: View {
     @State private var viewModel: PlaylistDetailViewModel
     @State private var playlistEntity: PlaylistEntity?
     @State private var showAddSongs = false
+    @State private var showReorder = false
     @State private var showMoreSheet = false
     @State private var pendingRoute: DetailRoute?
 
@@ -423,6 +458,16 @@ struct PlaylistDetailView: View {
         playlistEntity?.isEditable == true && viewModel.autoRoute == nil
     }
 
+    /// Listas propias con todas sus canciones ya cargadas (no los "me gusta" ni los mixes de YouTube).
+    private var canReorder: Bool {
+        guard viewModel.autoRoute == nil, let entity = playlistEntity, let playlist = viewModel.playlist,
+              playlist.isComplete, playlist.songs.count > 1 else { return false }
+        if entity.browseId == nil { return entity.isEditable }
+        let bare = playlistId.hasPrefix("VL") ? String(playlistId.dropFirst(2)) : playlistId
+        return playlist.isEditable && bare != "LM" && bare != "SE" && !PlaylistDetailViewModel.isAutoMix(playlistId)
+            && playlist.setVideoIds.count == playlist.songs.count && !playlist.setVideoIds.contains("")
+    }
+
     var body: some View {
         ScrollView {
             DetailStateContainer(
@@ -440,6 +485,14 @@ struct PlaylistDetailView: View {
         .navigationTitle(viewModel.playlist?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if canReorder {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: { showReorder = true }, label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    })
+                    .accessibilityLabel(Text("Reorder Songs"))
+                }
+            }
             if isEditable {
                 ToolbarItem(placement: .primaryAction) {
                                         Button(action: { showAddSongs = true }, label: {
@@ -453,10 +506,20 @@ struct PlaylistDetailView: View {
                 await viewModel.load()
             }
         }
+        .sheet(isPresented: $showReorder, onDismiss: { Task { await viewModel.load() } }) {
+            if let playlist = viewModel.playlist {
+                ReorderPlaylistSheet(
+                    playlistId: playlistId, isLocal: playlistEntity?.browseId == nil,
+                    songs: playlist.songs, setVideoIds: playlist.setVideoIds
+                )
+            }
+        }
         .task {
             guard viewModel.isLoading else { return }
             await fetchEntity()
             await viewModel.load()
+            // La primera vez que se abre una lista, la carga es la que la guarda.
+            await fetchEntity()
         }
         .reloadWhenBackOnline(hasError: viewModel.error != nil) { await viewModel.load() }
         .detailRouteSheet(item: $pendingRoute)

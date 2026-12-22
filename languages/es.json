@@ -1066,5 +1066,7 @@
   "Correct Rhythm with AI": "Corregir el ritmo con IA",
   "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.": "Un modelo pequeño, dentro de tu iPhone, escucha un minuto de cada canción nueva y corrige el tempo cuando el análisis normal se ha equivocado. No gasta datos, y las canciones ya analizadas se quedan como están.",
   "Last Resort Playback (SABR)": "Último recurso al reproducir (SABR)",
-  "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.": "Cuando YouTube no da el audio de ninguna otra forma, prueba el protocolo que usa su propia web antes de rendirse. Solo para escuchar, no para descargas ni AutoMix."
+  "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.": "Cuando YouTube no da el audio de ninguna otra forma, prueba el protocolo que usa su propia web antes de rendirse. Solo para escuchar, no para descargas ni AutoMix.",
+  "Reorder Songs": "Ordenar canciones",
+  "YouTube didn't save that change. The list will be reloaded as it is there.": "YouTube no ha guardado ese cambio. La lista se volverá a cargar como esté allí."
 }

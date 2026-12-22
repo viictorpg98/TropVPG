@@ -1066,5 +1066,7 @@
   "Correct Rhythm with AI": "Correct Rhythm with AI",
   "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.": "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.",
   "Last Resort Playback (SABR)": "Last Resort Playback (SABR)",
-  "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.": "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix."
+  "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.": "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.",
+  "Reorder Songs": "Reorder Songs",
+  "YouTube didn't save that change. The list will be reloaded as it is there.": "YouTube didn't save that change. The list will be reloaded as it is there."
 }

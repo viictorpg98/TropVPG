@@ -48,6 +48,12 @@ struct PlaylistDetailInfo {
     var thumbnailUrl: String?
     var playlistId: String
     var songs: [SongItem]
+    /// YouTube solo manda la cabecera "editable" en las listas propias.
+    var isEditable = false
+    /// El identificador de cada entrada dentro de la lista (mismo orden que `songs`; vacio si no vino).
+    var setVideoIds: [String] = []
+    /// `false` mientras siguen llegando paginas.
+    var isComplete = true
 }
 
 /// Parsed detail data for a podcast page.
