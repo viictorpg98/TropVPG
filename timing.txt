@@ -1,0 +1,1 @@
+preparacion (traducciones, ffmpeg-kit, volumen): 1 s

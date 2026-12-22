@@ -1,0 +1,4 @@
+Command line invocation:
+    /Applications/Xcode_26.3.app/Contents/Developer/usr/bin/xcodebuild -resolvePackageDependencies -project /Users/runner/work/TropVPG/TropVPG/Trop.xcodeproj -scheme Trop -derivedDataPath /Volumes/TropBuild/DerivedDataApp -clonedSourcePackagesDirPath /Volumes/TropBuild/SourcePackages
+
+Resolve Package Graph
