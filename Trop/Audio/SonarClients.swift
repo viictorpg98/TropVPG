@@ -6,7 +6,7 @@
 //  IOS, TVHTML5, ANDROID y WEB_REMIX al final). Varios de esos clientes ya no sirven: IOS y ANDROID solo dan SABR (formatos sin direccion), el
 //  cliente "embedded" responde "YouTube is no longer supported" y yt-dlp quito ANDROID_VR de sus clientes por defecto en agosto. La cadena nueva
 //  sigue la de yt-dlp (VISIONOS, tv_samsung, TVHTML5_SIMPLY; sin mweb, que nunca dio una direccion valida), añade el audio HLS de iOS como plan B (sin token, pero no todas las
-//  canciones lo ofrecen) y deja WEB_REMIX el ultimo.
+//  canciones lo ofrecen) y deja WEB_REMIX el ultimo. Detras de todo, si esta activado, SABR (el protocolo de la propia web de YouTube).
 //
 
 import Foundation
@@ -64,11 +64,14 @@ enum SonarClients {
     enum ChainEntry: Sendable {
         case client(FallbackClient)
         case hls
+        /// Ultimo recurso y solo para sonar: el audio lo sirve un proxy de la libreria en el propio movil.
+        case sabr
 
         var name: String {
             switch self {
             case .client(let entry): return entry.client.clientName
             case .hls: return "HLS"
+            case .sabr: return "SABR"
             }
         }
 
@@ -81,7 +84,7 @@ enum SonarClients {
     /// Orden (segun el informe de la build 186): VISIONOS (directo, sin token), el HLS de iOS (ganaba las 5 veces que se llego a el, en 1-2 s),
     /// y despues los que usan cifrado o token, que casi siempre dan 403 (TVHTML5 siempre), y WEB_REMIX el ultimo.
     static var chain: [ChainEntry] {
-        [
+        let entries: [ChainEntry] = [
             .client(FallbackClient(client: visionOS102, skipValidation: false)),
             .client(FallbackClient(client: .visionOS, skipValidation: false)),
             .hls,
@@ -89,6 +92,7 @@ enum SonarClients {
             .client(FallbackClient(client: tvSimply, skipValidation: false)),
             .client(FallbackClient(client: .webRemix, skipValidation: false))
         ]
+        return SettingsStore.shared.sabrLastResort ? entries + [.sabr] : entries
     }
 
     /// Clientes cuya direccion lleva el token (`&pot=`) de BotGuard.

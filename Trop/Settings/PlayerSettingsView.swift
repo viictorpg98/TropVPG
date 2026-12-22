@@ -42,6 +42,12 @@ struct PlayerSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Last Resort Playback (SABR)", icon: "lifepreserver", isOn: $settings.sabrLastResort)
+            } footer: {
+                Text("When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.")
+            }
+
+            Section {
                 Button {
                     voiceBusy = true
                     Task {

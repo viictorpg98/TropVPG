@@ -74,6 +74,7 @@ actor PlaybackManager {
                 thumbnailUrl: song?.thumbnailUrl,
                 startAt: startAt
             )
+            await releaseSabr()
             await MainActor.run {
                 NowPlaying.shared.updateVideoAvailability()
             }
@@ -117,6 +118,7 @@ actor PlaybackManager {
                 thumbnailUrl: queueSong?.thumbnailUrl,
                 startAt: startAt
             )
+            await releaseSabr()
             await publishVideoAvailability(result: cached, videoId: videoId, rowType: queueSong?.musicVideoType)
             return cached
         }
@@ -207,6 +209,7 @@ actor PlaybackManager {
             thumbnailUrl: song?.thumbnailUrl,
             startAt: startAt
         )
+        await releaseSabr()
         await publishVideoAvailability(result: result, videoId: videoId, rowType: song?.musicVideoType)
         // La direccion se pide igual, ya sin prisa: trae el enlace con el que YouTube apunta la cancion en el historial.
         if await MainActor.run(body: { NetworkMonitor.shared.hasConnection }) {
@@ -325,7 +328,7 @@ actor PlaybackManager {
         guard let result = resolved else { throw firstError ?? StreamError.allClientsFailed }
         PlaybackReport.record("direccion de \(videoId): cliente \(result.clientName) en \(Int(Date().timeIntervalSince(started) * 1000)) ms, \(result.mimeType)")
         // Lo que funciona para un podcast no dice nada de la musica: no se recuerda (ni lo que dio la cadena de descarga ni el HLS).
-        if !isLong, !usedDownloadAddress, result.clientName != "HLS" { UserDefaults.standard.set(result.clientName, forKey: Self.lastClientKey) }
+        if !isLong, !usedDownloadAddress, result.clientName != "HLS", result.clientName != "SABR" { UserDefaults.standard.set(result.clientName, forKey: Self.lastClientKey) }
         if isSuperseded(videoId, generation: generation) { return result }
         if await isNoLongerChosen(videoId, onlyIfCurrent: onlyIfCurrent) { return result }
         await playNetworkResult(result, videoId: videoId, startAt: startAt)
@@ -412,7 +415,8 @@ actor PlaybackManager {
             entries.insert(entries.remove(at: index), at: 0)
         }
         var usable = usableEntries(entries, videoId: videoId, allowVetoed: false, ignoreCooldowns: false, onlyNames: onlyClients)
-        if usable.isEmpty, !clientCooldowns.isEmpty, Date().timeIntervalSince(lastCooldownProbe) > 60 {
+        // SABR no cuenta: es el ultimo recurso y no debe impedir volver a probar los clientes enfriados.
+        if usable.allSatisfy({ $0.name == "SABR" }), !clientCooldowns.isEmpty, Date().timeIntervalSince(lastCooldownProbe) > 60 {
             // Todos los clientes estan enfriados: se prueba una vez por minuto (puede que YouTube ya haya dejado de rechazarnos).
             lastCooldownProbe = Date()
             usable = usableEntries(entries, videoId: videoId, allowVetoed: false, ignoreCooldowns: true, onlyNames: onlyClients)
@@ -544,6 +548,38 @@ actor PlaybackManager {
                 // Sin lista HLS no se vuelve a preguntar en esta cancion (cada pregunta son dos peticiones /player).
                 if !hls.hadManifest { excludeForSong(videoId, client: "HLS") }
                 if lastError == nil { lastError = StreamError.noStreams }
+            case .sabr:
+                let attemptStart = Date()
+                asked += 1
+                do {
+                    let found = try await StreamFallback.resolveSabr(
+                        videoId: videoId,
+                        using: InnerTubeClient.tropShared,
+                        options: request.options,
+                        providers: providers
+                    )
+                    let ms = Int(Date().timeIntervalSince(attemptStart) * 1000)
+                    if let found {
+                        PlaybackReport.record("pedir \(videoId): resuelta con SABR (\(ms) ms) tras \(asked) peticiones /player")
+                        // Con su propio nombre (la libreria pone WEB_REMIX): un fallo de SABR no debe vetar a ese cliente. No se guarda en
+                        // la cache de direcciones: es del proxy del movil.
+                        return Self.named(found, client: "SABR")
+                    }
+                    PlaybackReport.record("SABR: la respuesta de \(videoId) no lo trae (\(ms) ms)")
+                    excludeForSong(videoId, client: "SABR")
+                    if lastError == nil { lastError = StreamError.noStreams }
+                } catch {
+                    let nsError = error as NSError
+                    if error is CancellationError || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) {
+                        throw CancellationError()
+                    }
+                    let ms = Int(Date().timeIntervalSince(attemptStart) * 1000)
+                    PlaybackReport.record("SABR: error \(error.localizedDescription) (\(ms) ms)")
+                    noteClientError("SABR", error: error, videoId: videoId)
+                    // Una vez cada 2 minutos por cancion, para que los reintentos no lo repitan.
+                    excludeForSong(videoId, client: "SABR")
+                    lastError = error
+                }
             case .client(let item):
                 let client = item.client
                 let name = client.clientName
@@ -624,6 +660,31 @@ actor PlaybackManager {
         }
         PlaybackReport.record("pedir \(videoId): ningun cliente sirvio tras \(asked) peticiones /player")
         throw lastError ?? StreamError.allClientsFailed
+    }
+
+    private static func named(_ result: PlaybackResult, client: String) -> PlaybackResult {
+        PlaybackResult(
+            streamUrl: result.streamUrl,
+            itag: result.itag,
+            mimeType: result.mimeType,
+            bitrate: result.bitrate,
+            audioQuality: result.audioQuality,
+            videoId: result.videoId,
+            title: result.title,
+            author: result.author,
+            duration: result.duration,
+            expiresInSeconds: result.expiresInSeconds,
+            clientName: client,
+            musicVideoType: result.musicVideoType,
+            hasVideoContent: result.hasVideoContent,
+            muxedStreamUrl: result.muxedStreamUrl,
+            loudnessDb: result.loudnessDb
+        )
+    }
+
+    /// Lo que SABR tenia en memoria de una cancion anterior se suelta en cuanto suena otra por otro camino.
+    private func releaseSabr() async {
+        await SabrProxy.shared.stop()
     }
 
     /// Un error de entorno no es de la cancion sino de lo que YouTube deja hacer a este cliente desde esta red o sesion: "not a bot", "no
@@ -750,6 +811,7 @@ actor PlaybackManager {
             thumbnailUrl: queueSong?.thumbnailUrl,
             startAt: startAt
         )
+        if result.clientName != "SABR" { await releaseSabr() }
         await publishVideoAvailability(result: result, videoId: videoId, rowType: queueSong?.musicVideoType)
     }
 
@@ -927,7 +989,10 @@ actor PlaybackManager {
 
         let key = resolutionKey(videoId: videoId, forDownload: forDownload)
         if let existing = inflightResolutions[key] {
-            return try await existing.value
+            let joined = try await existing.value
+            // La carga en curso es la del reproductor y ha acabado en SABR: esa direccion (el proxy del movil) es solo para sonar.
+            guard joined.clientName != "SABR" else { throw StreamError.allClientsFailed }
+            return joined
         }
 
         let task = Task { [self] in

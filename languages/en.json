@@ -1064,5 +1064,7 @@
   "Keeps the songs AutoMix already downloads to mix them, so they start instantly next time without using data. Needs AutoMix turned on. The least recently played ones are removed first.": "Keeps the songs AutoMix already downloads to mix them, so they start instantly next time without using data. Needs AutoMix turned on. The least recently played ones are removed first.",
   "%d songs saved (%@)": "%d songs saved (%@)",
   "Correct Rhythm with AI": "Correct Rhythm with AI",
-  "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.": "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are."
+  "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.": "A small model on your iPhone listens to a minute of each new song and fixes the tempo when the usual analysis got it wrong. It uses no data, and songs already analyzed stay as they are.",
+  "Last Resort Playback (SABR)": "Last Resort Playback (SABR)",
+  "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix.": "When YouTube gives no audio any other way, tries the protocol its own website uses before giving up. Only for playing, not for downloads or AutoMix."
 }

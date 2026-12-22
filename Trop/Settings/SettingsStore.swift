@@ -514,6 +514,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(smartCleanupEnabled, forKey: Keys.smartCleanupEnabled) }
     }
 
+    /// Si ningun cliente de YouTube da audio, probar SABR (el protocolo de la web) antes de rendirse.
+    var sabrLastResort: Bool {
+        didSet { Self.defaults.set(sabrLastResort, forKey: Keys.sabrLastResort) }
+    }
+
     /// El analisis de AutoMix corrige con un modelo de pulsos el tempo cuando ha tomado otro.
     var beatModelEnabled: Bool {
         didSet { Self.defaults.set(beatModelEnabled, forKey: Keys.beatModelEnabled) }
@@ -621,6 +626,7 @@ final class SettingsStore {
         static let smartCleanupEnabled = "settings.smartCleanupEnabled"
         static let keepHeardSongs = "settings.keepHeardSongs"
         static let beatModelEnabled = "settings.beatModelEnabled"
+        static let sabrLastResort = "settings.sabrLastResort"
         static let heardSongsLimit = "settings.heardSongsLimit"
         static let syncArtists = "settings.syncArtists"
         static let syncPlaylists = "settings.syncPlaylists"
@@ -717,6 +723,7 @@ final class SettingsStore {
         smartCleanupEnabled = Self.load(Keys.smartCleanupEnabled, default: true)
         keepHeardSongs = Self.load(Keys.keepHeardSongs, default: true)
         beatModelEnabled = Self.load(Keys.beatModelEnabled, default: true)
+        sabrLastResort = Self.load(Keys.sabrLastResort, default: true)
         heardSongsLimit = HeardSongsLimit(rawValue: Self.load(Keys.heardSongsLimit, default: HeardSongsLimit.mb500.rawValue)) ?? .mb500
         let sync = Self.load(Keys.syncLibrary, default: true)
         syncLibrary = sync
