@@ -10,6 +10,7 @@ struct DownloadSettingsView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
     @State private var storageBytes: Int64 = 0
     @State private var trackCount = 0
+    @State private var heard: (songs: Int, bytes: Int) = (0, 0)
 
     private var storageLabel: String {
         ByteCountFormatter.string(fromByteCount: storageBytes, countStyle: .file)
@@ -34,6 +35,41 @@ struct DownloadSettingsView: View {
                 Text("Preferences")
             } footer: {
                 Text("Auto-download saves liked songs for offline playback. Wi-Fi Only blocks downloads on cellular data.")
+            }
+
+            Section {
+                SettingsToggleRow("Keep Heard Songs", icon: "clock.arrow.circlepath", isOn: $settings.keepHeardSongs)
+                if settings.keepHeardSongs {
+                    SettingsPickerRow("Maximum Space", icon: "internaldrive", selection: $settings.heardSongsLimit)
+                    Button(role: .destructive) {
+                        AutoMixAudioCache.clear()
+                        heard = AutoMixAudioCache.stats()
+                    } label: {
+                        Text("Delete Saved Songs")
+                    }
+                    .disabled(heard.songs == 0)
+                }
+            } header: {
+                Text("Heard Songs")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Keeps the songs AutoMix already downloads to mix them, so they start instantly next time without using data. Needs AutoMix turned on. The least recently played ones are removed first.")
+                    if settings.keepHeardSongs {
+                        Text(String(
+                            format: NSLocalizedString("%d songs saved (%@)", comment: ""),
+                            heard.songs, ByteCountFormatter.string(fromByteCount: Int64(heard.bytes), countStyle: .file)
+                        ))
+                    }
+                }
+            }
+            .onChange(of: settings.keepHeardSongs) { _, keeps in
+                // Al apagarlo se libera el espacio en el momento.
+                if !keeps { AutoMixAudioCache.clear() }
+                heard = AutoMixAudioCache.stats()
+            }
+            .onChange(of: settings.heardSongsLimit) { _, _ in
+                AutoMixAudioCache.applyLimit()
+                heard = AutoMixAudioCache.stats()
             }
 
             Section {
@@ -95,5 +131,6 @@ struct DownloadSettingsView: View {
     private func refreshStats() async {
         storageBytes = await downloadManager.totalStorageBytes()
         trackCount = downloadManager.persistedDownloadCount
+        heard = AutoMixAudioCache.stats()
     }
 }

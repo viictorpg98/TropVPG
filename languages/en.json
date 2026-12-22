@@ -1056,5 +1056,11 @@
   "The version, the playback report, the log upload to GitHub and the automatic backup.": "The version, the playback report, the log upload to GitHub and the automatic backup.",
   "Diagnostics": "Diagnostics",
   "Log upload": "Log upload",
-  "Undo": "Undo"
+  "Undo": "Undo",
+  "Keep Heard Songs": "Keep Heard Songs",
+  "Maximum Space": "Maximum Space",
+  "Delete Saved Songs": "Delete Saved Songs",
+  "Heard Songs": "Heard Songs",
+  "Keeps the songs AutoMix already downloads to mix them, so they start instantly next time without using data. Needs AutoMix turned on. The least recently played ones are removed first.": "Keeps the songs AutoMix already downloads to mix them, so they start instantly next time without using data. Needs AutoMix turned on. The least recently played ones are removed first.",
+  "%d songs saved (%@)": "%d songs saved (%@)"
 }

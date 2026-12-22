@@ -741,6 +741,8 @@ final class NowPlaying {
         let recoveryTime = beginRecoveryTime("sonar-network-refresh")
         Task {
             defer { self.endRecoveryTime(recoveryTime) }
+            // Desde la copia guardada no hace falta red: no se corta lo que suena.
+            if await PlaybackManager.shared.isPlayingFromCopy(current) { return }
             await StreamCache.shared.remove(videoId: current)
             _ = try? await PlaybackManager.shared.resolveAndPlay(videoId: current, startAt: resumeAt)
         }

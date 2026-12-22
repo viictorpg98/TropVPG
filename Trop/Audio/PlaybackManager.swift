@@ -96,6 +96,12 @@ actor PlaybackManager {
             )
         }
 
+        // Una cancion ya oida y guardada en el movil (la copia de AutoMix) suena desde ahi, sin esperar a YouTube.
+        playingFromCopy.remove(videoId)
+        if let copy = await AutoMixAudioCache.playable(videoId) {
+            return await playCopy(copy, videoId: videoId, startAt: startAt, onlyIfCurrent: onlyIfCurrent)
+        }
+
         await purgeStaleLongCache(videoId)
         if let cached = await StreamCache.shared.get(videoId: videoId) {
             clientUsed[videoId] = cached.clientName
@@ -155,6 +161,58 @@ actor PlaybackManager {
             }
             throw error
         }
+    }
+
+    /// Canciones que estan sonando desde su copia guardada (para borrarla si no abre).
+    private var playingFromCopy: Set<String> = []
+
+    func isPlayingFromCopy(_ videoId: String) -> Bool {
+        playingFromCopy.contains(videoId)
+    }
+
+    private func playCopy(_ copy: AutoMixAudioCache.Entry, videoId: String, startAt: TimeInterval, onlyIfCurrent: Bool) async -> PlaybackResult {
+        playingFromCopy.insert(videoId)
+        clientUsed.removeValue(forKey: videoId)
+        let song = await queueSong(for: videoId)
+        let format = try? await DatabaseService.shared.fetchOne(FormatEntity.self, key: videoId)
+        let artist = song?.artists.map(\.name).joined(separator: ", ")
+        let result = PlaybackResult(
+            streamUrl: copy.file.absoluteString,
+            itag: format?.itag ?? 0,
+            mimeType: format?.mimeType ?? "audio/mp4",
+            bitrate: format?.bitrate ?? 0,
+            audioQuality: "local",
+            videoId: videoId,
+            title: song?.title,
+            author: artist,
+            duration: Int(copy.duration),
+            expiresInSeconds: Int.max,
+            clientName: "copia",
+            musicVideoType: nil,
+            hasVideoContent: false,
+            muxedStreamUrl: nil,
+            loudnessDb: format?.loudnessDb
+        )
+        // Mientras tanto se puede haber elegido otra cancion.
+        if await isNoLongerChosen(videoId, onlyIfCurrent: onlyIfCurrent) { return result }
+        PlaybackReport.record("reproducir \(videoId): copia guardada en el movil (\(copy.bytes / 1024) KB), sin esperar a YouTube")
+        await PlayerController.shared.play(
+            url: copy.file.absoluteString,
+            title: song?.title,
+            artist: artist,
+            videoId: videoId,
+            duration: copy.duration,
+            artists: song?.artists ?? [],
+            loudnessDb: format?.loudnessDb,
+            thumbnailUrl: song?.thumbnailUrl,
+            startAt: startAt
+        )
+        await publishVideoAvailability(result: result, videoId: videoId, rowType: song?.musicVideoType)
+        // La direccion se pide igual, ya sin prisa: trae el enlace con el que YouTube apunta la cancion en el historial.
+        if await MainActor.run(body: { NetworkMonitor.shared.hasConnection }) {
+            Task { _ = try? await self.resolve(videoId: videoId) }
+        }
+        return result
     }
 
     /// Avisa de que no se ha podido reproducir: antes el fallo solo quedaba en el registro y al pulsar
@@ -720,6 +778,12 @@ actor PlaybackManager {
     }
 
     func noteStreamFailure(videoId: String) async {
+        // Lo que no abrio fue la copia guardada: se borra (si no, cada reintento volveria a ella) y no se culpa a ningun cliente.
+        if playingFromCopy.remove(videoId) != nil {
+            await AutoMixAudioCache.remove(videoId)
+            PlaybackReport.record("copia guardada de \(videoId): no se pudo reproducir, se borra y se pide a YouTube")
+            return
+        }
         if clientUsed[videoId] == nil, let download = downloadClientUsed[videoId] {
             await StreamCache.shared.remove(videoId: videoId)
             excludeForSong(videoId, client: download)

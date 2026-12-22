@@ -11,6 +11,34 @@ protocol SettingsOption: CaseIterable, Hashable, Identifiable, RawRepresentable 
     var displayName: String { get }
 }
 
+/// Espacio maximo de las canciones oidas que se guardan.
+enum HeardSongsLimit: String, CaseIterable, Identifiable, SettingsOption {
+    case mb250
+    case mb500
+    case gb1
+    case gb2
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .mb250: return "250 MB"
+        case .mb500: return "500 MB"
+        case .gb1: return "1 GB"
+        case .gb2: return "2 GB"
+        }
+    }
+
+    var bytes: Int {
+        switch self {
+        case .mb250: return 250 * 1024 * 1024
+        case .mb500: return 500 * 1024 * 1024
+        case .gb1: return 1024 * 1024 * 1024
+        case .gb2: return 2 * 1024 * 1024 * 1024
+        }
+    }
+}
+
 enum ThemeMode: String, CaseIterable, Identifiable, SettingsOption {
     case system
     case light
@@ -486,6 +514,15 @@ final class SettingsStore {
         didSet { Self.defaults.set(smartCleanupEnabled, forKey: Keys.smartCleanupEnabled) }
     }
 
+    /// Conserva en el movil las canciones que AutoMix ya baja para mezclar, y el reproductor suena desde ellas.
+    var keepHeardSongs: Bool {
+        didSet { Self.defaults.set(keepHeardSongs, forKey: Keys.keepHeardSongs) }
+    }
+
+    var heardSongsLimit: HeardSongsLimit {
+        didSet { Self.defaults.set(heardSongsLimit.rawValue, forKey: Keys.heardSongsLimit) }
+    }
+
     // MARK: - Sync
 
     var syncArtists: Bool {
@@ -577,6 +614,8 @@ final class SettingsStore {
         static let offlineMixEnabled = "settings.offlineMixEnabled"
         static let offlineMixSize = "settings.offlineMixSize"
         static let smartCleanupEnabled = "settings.smartCleanupEnabled"
+        static let keepHeardSongs = "settings.keepHeardSongs"
+        static let heardSongsLimit = "settings.heardSongsLimit"
         static let syncArtists = "settings.syncArtists"
         static let syncPlaylists = "settings.syncPlaylists"
         static let syncAlbums = "settings.syncAlbums"
@@ -670,6 +709,8 @@ final class SettingsStore {
         offlineMixEnabled = Self.load(Keys.offlineMixEnabled, default: true)
         offlineMixSize = Self.load(Keys.offlineMixSize, default: 30)
         smartCleanupEnabled = Self.load(Keys.smartCleanupEnabled, default: true)
+        keepHeardSongs = Self.load(Keys.keepHeardSongs, default: true)
+        heardSongsLimit = HeardSongsLimit(rawValue: Self.load(Keys.heardSongsLimit, default: HeardSongsLimit.mb500.rawValue)) ?? .mb500
         let sync = Self.load(Keys.syncLibrary, default: true)
         syncLibrary = sync
         syncArtists = sync
