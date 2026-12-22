@@ -930,7 +930,8 @@ final class NowPlaying {
         Task {
             do {
                 let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
-                let songs = radio.songs
+                // La radio empieza por la propia cancion: sin quitarla, la que acaba de sonar se repetia.
+                let songs = radio.songs.filter { $0.videoId != videoId }
                 guard !songs.isEmpty else {
                     isPlaying = false
                     return

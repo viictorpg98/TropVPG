@@ -148,11 +148,12 @@ extension TropLibraryStore {
     }
 
     func unmarkStaleLikedSongs(excluding ids: Set<String>, graceCutoff: Date) async throws {
+        // Si la lista de "me gusta" de YouTube llega vacia (respuesta rara, sesion caducada...), no se toca nada: si no, se quitarian
+        // todos los "me gusta" guardados en el movil.
+        guard !ids.isEmpty else { return }
         try await db.write { db in
             var sql = "SELECT id FROM song WHERE liked = 1"
-            if !ids.isEmpty {
-                sql += " AND id NOT IN (\(DatabaseService.placeholders(count: ids.count)))"
-            }
+            sql += " AND id NOT IN (\(DatabaseService.placeholders(count: ids.count)))"
             sql += " AND modify_date < ?"
             let staleIds = try String.fetchAll(
                 db,
