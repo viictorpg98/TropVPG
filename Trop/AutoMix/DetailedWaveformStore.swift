@@ -36,7 +36,7 @@ final class DetailedWaveformStore {
         guard !loading.contains(videoId), !TrackAnalysisStore.shared.isLong(videoId) else { return false }
         loading.insert(videoId)
         defer { loading.remove(videoId) }
-        guard let source = await AutoMixSource.source(for: videoId) else { return false }
+        guard let source = await AutoMixSource.source(for: videoId, urgent: true) else { return false }
         let url = source.url
         let buckets = Self.buckets
         let result = await Task.detached(priority: .utility) {

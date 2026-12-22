@@ -52,6 +52,8 @@ final class DownloadManager: ObservableObject {
     private var cancelledDownloadIds: Set<String> = []
     private var lastReportedProgress: [String: Double] = [:]
     private var activeFFmpegSessions: [String: FFmpegSession] = [:]
+    /// Las bajadas a trozos en marcha (para poder cancelarlas).
+    private var activeTransfers: [String: Task<Int, Error>] = [:]
     private var activeSlots = 0
     private var slotWaiters: [CheckedContinuation<Void, Never>] = []
     /// Descargas en cola o en curso, guardadas en disco: si la app se cierra a medias, al abrirla se retoman.
@@ -403,7 +405,8 @@ extension DownloadManager {
             try await downloadToFile(
                 from: url,
                 to: tempDownload,
-                videoId: videoId
+                videoId: videoId,
+                allowsCellular: !(SettingsStore.shared.wifiOnlyDownloads || fromOfflineMix)
             )
             let dlElapsed = CFAbsoluteTimeGetCurrent() - dlStart
             let dlSize = (try? tempDownload.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -702,6 +705,11 @@ extension DownloadManager {
             session.cancel()
         }
         activeFFmpegSessions.removeAll()
+        for (videoId, transfer) in activeTransfers {
+            cancelledDownloadIds.insert(videoId)
+            transfer.cancel()
+        }
+        activeTransfers.removeAll()
     }
 
     private func setProgress(_ fraction: Double, for videoId: String) {
@@ -730,9 +738,40 @@ extension DownloadManager {
         }.value
     }
 
-    // MARK: - File Transfer (ffmpeg)
+    // MARK: - File Transfer
 
+    /// A trozos; con FFmpeg solo si es una lista HLS o si YouTube no deja pedir los trozos.
     private func downloadToFile(
+        from url: URL,
+        to destination: URL,
+        videoId: String,
+        allowsCellular: Bool
+    ) async throws {
+        if !ChunkedDownload.isPlaylist(url) {
+            let transfer = Task { () async throws -> Int in
+                try await ChunkedDownload.fetch(url, to: destination, label: "descarga \(videoId)", allowsCellular: allowsCellular) { [weak self] fraction in
+                    await self?.noteTransferProgress(fraction, for: videoId)
+                }
+            }
+            activeTransfers[videoId] = transfer
+            defer { activeTransfers[videoId] = nil }
+            do {
+                _ = try await transfer.value
+                return
+            } catch ChunkedDownload.Failure.rejected(_, _) {
+                if cancelledDownloadIds.contains(videoId) { throw CancellationError() }
+                try? fileManager.removeItem(at: destination)
+            }
+        }
+        try await downloadWithFFmpeg(from: url, to: destination, videoId: videoId)
+    }
+
+    private func noteTransferProgress(_ fraction: Double, for videoId: String) {
+        guard !cancelledDownloadIds.contains(videoId) else { return }
+        setProgress(0.05 + 0.80 * fraction, for: videoId)
+    }
+
+    private func downloadWithFFmpeg(
         from url: URL,
         to destination: URL,
         videoId: String
@@ -832,6 +871,7 @@ extension DownloadManager {
         if let session = activeFFmpegSessions.removeValue(forKey: videoId) {
             session.cancel()
         }
+        activeTransfers.removeValue(forKey: videoId)?.cancel()
         lastReportedProgress.removeValue(forKey: videoId)
         downloads[videoId] = .notStarted
         tracksById.removeValue(forKey: videoId)

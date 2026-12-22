@@ -15,6 +15,8 @@ enum AutoMixSource {
         let isLocal: Bool
         /// Cuanto dura, en segundos, si se sabe (la respuesta de YouTube o el propio archivo).
         var duration: TimeInterval?
+        /// La direccion de internet por la que mpv puede seguir sonando (`url` puede ser la copia temporal).
+        let streamURL: URL
     }
 
     /// Se puede decodificar una cancion en streaming: hay red y, si no es Wi-Fi, el usuario ha permitido los datos moviles.
@@ -43,6 +45,7 @@ enum AutoMixSource {
 
     /// El analisis o la preparacion de una mezcla no pudo leer esta cancion en streaming.
     static func noteReadFailure(videoId: String) {
+        AutoMixAudioCache.remove(videoId)
         // La direccion que no se pudo leer (403) no se guarda para reproducir: si no, la cancion la usaba al llegar su turno y fallaba al cargar con la radio hablando
         // (informe 250: la misma direccion con 403 en el analisis a los 1970 s y en la reproduccion a los 2617 s).
         Task { await StreamCache.shared.remove(videoId: videoId) }
@@ -68,31 +71,64 @@ enum AutoMixSource {
         return !alreadyTrying && !alreadyTried
     }
 
-    static func source(for videoId: String) async -> Source? {
+    /// `urgent`: alguien espera (preparar una mezcla, el editor): la copia se baja sin ceder el turno.
+    static func source(for videoId: String, urgent: Bool = false) async -> Source? {
         if let local = await DownloadManager.shared.localURL(for: videoId) {
             let seconds = (try? await AVURLAsset(url: local).load(.duration))?.seconds
-            return Source(url: local, isLocal: true, duration: seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
+            return Source(url: local, isLocal: true, duration: seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }, streamURL: local)
         }
         guard streamingAllowed else { return nil }
+        // Ya esta copiada: no se vuelve a pedir nada a YouTube. Hasta 7,5 min mpv no usa la direccion despues de la mezcla (va entera en el archivo).
+        if let entry = AutoMixAudioCache.entry(videoId), entry.duration <= MixRenderer.maxRestSeconds - 30 {
+            return Source(url: entry.file, isLocal: false, duration: entry.duration, streamURL: entry.streamURL)
+        }
         if let until = unresolvedUntil[videoId], until > Date() { return nil }
         let wantsDownloadAddress = useDownloadAddress.contains(videoId)
         if wantsDownloadAddress, let cached = downloadAddressCache[videoId],
            Date().timeIntervalSince(cached.date) < downloadAddressLifetime {
-            return cached.source
+            return await withLocalCopy(cached.source, videoId: videoId, urgent: urgent)
         }
         guard let result = try? await PlaybackManager.shared.resolve(videoId: videoId, forDownload: wantsDownloadAddress),
               let url = URL(string: result.streamUrl) else {
+            // Sin direccion nueva, la copia bajada hace poco sirve igual para analizar y mezclar.
+            if let entry = AutoMixAudioCache.entry(videoId), Date().timeIntervalSince(entry.saved) < downloadAddressLifetime {
+                return Source(url: entry.file, isLocal: false, duration: entry.duration, streamURL: entry.streamURL)
+            }
             unresolvedUntil[videoId] = Date().addingTimeInterval(unresolvedPause)
             PlaybackReport.record("automix: \(videoId) sin direccion para la mezcla; no se vuelve a pedir en \(Int(unresolvedPause)) s")
             return nil
         }
         unresolvedUntil[videoId] = nil
-        let source = Source(url: url, isLocal: false, duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil })
+        let source = Source(url: url, isLocal: false, duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil }, streamURL: url)
         if wantsDownloadAddress {
             PlaybackReport.record("automix: \(videoId) direccion de descarga obtenida, se intenta leer con ella")
             downloadAddressCache[videoId] = (source, Date())
         }
-        return source
+        return await withLocalCopy(source, videoId: videoId, urgent: urgent)
+    }
+
+    /// Baja la cancion a trozos y devuelve la copia para que FFmpeg la lea del telefono. Sigue `isLocal == false`: un fallo al leerla no
+    /// descarta la cancion para siempre. Las largas (o de duracion desconocida) se quedan en streaming: FFmpeg lee solo lo que necesita.
+    private static func withLocalCopy(_ remote: Source, videoId: String, urgent: Bool) async -> Source? {
+        guard let duration = remote.duration, duration <= TrackAnalysisStore.longSeconds,
+              !ChunkedDownload.isPlaylist(remote.url) else { return remote }
+        let alreadyCopied = AutoMixAudioCache.entry(videoId) != nil
+        switch await AutoMixAudioCache.fetch(videoId: videoId, url: remote.url, duration: duration, urgent: urgent) {
+        case .file(let file):
+            // Los trozos no prueban que mpv pueda leer la direccion de corrido: si no puede, no se deja guardada para reproducir.
+            if !alreadyCopied, await ChunkedDownload.openEndedStatus(remote.url) == 403 {
+                PlaybackReport.record("automix: \(videoId) bajada a trozos, pero la lectura seguida da 403: la direccion no se guarda para reproducir")
+                await StreamCache.shared.remove(videoId: videoId)
+                // Las de mas de 7,5 min siguen por internet despues de la mezcla: sin una direccion que sirva, como antes.
+                if duration > MixRenderer.maxRestSeconds - 30 { return remote }
+            }
+            return Source(url: file, isLocal: false, duration: duration, streamURL: remote.streamURL)
+        case .useStream:
+            return remote
+        case .failed:
+            unresolvedUntil[videoId] = Date().addingTimeInterval(unresolvedPause)
+            return nil
+        }
     }
 
     nonisolated static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" +

@@ -102,8 +102,8 @@ final class MixPreviewPlayer {
     }
 
     private func run(outgoingId: String, incomingId: String, plan: TransitionPlan, generation mine: Int) async {
-        guard let outSource = await AutoMixSource.source(for: outgoingId),
-              let inSource = await AutoMixSource.source(for: incomingId) else {
+        guard let outSource = await AutoMixSource.source(for: outgoingId, urgent: true),
+              let inSource = await AutoMixSource.source(for: incomingId, urgent: true) else {
             fail(generation: mine)
             return
         }

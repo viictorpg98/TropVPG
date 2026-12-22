@@ -200,8 +200,8 @@ final class AutoMixEngine {
         preparingKey = key
         Task { [weak self] in
             defer { self?.preparingKey = nil }
-            guard let outSource = await AutoMixSource.source(for: outId),
-                  let inSource = await AutoMixSource.source(for: inId) else {
+            guard let outSource = await AutoMixSource.source(for: outId, urgent: true),
+                  let inSource = await AutoMixSource.source(for: inId, urgent: true) else {
                 // Sin direccion de alguna de las dos: una mezcla pedida a mano no se queda "preparando" para siempre.
                 if self?.manualMix == true { self?.abortManual("Can't mix right now.") }
                 return
@@ -267,7 +267,7 @@ final class AutoMixEngine {
             if self.prepared?.key != key, self.phase == .idle {
                 self.prepared = Prepared(
                     key: key, outId: outId, inId: inId, plan: plan, mixURL: rendered.url,
-                    outgoingURL: outURL, incomingURL: inURL, cutAt: cutAt,
+                    outgoingURL: outURL, incomingURL: inSource.streamURL, cutAt: cutAt,
                     resumeAt: rendered.mixEndsAt + rendered.extra, mixEndsAt: rendered.mixEndsAt
                 )
                 PlaybackReport.record(String(
