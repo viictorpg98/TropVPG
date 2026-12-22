@@ -1,0 +1,67 @@
+//
+//  LyricsModel.swift
+//  Trop
+//
+//  Una letra: lineas y, cuando se conocen, el momento en que se canta cada palabra.
+//
+
+import Foundation
+
+/// Una palabra cantada, en segundos de la cancion.
+struct LyricWord: Equatable, Sendable, Codable {
+    var text: String
+    var start: TimeInterval
+    var end: TimeInterval
+}
+
+struct LyricLine: Identifiable, Equatable, Sendable, Codable {
+    let id = UUID()
+    var text: String
+    var startTime: TimeInterval?
+    /// Vacio si la fuente solo da el momento de la linea.
+    var words: [LyricWord] = []
+    /// Cuando termina de cantarse, si se sabe.
+    var endTime: TimeInterval?
+    /// Coros que acompañan a la linea (se ven debajo, mas pequeños).
+    var backing: [LyricWord] = []
+    /// La canta la segunda voz de un duo: va al otro lado.
+    var oppositeSide: Bool = false
+
+    static let placeholder = LyricLine(text: "♪", startTime: nil)
+
+    private enum CodingKeys: String, CodingKey {
+        case text, startTime, words, endTime, backing, oppositeSide
+    }
+
+    /// Lineas en blanco o solo con notas: marcan un tramo instrumental.
+    var isInstrumentalMarker: Bool {
+        text.trimmingCharacters(in: CharacterSet(charactersIn: "♪*· ")).isEmpty
+    }
+
+    /// El ultimo momento del que hay noticia (para saber si la letra encaja con la duracion).
+    var lastMoment: TimeInterval? {
+        words.last?.end ?? endTime ?? startTime
+    }
+}
+
+/// La letra de una cancion con lo que se sabe de ella.
+struct LyricsDocument: Equatable, Sendable, Codable {
+    var lines: [LyricLine]
+    var provider: String?
+    /// Ya se pregunto a todas las fuentes por los tiempos palabra a palabra.
+    var searchedWords: Bool = false
+    /// Ya se intento calcular los tiempos en el telefono.
+    var alignmentTried: Bool = false
+    var alignedOnDevice: Bool = false
+    /// Si sale de una letra puesta a mano, el texto del que salio (si cambia, ya no vale).
+    var manualText: String?
+
+    var hasWords: Bool { lines.contains { !$0.words.isEmpty } }
+    var isSynced: Bool { lines.contains { $0.startTime != nil } }
+    /// 3 palabra a palabra, 2 linea a linea, 1 sin tiempos, 0 vacia.
+    var quality: Int {
+        if lines.isEmpty { return 0 }
+        if hasWords { return 3 }
+        return isSynced ? 2 : 1
+    }
+}

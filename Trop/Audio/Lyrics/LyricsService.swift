@@ -7,14 +7,6 @@
 
 import Foundation
 
-struct LyricLine: Identifiable, Equatable, Sendable {
-    let id = UUID()
-    let text: String
-    let startTime: TimeInterval?
-
-    static let placeholder = LyricLine(text: "♪", startTime: nil)
-}
-
 @MainActor
 @Observable
 final class LyricsState {

@@ -15,6 +15,8 @@ struct LyricsQuery: Sendable {
     let duration: TimeInterval
     /// El video de YouTube de la cancion, si se conoce: los proveedores que buscan por identificador lo usan (no adivinan por texto).
     var videoId: String? = nil
+    /// El titulo tal como viene, con sus "(Remix)", "(Live)"... para no coger la letra cronometrada de otra version.
+    var rawTitle: String = ""
 
     var durationSeconds: Int { Int(duration) }
 }
@@ -50,6 +52,7 @@ enum LyricsParsing {
 
         let end = match.range.location + match.range.length
         let text = String(line[line.index(line.startIndex, offsetBy: end)...])
+            .replacingOccurrences(of: #"<\d{1,3}:\d{2}([.:]\d{1,3})?>"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
         return (time, text)
     }
@@ -65,6 +68,10 @@ enum LyricsParsing {
 
     /// Parses stored lyrics text — LRC if timestamped, otherwise plain lines.
     static func parseStoredText(_ raw: String) -> [LyricLine] {
+        if EnhancedLrc.looksEnhanced(raw) {
+            let enhanced = EnhancedLrc.parse(raw)
+            if !enhanced.isEmpty { return enhanced }
+        }
         let lrc = parseLrc(raw)
         if !lrc.isEmpty { return lrc }
         return raw
@@ -75,14 +82,15 @@ enum LyricsParsing {
     }
 
     /// Serializes lines back to LRC/plain text for storage and editing.
-    static func serializeLines(_ lines: [LyricLine]) -> String {
+    /// Con `words`, cada palabra lleva su marca (y una final con el momento en que acaba la ultima).
+    static func serializeLines(_ lines: [LyricLine], words: Bool = false) -> String {
         let synced = lines.contains { $0.startTime != nil }
         return lines.map { line in
             guard synced, let t = line.startTime else { return line.text }
-            let minutes = Int(t) / 60
-            let seconds = Int(t) % 60
-            let centis = Int((t - floor(t)) * 100)
-            return String(format: "[%02d:%02d.%02d]", minutes, seconds, centis) + line.text
+            let stamp = "[\(EnhancedLrc.stamp(t))]"
+            guard words, let last = line.words.last else { return stamp + line.text }
+            let timed = line.words.map { "<\(EnhancedLrc.stamp($0.start))>\($0.text)" }.joined(separator: " ")
+            return stamp + timed + " <\(EnhancedLrc.stamp(last.end))>"
         }
         .joined(separator: "\n")
     }

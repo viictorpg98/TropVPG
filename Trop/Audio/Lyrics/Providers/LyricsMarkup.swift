@@ -2,64 +2,20 @@
 //  LyricsMarkup.swift
 //  Trop
 //
-//  Lector pequeno del TTML que devuelven BetterLyrics, Unison y lrc.red (adaptado del Trop original): solo se queda con lo que la vista de letras
-//  necesita, una linea por cada <p> con su hora de inicio. Si el texto no es TTML se lee como LRC o como texto plano.
+//  Lo que devuelven las fuentes puede ser TTML, LRC (con o sin marcas por palabra) o texto plano: aqui se decide y se lee.
 //
 
 import Foundation
 
 enum LyricsMarkup {
-    static func parse(_ raw: String) -> [LyricLine] {
-        let pattern = #"(?is)<p\b([^>]*)>(.*?)</p>"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let range = NSRange(raw.startIndex..., in: raw)
-        return regex.matches(in: raw, range: range).compactMap { match -> LyricLine? in
-            guard let attributesRange = Range(match.range(at: 1), in: raw),
-                  let textRange = Range(match.range(at: 2), in: raw) else { return nil }
-            let attributes = String(raw[attributesRange])
-            let text = stripTags(String(raw[textRange])).decodingHTMLEntities().trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return nil }
-            return LyricLine(text: text, startTime: attribute("begin", in: attributes).flatMap(parseTime))
-        }
-    }
-
     static func parseAny(_ raw: String) -> [LyricLine] {
         let looksLikeTTML = raw.range(of: "<tt", options: .caseInsensitive) != nil
             || raw.range(of: "<p", options: .caseInsensitive) != nil
         if looksLikeTTML {
-            let ttml = parse(raw)
+            let ttml = TtmlLyrics.parse(raw)
             if !ttml.isEmpty { return ttml }
         }
         return LyricsParsing.parseStoredText(raw)
-    }
-
-    private static func attribute(_ name: String, in attributes: String) -> String? {
-        let pattern = "(?i)\\b" + name + "\\s*=\\s*[\"']([^\"']+)[\"']"
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: attributes, range: NSRange(attributes.startIndex..., in: attributes)),
-              let valueRange = Range(match.range(at: 1), in: attributes) else { return nil }
-        return String(attributes[valueRange])
-    }
-
-    private static func parseTime(_ value: String) -> TimeInterval? {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.hasSuffix("ms") { return Double(value.dropLast(2)).map { $0 / 1000 } }
-        if value.hasSuffix("s") { return Double(value.dropLast()) }
-        let pieces = value.split(separator: ":")
-        switch pieces.count {
-        case 3:
-            guard let hours = Double(pieces[0]), let minutes = Double(pieces[1]), let seconds = Double(pieces[2]) else { return nil }
-            return hours * 3600 + minutes * 60 + seconds
-        case 2:
-            guard let minutes = Double(pieces[0]), let seconds = Double(pieces[1]) else { return nil }
-            return minutes * 60 + seconds
-        default:
-            return Double(value)
-        }
-    }
-
-    private static func stripTags(_ value: String) -> String {
-        value.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
     }
 }
 
@@ -85,6 +41,56 @@ enum LyricsMatching {
         let wantedWords = Set(a.split(separator: " ").map(String.init))
         let foundWords = Set(b.split(separator: " ").map(String.init))
         return !wantedWords.isDisjoint(with: foundWords.filter { $0.count > 2 })
+    }
+
+    private static let versionWords: Set<String> = [
+        "live", "remix", "remixed", "mix", "acoustic", "unplugged", "instrumental", "karaoke", "cappella", "acapella", "demo",
+        "edit", "cover", "sped", "slowed", "reverb", "nightcore", "lofi", "extended", "mashup"
+    ]
+
+    /// Las palabras que dicen que es otra version (entre parentesis, corchetes o detras de un guion).
+    static func versionTags(_ title: String) -> Set<String> {
+        var extras: [String] = []
+        if let regex = try? NSRegularExpression(pattern: #"[\(\[][^\)\]]*[\)\]]"#) {
+            for match in regex.matches(in: title, range: NSRange(title.startIndex..., in: title)) {
+                if let range = Range(match.range, in: title) { extras.append(String(title[range])) }
+            }
+        }
+        if let dash = title.range(of: " - ") { extras.append(String(title[dash.upperBound...])) }
+        let words = extras.joined(separator: " ").lowercased()
+            .split { !$0.isLetter }.map(String.init)
+        return Set(words).intersection(versionWords)
+    }
+
+    /// El candidato de una busqueda por texto es la misma grabacion: mismo titulo, artista, version y (casi) la misma duracion.
+    static func sameRecording(_ query: LyricsQuery, title: String, artist: String, duration: Double, tolerance: Double) -> Bool {
+        guard titleMatches(query.title, title), artistMatches(query.artist, artist) else { return false }
+        let wanted = versionTags(query.rawTitle.isEmpty ? query.title : query.rawTitle)
+        guard wanted == versionTags(title) else { return false }
+        guard query.durationSeconds > 0, duration > 0 else { return true }
+        return abs(Double(query.durationSeconds) - duration) <= tolerance
+    }
+
+    /// La letra cabe en la cancion: no se pasa del final ni se queda a mucho menos de la mitad.
+    static func plausible(_ lines: [LyricLine], duration: TimeInterval) -> Bool {
+        guard duration >= 60, lines.count >= 3, let end = lines.compactMap(\.lastMoment).max(), end > 0 else { return true }
+        if end > duration + 20 { return false }
+        return !(end < duration * 0.5 && duration - end > 90)
+    }
+
+    /// Dos letras dicen lo mismo (para no cambiar la buena por la cronometrada de otra cancion).
+    static func agree(_ reference: [LyricLine], _ other: [LyricLine]) -> Bool {
+        func tokens(_ lines: [LyricLine]) -> Set<String> {
+            let text = lines.map(\.text).joined(separator: " ")
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+            return Set(text.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        }
+        let a = tokens(reference), b = tokens(other)
+        let smaller = min(a.count, b.count)
+        // Con muy poco texto no se puede juzgar.
+        guard smaller >= 12 else { return true }
+        let shared = a.intersection(b).count
+        return Double(shared) / Double(a.union(b).count) >= 0.45 && Double(shared) / Double(smaller) >= 0.7
     }
 
     /// Sin duracion conocida (0) se acepta; si hay, se admite hasta 6 segundos de diferencia.
