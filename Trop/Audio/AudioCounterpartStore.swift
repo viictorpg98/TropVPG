@@ -28,7 +28,8 @@ final class AudioCounterpartStore {
     static let shared = AudioCounterpartStore()
 
     private static let foundKey = "audioCounterpart.found.v3"
-    private static let noneKey = "audioCounterpart.none.v3"
+    /// v4: lo anterior se busco con la sesion, que escondia las canciones: se vuelve a mirar.
+    private static let noneKey = "audioCounterpart.none.v4"
 
     /// Identificador del video -> su version de audio.
     private(set) var found: [String: AudioVersion]
@@ -325,7 +326,7 @@ final class AudioCounterpartStore {
             return .absent("sin titulo o artista")
         }
         let wanted = AnimatedArtworkService.Wanted(titles: titleKeys, artists: artists, album: nil)
-        guard let json = try? await InnerTubeClient.tropShared.search(query: "\(firstArtist) \(queryTitle)", params: nil, client: .webRemix) else {
+        guard let json = try? await MusicSearch.shared.raw(query: "\(firstArtist) \(queryTitle)") else {
             return .failed
         }
         var songs = 0

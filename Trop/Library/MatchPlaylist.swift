@@ -157,7 +157,7 @@ enum MatchResolver {
         let wantedId = youtubeId(entry.sourceId)
         let query = [firstArtist(entry.artist), entry.title].filter { !$0.isEmpty }.joined(separator: " ")
         if !query.isEmpty,
-           let json = try? await InnerTubeClient.tropShared.search(query: query, params: nil, client: .webRemix) {
+           let json = try? await MusicSearch.shared.raw(query: query) {
             var candidates: [SongItem] = []
             for section in SearchParser.parseSearchResults(from: json) {
                 for item in section.items {

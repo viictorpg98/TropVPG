@@ -432,7 +432,7 @@ enum RadioPlanner {
         let json = try await Gemini.text(system: recipeSystem, prompt: prompt, temperature: 0.7, timeout: level == "low" ? 20 : 35, model: RadioSettings.humorModel, thinking: level)
         guard let data = json.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw Gemini.Failure(code: 0, message: "la receta no era JSON")
+            throw Gemini.Failure(code: 0, message: "la receta no era JSON (acaba en: \(json.suffix(160)))")
         }
         func strings(_ key: String) -> [String] {
             (object[key] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
@@ -609,12 +609,12 @@ enum RadioPlanner {
         var failed = false
     }
 
-    /// Busca una cancion concreta: en "Canciones" (con `params`) o en todo (sin el), con la tarjeta de mejor resultado incluida. Directo contra InnerTube:
+    /// Busca una cancion concreta: en "Canciones" (con `params`) o en todo (sin el), con la tarjeta de mejor resultado incluida. Directo, sin pasar por `SearchService`:
     /// `SearchService` cancela la busqueda anterior, y si abrias Buscar mientras se preparaba la radio se perdian canciones.
     private static func searchCatalog(_ query: String, params: String?) async -> CatalogResult {
         let raw: [String: Any]
         do {
-            raw = try await InnerTubeClient.tropShared.search(query: query, params: params, client: .webRemix)
+            raw = try await MusicSearch.shared.raw(query: query, params: params)
         } catch {
             return CatalogResult(shape: "error: \(error.localizedDescription)", failed: true)
         }
@@ -638,7 +638,7 @@ enum RadioPlanner {
             all = everything.filter { !$0.isMusicVideo } + everything.filter { $0.isMusicVideo }
         }
         var seen = Set<String>()
-        result.songs = Array(all.filter { seen.insert($0.videoId).inserted }.prefix(params != nil ? 10 : 20))
+        result.songs = Array(all.filter { seen.insert($0.videoId).inserted }.prefix(20))
         return result
     }
 

@@ -54,7 +54,7 @@ enum SearchSuggestionService {
     /// El "mejor resultado" que YouTube Music da para lo escrito, sea cancion, artista, album o lista. Si es una cancion se usa la de la seccion Songs (la tarjeta no trae
     /// el artista). Sin tarjeta, la primera cancion.
     static func topItem(for query: String) async -> YTItem? {
-        guard let json = try? await InnerTubeClient.tropShared.search(query: query, params: nil, client: .webRemix) else { return nil }
+        guard let json = try? await MusicSearch.shared.raw(query: query) else { return nil }
         let songs = SearchParser.parseSearchResults(from: json)
             .filter { $0.title == "Songs" }
             .flatMap(\.items)

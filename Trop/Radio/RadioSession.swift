@@ -281,10 +281,13 @@ final class RadioSession {
         let recipeStarted = Date()
         // Si Gemini no responde a la primera (timeout de 8 s o error), se reintenta una vez.
         let recipeTask = Task { () async -> RadioRecipe? in
-            if let first = try? await RadioPlanner.recipe(for: spoken, taste: taste.text, level: startSong == nil ? "medium" : "low") { return first }
-            if Task.isCancelled { return nil }
-            self.report("receta: primer intento sin respuesta; se reintenta una vez")
-            return try? await RadioPlanner.recipe(for: spoken, taste: taste.text, level: startSong == nil ? "medium" : "low")
+            do {
+                return try await RadioPlanner.recipe(for: spoken, taste: taste.text, level: startSong == nil ? "medium" : "low")
+            } catch {
+                if Task.isCancelled { return nil }
+                self.report("receta: primer intento fallido (\(error.localizedDescription)); se reintenta una vez")
+                return try? await RadioPlanner.recipe(for: spoken, taste: taste.text, level: startSong == nil ? "medium" : "low")
+            }
         }
         let fillerTask = Task { await self.playFiller() }
         let recipe = await SonarMix.withTimeout(seconds: 50) { () async -> RadioRecipe? in await recipeTask.value }

@@ -222,6 +222,22 @@ final class DiagLog: @unchecked Sendable {
         }
     }
 
+    /// Una peticion hecha sin SwiftyTube (la busqueda sin sesion): cuenta en las estadisticas y en el registro como las demas.
+    static func request(_ label: String, status: Int, ms: Int, bytes: Int) {
+        guard isEnabled else { return }
+        let failed = !(200 ..< 300).contains(status)
+        shared.lock.lock()
+        var stat = shared.endpoints[label, default: EndpointStat()]
+        stat.count += 1
+        stat.totalMs += ms
+        stat.maxMs = max(stat.maxMs, ms)
+        stat.bytes += bytes
+        if failed { stat.errors += 1 }
+        shared.endpoints[label] = stat
+        shared.lock.unlock()
+        shared.add("red", "\(label) \(status) \(ms) ms \(bytes / 1024) KB", important: failed || ms > 1500)
+    }
+
     private static func value(of key: String, in text: String) -> String? {
         guard let range = text.range(of: key) else { return nil }
         return String(text[range.upperBound...].prefix { !$0.isWhitespace })
