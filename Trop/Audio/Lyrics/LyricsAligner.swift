@@ -129,10 +129,10 @@ enum LyricsAligner {
 
         // La cancion entera de una vez, ya a la frecuencia del reconocimiento.
         let rate = Int(format.sampleRate)
-        let samples = await Task.detached(priority: .utility) {
+        let decoded = await Task.detached(priority: .utility) {
             TrackAnalysisStore.decodePCM(url, isLocal: true, start: 0, length: nil, timeout: 90, rate: rate)
         }.value
-        guard let samples, samples.count > rate else { return nil }
+        guard let samples = decoded, samples.count > rate else { return nil }
 
         let context = AnalysisContext()
         let vocabulary = Set(lyrics.flatMap { $0.text.split(whereSeparator: \.isWhitespace) }
@@ -158,11 +158,15 @@ enum LyricsAligner {
             }
             return words
         }
-        let analysis = Task { try await analyzer.start(inputSequence: stream) }
-        defer {
-            input.finish()
-            analysis.cancel()
+        // `start` devuelve en cuanto el reconocimiento ha cogido el audio y sigue por su cuenta.
+        do {
+            try await analyzer.start(inputSequence: stream)
+        } catch {
+            DiagLog.event("letra", "alineado: el reconocimiento no arranca (\(error.localizedDescription))")
+            consumer.cancel()
+            return nil
         }
+        defer { input.finish() }
 
         let chunk = rate * 8
         var position = 0
@@ -182,20 +186,24 @@ enum LyricsAligner {
         }
         input.finish()
         // Si se cambia de cancion mientras transcribe, se corta.
-        await withTaskCancellationHandler {
+        let finished: Bool = await withTaskCancellationHandler {
             do {
                 try await analyzer.finalizeAndFinishThroughEndOfInput()
+                return true
             } catch {
                 DiagLog.event("letra", "alineado: el reconocimiento termino antes de tiempo (\(error.localizedDescription))")
+                return false
             }
         } onCancel: {
             Task { await analyzer.cancelAndFinishNow() }
         }
-        if Task.isCancelled {
+        guard finished, !Task.isCancelled else {
             consumer.cancel()
             return nil
         }
-        return try? await consumer.value
+        // Sin una sola palabra oida no se da por probado: se volvera a intentar.
+        let heard = try? await consumer.value
+        return heard?.isEmpty == false ? heard : nil
     }
 
     /// Un trozo del audio en el formato que pide el reconocimiento.

@@ -100,11 +100,11 @@ actor LyricsService {
             return LyricsDocument(lines: hit.lines, provider: hit.providerName)
         }
         inFlight[videoId] = flight
-        let document = await flight.value
+        let found = await flight.value
         inFlight.removeValue(forKey: videoId)
         // Only cache successful lookups — empty results should be retried later
         // since lyrics can be matched/published after playback starts.
-        guard let document else {
+        guard let document = found else {
             await updateAvailability(videoId: videoId, available: false)
             throw LyricsError.notFound
         }
@@ -146,7 +146,8 @@ actor LyricsService {
             await updateAvailability(videoId: videoId, available: false)
             return
         }
-        document.searchedWords = true
+        // Sin ninguna respuesta (poca cobertura) se volvera a buscar otra vez.
+        document.searchedWords = hit != nil
         remember(videoId, document)
         await updateAvailability(videoId: videoId, available: true)
         await publish(document)

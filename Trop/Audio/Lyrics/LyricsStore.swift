@@ -19,7 +19,10 @@ final class LyricsStore {
     private(set) var document: LyricsDocument?
     /// Calculando en el telefono los tiempos de cada palabra.
     private(set) var isAligning = false
-    private var isLoading = false
+    private var isBusy = false
+    private var generation = 0
+    /// Ahora no se pudo calcular (sin audio o sin modelo): no se insiste con esta cancion mientras sea la que suena.
+    private var unavailableId: String?
     private var task: Task<Void, Never>?
 
     private init() {}
@@ -31,8 +34,17 @@ final class LyricsStore {
     }
 
     func show(_ id: String?) {
-        if id == videoId, isLoading || isAligning || document != nil { return }
-        restart(id)
+        guard id == videoId else {
+            restart(id)
+            return
+        }
+        if isBusy { return }
+        if let id, document != nil {
+            // La letra ya esta: puede faltar calcular los tiempos (si llego con la app en segundo plano).
+            run { await LyricsStore.shared.alignIfNeeded(id) }
+        } else {
+            restart(id)
+        }
     }
 
     func reload(_ id: String) {
@@ -42,21 +54,30 @@ final class LyricsStore {
 
     private func restart(_ id: String?) {
         task?.cancel()
+        task = nil
+        isBusy = false
         videoId = id
         document = nil
         isAligning = false
-        isLoading = id != nil
-        guard let id else {
-            task = nil
-            return
-        }
-        task = Task { [weak self] in
+        unavailableId = nil
+        guard let id else { return }
+        run {
             await LyricsService.shared.load(videoId: id) { document in
                 await LyricsStore.shared.apply(document, for: id)
             }
             guard !Task.isCancelled else { return }
-            self?.isLoading = false
-            await self?.alignIfNeeded(id)
+            await LyricsStore.shared.alignIfNeeded(id)
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async -> Void) {
+        task?.cancel()
+        generation += 1
+        let mine = generation
+        isBusy = true
+        task = Task {
+            await work()
+            if LyricsStore.shared.generation == mine { LyricsStore.shared.isBusy = false }
         }
     }
 
@@ -67,7 +88,7 @@ final class LyricsStore {
 
     /// Ninguna fuente tiene los tiempos por palabra: se calculan escuchando la cancion (una vez por cancion).
     private func alignIfNeeded(_ id: String) async {
-        guard SettingsStore.shared.lyricsAlignOnDevice, id == videoId, let current = document,
+        guard SettingsStore.shared.lyricsAlignOnDevice, id == videoId, id != unavailableId, let current = document,
               !current.hasWords, !current.alignmentTried, !current.lines.isEmpty else { return }
         // Que la cancion termine de cargar antes de ponerse a leerla entera.
         try? await Task.sleep(for: .seconds(3))
@@ -88,7 +109,7 @@ final class LyricsStore {
             if let saved = await LyricsService.shared.saveAlignment(videoId: id, lines: nil) { apply(saved, for: id) }
         case .unavailable:
             // Sin audio, sin modelo de voz...: se volvera a intentar otro dia.
-            break
+            unavailableId = id
         }
     }
 }

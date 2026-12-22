@@ -230,6 +230,14 @@ struct LyricTimeline: Equatable {
         self.items = items
     }
 
+    /// Como `current(at:)`, adelantandose `lead` segundos, salvo que la linea que suena aun se este cantando.
+    func current(at time: TimeInterval, lead: TimeInterval) -> Int? {
+        if let now = current(at: time), case .line(let index) = items[now], let last = lines[index].words.last, time < last.end {
+            return now
+        }
+        return current(at: time + lead)
+    }
+
     /// El elemento que toca en `time`; `nil` antes de que empiece nada.
     func current(at time: TimeInterval) -> Int? {
         guard synced else { return nil }

@@ -184,11 +184,13 @@ struct LyricsView<ProgressSlider: View>: View {
     @ViewBuilder
     private func row(at position: Int) -> some View {
         let distance = current.map { abs(position - $0) } ?? 1
-        switch timeline.items[position] {
-        case .line(let index):
-            lineRow(index: index, active: timeline.synced && position == current, distance: distance)
-        case .gap(let start, let end):
-            gapRow(start: start, end: end, open: position == current)
+        if timeline.items.indices.contains(position) {
+            switch timeline.items[position] {
+            case .line(let index):
+                lineRow(index: index, active: timeline.synced && position == current, distance: distance)
+            case .gap(let start, let end):
+                gapRow(start: start, end: end, open: position == current)
+            }
         }
     }
 
@@ -199,7 +201,7 @@ struct LyricsView<ProgressSlider: View>: View {
         let focused = active || isBrowsing || !timeline.synced
         let falloff: [Double] = [1, 0.74, 0.6, 0.48, 0.4, 0.34]
         let blurs: [CGFloat] = [0, 1, 1, 1.7, 2.4]
-        let opacity = !timeline.synced ? 0.92 : (active ? 1 : (isBrowsing ? 0.8 : falloff[min(distance, falloff.count - 1)]))
+        let opacity: Double = !timeline.synced ? 0.92 : (active ? 1 : (isBrowsing ? 0.8 : falloff[min(distance, falloff.count - 1)]))
         let edge: UnitPoint = alignment.textAlignment == .leading ? .leading : alignment.textAlignment == .trailing ? .trailing : .center
         let plain = line.words.isEmpty ? line.text : line.words.map(\.text).joined(separator: " ")
         let romanized = settings.romanizeCurrentTrack && romanizedLines.indices.contains(index) ? romanizedLines[index] : nil
@@ -356,7 +358,7 @@ struct LyricsView<ProgressSlider: View>: View {
 
     /// Lo que toca ahora. Se adelanta un poco para que la linea este puesta cuando empieza a sonar.
     private func updateCurrent() {
-        let position = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds + 0.35)
+        let position = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds, lead: 0.35)
         guard position != current else { return }
         withAnimation(.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.4)) { current = position }
         if !isBrowsing { scrollToCurrent(animated: true) }
@@ -364,6 +366,7 @@ struct LyricsView<ProgressSlider: View>: View {
 
     private func follow() async {
         guard scenePhase == .active else { return }
+        store.show(np.videoId)
         while !Task.isCancelled {
             updateCurrent()
             try? await Task.sleep(for: .milliseconds(np.isPlaying ? 60 : 300))
@@ -374,7 +377,7 @@ struct LyricsView<ProgressSlider: View>: View {
     private func rebuild() {
         let lines = store.lines(for: np.videoId)
         timeline = LyricTimeline(lines, showsGaps: settings.showIntervalIndicator)
-        current = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds + 0.35)
+        current = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds, lead: 0.35)
         if !isBrowsing {
             Task {
                 // Las filas nuevas todavia no estan colocadas.

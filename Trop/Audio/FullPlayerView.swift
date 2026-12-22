@@ -802,6 +802,7 @@ private struct ActiveLyricLine: View {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            store.show(np.videoId)
             while !Task.isCancelled {
                 update()
                 try? await Task.sleep(for: .milliseconds(np.isPlaying ? 100 : 400))
@@ -870,7 +871,7 @@ private struct ActiveLyricLine: View {
     }
 
     private func update() {
-        let position = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds + 0.15)
+        let position = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds, lead: 0.15)
         guard position != current else { return }
         withAnimation(.easeInOut(duration: 0.3)) { current = position }
     }

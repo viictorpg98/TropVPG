@@ -48,6 +48,11 @@ enum LyricsMatching {
         "edit", "cover", "sped", "slowed", "reverb", "nightcore", "lofi", "extended", "mashup"
     ]
 
+    /// Lo mismo dicho en español.
+    private static let spanishVersionWords: [String: String] = [
+        "vivo": "live", "directo": "live", "acustico": "acoustic", "acustica": "acoustic", "remezcla": "remix"
+    ]
+
     /// Las palabras que dicen que es otra version (entre parentesis, corchetes o detras de un guion).
     static func versionTags(_ title: String) -> Set<String> {
         var extras: [String] = []
@@ -57,9 +62,10 @@ enum LyricsMatching {
             }
         }
         if let dash = title.range(of: " - ") { extras.append(String(title[dash.upperBound...])) }
-        let words = extras.joined(separator: " ").lowercased()
+        let words = extras.joined(separator: " ")
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
             .split { !$0.isLetter }.map(String.init)
-        return Set(words).intersection(versionWords)
+        return Set(words.map { spanishVersionWords[$0] ?? $0 }).intersection(versionWords)
     }
 
     /// El candidato de una busqueda por texto es la misma grabacion: mismo titulo, artista, version y (casi) la misma duracion.
