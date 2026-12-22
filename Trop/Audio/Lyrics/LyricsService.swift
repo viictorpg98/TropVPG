@@ -116,7 +116,12 @@ actor LyricsService {
 
     /// Para la cancion que se esta mirando: lo guardado al momento y, si no es palabra a palabra, a buscar algo mejor.
     func load(videoId: String, publish: @escaping @Sendable (LyricsDocument) async -> Void) async {
-        let saved = stored(videoId)
+        var saved = stored(videoId)
+        // La precarga ya la esta pidiendo: se espera a la suya para enseñarla y despues se busca la de palabras.
+        if saved == nil, let flight = inFlight[videoId] {
+            saved = await flight.value
+        }
+        if Task.isCancelled { return }
         if let saved {
             await updateAvailability(videoId: videoId, available: true)
             await publish(saved)

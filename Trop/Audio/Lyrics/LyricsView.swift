@@ -6,74 +6,80 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct LyricsView<ProgressSlider: View>: View {
     private let np = NowPlaying.shared
     private let player = PlayerController.shared
+    private let store = LyricsStore.shared
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.scenePhase) private var scenePhase
 
     @Binding var showLyrics: Bool
     let pendingRoute: Binding<DetailRoute?>
     @ViewBuilder var progressSlider: () -> ProgressSlider
 
-    @ObservedObject private var likeStore = LikeStore.shared
-    @State private var lines: [LyricLine] = []
-    @State private var activeIndex: Int = 0
-    @State private var displayTime: TimeInterval = 0
+    @State private var timeline = LyricTimeline([], showsGaps: false)
+    /// La posicion (en `timeline.items`) de lo que suena.
+    @State private var current: Int?
+    @State private var clock = LyricClock()
     @State private var showSongMenu = false
-    @State private var instrumentalGaps: [InstrumentalGap] = []
     @State private var romanizedLines: [String?] = []
-
-    struct InstrumentalGap {
-        let afterIndex: Int
-        let start: TimeInterval
-        let end: TimeInterval
-    }
-
-    // MARK: - Auto-scroll & Re-sync
-
-    @State private var isAutoScrollEnabled = true
-    @State private var userHasScrolled = false
-    @State private var hasPositionedInitialLyrics = false
+    /// El usuario esta mirando otra parte de la letra: no se le mueve.
+    @State private var isBrowsing = false
+    /// Leyendo hacia abajo: fuera la cabecera y los controles.
+    @State private var controlsHidden = false
+    @State private var dragStartOffset: CGFloat?
+    @State private var scrollOffset: CGFloat = 0
     @State private var scrollProxy: ScrollViewProxy?
 
-    private var isLiked: Bool {
-        guard let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil else { return false }
-        return likeStore.isLiked(videoId: song.videoId)
-    }
+    /// La linea que suena se queda en el tercio de arriba.
+    private let anchor = UnitPoint(x: 0.5, y: 0.3)
 
     var body: some View {
         VStack(spacing: 0) {
-            headerBar
-            songInfoRow
+            if !controlsHidden {
+                Color.clear.frame(height: 16)
+                songInfoRow
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
 
             lyricsBody
                 .layoutPriority(1)
 
-            playbackControls
+            if !controlsHidden {
+                playbackControls
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .ignoresSafeArea(edges: .bottom)
         .simultaneousGesture(swipeBackGesture)
         .sheet(isPresented: $showSongMenu) {
             LyricsMenuSheet()
         }
-        .task(id: np.videoId) { await loadLyrics() }
-        .onChange(of: np.currentTime) { _, _ in updateActiveLine() }
-        .onChange(of: settings.lyricsOffsetSeconds) { _, _ in updateActiveLine() }
+        .task(id: np.videoId) {
+            isBrowsing = false
+            controlsHidden = false
+            current = nil
+            clock.reset()
+            store.show(np.videoId)
+            rebuild()
+        }
+        .onChange(of: store.document) { _, _ in rebuild() }
+        .onChange(of: settings.showIntervalIndicator) { _, _ in rebuild() }
         .onChange(of: settings.romanizeCurrentTrack) { _, _ in
             Task { await rebuildRomanization() }
         }
-        .onChange(of: LyricsState.shared.refreshToken) { _, _ in
-            Task { await loadLyrics() }
-        }
-        .task { await runDisplayTimer() }
+        .task(id: scenePhase) { await follow() }
+        .onAppear { keepScreenOn() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: np.isPlaying) { _, _ in keepScreenOn() }
+        .onChange(of: scenePhase) { _, _ in keepScreenOn() }
+        .onChange(of: settings.lyricsKeepScreenOn) { _, _ in keepScreenOn() }
     }
 
-    // MARK: - Header
-
-    private var headerBar: some View {
-        Color.clear
-            .padding(.top, 16)
+    private func keepScreenOn() {
+        UIApplication.shared.isIdleTimerDisabled = settings.lyricsKeepScreenOn && np.isPlaying && scenePhase == .active
     }
 
     private var swipeBackGesture: some Gesture {
@@ -89,92 +95,227 @@ struct LyricsView<ProgressSlider: View>: View {
             }
     }
 
-    // MARK: - Lyrics Body
+    // MARK: - Lyrics
 
     private var lyricsBody: some View {
         Group {
-            if lines.isEmpty {
-                EmptyView()
+            if timeline.lines.isEmpty {
+                Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                lyricsContentView
-            }
-        }
-    }
-
-    // MARK: - Lyrics Content
-
-    private var lyricsContentView: some View {
-        ZStack(alignment: .bottom) {
-            GeometryReader { geo in
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
-                            Spacer().frame(height: 20)
-
-                            if let provider = LyricsState.shared.providerName {
-                                Text("Lyrics from \(provider)")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.6))
-                                    .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
-                                    .padding(.horizontal, 24)
-                            }
-
-                            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                                lyricsLineRow(index: index, line: line)
-                                    .id(line.id)
-                            }
-
-                            Spacer().frame(height: geo.size.height * 0.38)
-                        }
-                        .padding(.vertical, 8)
+                ZStack(alignment: .bottom) {
+                    lyricsList
+                    if isBrowsing && timeline.synced {
+                        resyncButton
                     }
-                    .scrollIndicators(.hidden)
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.07),
-                                .init(color: .black, location: 0.86),
-                                .init(color: .clear, location: 1)
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    )
-                    .onScrollPhaseChange { _, newPhase in
-                        if newPhase == .tracking || newPhase == .interacting {
-                            pauseAutoScroll()
-                        }
-                    }
-                    .onAppear { scrollProxy = proxy }
-                    .onChange(of: activeIndex) { _, newIndex in
-                        guard lines.indices.contains(newIndex) else { return }
-                        if isAutoScrollEnabled && !userHasScrolled {
-                            if hasPositionedInitialLyrics {
-                                scrollToActive()
-                            } else {
-                                hasPositionedInitialLyrics = true
-                            }
-                        }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if store.isAligning {
+                        aligningBadge
                     }
                 }
             }
+        }
+    }
 
-            if userHasScrolled && !lines.isEmpty {
-                resyncButton
+    private var lyricsList: some View {
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: timeline.synced ? geo.size.height * 0.22 : 20)
+
+                        ForEach(timeline.items.indices, id: \.self) { position in
+                            row(at: position)
+                                .id(position)
+                        }
+
+                        credit
+
+                        Color.clear.frame(height: timeline.synced ? geo.size.height * 0.6 : 40)
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.07),
+                            .init(color: .black, location: 0.86),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, offset in
+                    scrollOffset = offset
+                    readingDrag(to: offset)
+                }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .tracking || phase == .interacting {
+                        if dragStartOffset == nil { dragStartOffset = scrollOffset }
+                        if !isBrowsing {
+                            withAnimation(.easeInOut(duration: 0.3)) { isBrowsing = true }
+                        }
+                    } else {
+                        dragStartOffset = nil
+                    }
+                }
+                .onAppear {
+                    scrollProxy = proxy
+                    scrollToCurrent(animated: false)
+                }
             }
         }
     }
 
-    // MARK: - Re-sync Button
+    /// Arrastrar hacia arriba (leer lo que viene) esconde los controles; hacia abajo los devuelve.
+    private func readingDrag(to offset: CGFloat) {
+        guard let start = dragStartOffset else { return }
+        if offset - start > 60, !controlsHidden {
+            dragStartOffset = offset
+            withAnimation(.easeInOut(duration: 0.3)) { controlsHidden = true }
+        } else if start - offset > 50, controlsHidden {
+            dragStartOffset = offset
+            withAnimation(.easeInOut(duration: 0.3)) { controlsHidden = false }
+        }
+    }
+
+    @ViewBuilder
+    private func row(at position: Int) -> some View {
+        let distance = current.map { abs(position - $0) } ?? 1
+        switch timeline.items[position] {
+        case .line(let index):
+            lineRow(index: index, active: timeline.synced && position == current, distance: distance)
+        case .gap(let start, let end):
+            gapRow(start: start, end: end, open: position == current)
+        }
+    }
+
+    private func lineRow(index: Int, active: Bool, distance: Int) -> some View {
+        let line = timeline.lines[index]
+        let size = CGFloat(settings.lyricsFontSize)
+        let alignment = line.oppositeSide ? opposite(settings.lyricsAlignment) : settings.lyricsAlignment
+        let focused = active || isBrowsing || !timeline.synced
+        let falloff: [Double] = [1, 0.74, 0.6, 0.48, 0.4, 0.34]
+        let blurs: [CGFloat] = [0, 1, 1, 1.7, 2.4]
+        let opacity = !timeline.synced ? 0.92 : (active ? 1 : (isBrowsing ? 0.8 : falloff[min(distance, falloff.count - 1)]))
+        let edge: UnitPoint = alignment.textAlignment == .leading ? .leading : alignment.textAlignment == .trailing ? .trailing : .center
+        let plain = line.words.isEmpty ? line.text : line.words.map(\.text).joined(separator: " ")
+        let romanized = settings.romanizeCurrentTrack && romanizedLines.indices.contains(index) ? romanizedLines[index] : nil
+
+        return Button {
+            seek(to: line)
+        } label: {
+            VStack(alignment: alignment.textAlignment.horizontal, spacing: 4) {
+                Group {
+                    if active && !line.words.isEmpty {
+                        SweptLyricText(words: line.words, clock: clock, offset: settings.lyricsOffsetSeconds, playing: np.isPlaying)
+                    } else {
+                        Text(verbatim: plain.isEmpty ? "\u{266A}" : plain)
+                    }
+                }
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(.white)
+
+                if !line.backing.isEmpty {
+                    Group {
+                        if active {
+                            SweptLyricText(
+                                words: line.backing, clock: clock, offset: settings.lyricsOffsetSeconds,
+                                playing: np.isPlaying, glow: false
+                            )
+                        } else {
+                            Text(verbatim: line.backing.map(\.text).joined(separator: " "))
+                        }
+                    }
+                    .font(.system(size: size * 0.68, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.72))
+                }
+
+                if let romanized, !romanized.isEmpty {
+                    Text(romanized)
+                        .font(.system(size: max(12, size * 0.5), weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            }
+            .multilineTextAlignment(alignment.multilineTextAlignment)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: alignment.textAlignment)
+            .padding(.horizontal, 24)
+            .padding(.vertical, max(6, size * 0.28))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(focused ? 1 : 0.98, anchor: edge)
+        .opacity(opacity)
+        .blur(radius: focused ? 0 : blurs[min(distance, blurs.count - 1)])
+        .animation(.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.4), value: distance)
+        .animation(.easeInOut(duration: 0.3), value: isBrowsing)
+    }
+
+    /// Los tres puntos solo ocupan sitio mientras dura el tramo sin voz.
+    private func gapRow(start: TimeInterval, end: TimeInterval, open: Bool) -> some View {
+        let alignment = settings.lyricsAlignment.textAlignment
+        return Group {
+            if open {
+                LyricGapDots(
+                    start: start, end: end, clock: clock, offset: settings.lyricsOffsetSeconds, playing: np.isPlaying,
+                    color: settings.playerBackgroundStyle == .solid ? settings.accentColor : .white
+                )
+                .frame(maxWidth: .infinity, alignment: alignment)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 18)
+                .transition(.opacity.combined(with: .scale(scale: 0.7)))
+            } else {
+                Color.clear.frame(height: 0)
+            }
+        }
+        .animation(.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.4), value: open)
+    }
+
+    private func opposite(_ alignment: LyricsAlignment) -> LyricsAlignment {
+        alignment == .right ? .left : .right
+    }
+
+    private var credit: some View {
+        VStack(spacing: 4) {
+            if let provider = store.document?.provider {
+                Text("Lyrics from \(provider)")
+            }
+            if store.document?.alignedOnDevice == true {
+                Text("Word timing worked out on this iPhone")
+            }
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.white.opacity(0.5))
+        .frame(maxWidth: .infinity, alignment: settings.lyricsAlignment.textAlignment)
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+    }
+
+    private var aligningBadge: some View {
+        HStack(spacing: 6) {
+            ProgressView()
+                .controlSize(.mini)
+                .tint(.white)
+            Text("Timing the words…")
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(.black.opacity(0.35)))
+        .padding(.trailing, 16)
+        .padding(.top, 4)
+    }
+
+    // MARK: - Re-sync
 
     private var resyncButton: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                userHasScrolled = false
-                isAutoScrollEnabled = true
-            }
-            scrollToActive()
+            withAnimation(.easeInOut(duration: 0.3)) { isBrowsing = false }
+            scrollToCurrent(animated: true)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.2.circlepath")
@@ -188,186 +329,74 @@ struct LyricsView<ProgressSlider: View>: View {
             .background(Capsule().fill(.white.opacity(0.15)))
         }
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .padding(.bottom, 16)
+        .padding(.bottom, controlsHidden ? 40 : 16)
     }
 
-    // MARK: - Scrolling
+    // MARK: - Following
 
-    private func pauseAutoScroll() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            isAutoScrollEnabled = false
-            userHasScrolled = true
+    private func scrollToCurrent(animated: Bool) {
+        guard let current else { return }
+        if animated {
+            withAnimation(.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.5)) {
+                scrollProxy?.scrollTo(current, anchor: anchor)
+            }
+        } else {
+            scrollProxy?.scrollTo(current, anchor: anchor)
         }
     }
 
-    private func resumeAutoScroll() {
-        isAutoScrollEnabled = true
-        userHasScrolled = false
-        scrollToActive()
+    private func seek(to line: LyricLine) {
+        guard let start = line.startTime else { return }
+        let target = max(0, start - settings.lyricsOffsetSeconds)
+        player.seek(to: target)
+        np.currentTime = target
+        clock.reset()
+        withAnimation(.easeInOut(duration: 0.3)) { isBrowsing = false }
     }
 
-    /// Centers the active line via the proxy only — writing the
-    /// scrollPosition binding here would top-align the line and fight the
-    /// center anchor.
-    private func scrollToActive() {
-        guard lines.indices.contains(activeIndex) else { return }
-        let targetID = lines[activeIndex].id
-        withAnimation(.easeInOut(duration: 0.4)) {
-            scrollProxy?.scrollTo(targetID, anchor: .center)
+    /// Lo que toca ahora. Se adelanta un poco para que la linea este puesta cuando empieza a sonar.
+    private func updateCurrent() {
+        let position = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds + 0.35)
+        guard position != current else { return }
+        withAnimation(.timingCurve(0.41, 0, 0.12, 0.99, duration: 0.4)) { current = position }
+        if !isBrowsing { scrollToCurrent(animated: true) }
+    }
+
+    private func follow() async {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+            updateCurrent()
+            try? await Task.sleep(for: .milliseconds(np.isPlaying ? 60 : 300))
         }
     }
 
-    // MARK: - Distance-based Opacity & Scale (Metrolist-style)
-
-    private func opacityForDistance(_ distance: Int) -> Double {
-        switch distance {
-        case 0: return 1
-        case 1: return 0.7
-        case 2: return 0.55
-        default: return 0.4
-        }
-    }
-
-    private func scaleForDistance(_ distance: Int) -> CGFloat {
-        switch distance {
-        case 0: return 1
-        case 1: return 0.97
-        default: return 0.94
-        }
-    }
-
-    // MARK: - Interval Indicator (instrumental gaps)
-
-    /// A lyric line plus its interval ring, which only exists in the hierarchy
-    /// while playback is actually inside the gap.
-    private func lyricsLineRow(index: Int, line: LyricLine) -> some View {
-        let gap = instrumentalGaps.last(where: { $0.afterIndex == index })
-        let showRing = settings.showIntervalIndicator && gap != nil && isVisibleInGap(gap!)
-        let romanized = romanization(for: index)
-
-        return VStack(spacing: 0) {
-            LyricsLineView(
-                text: line.text,
-                isActive: index == activeIndex,
-                alignment: settings.lyricsAlignment,
-                fontSize: settings.lyricsFontSize,
-                lineOpacity: index == activeIndex ? 1 : opacityForDistance(abs(index - activeIndex)),
-                lineScale: index == activeIndex ? 1 : scaleForDistance(abs(index - activeIndex)),
-                lineBlur: index == activeIndex ? 0 : min(2.6, Double(abs(index - activeIndex)) * 0.9),
-                romanizedText: romanized,
-                onTap: {
-                    if let t = line.startTime {
-                        player.seek(to: t)
-                        np.currentTime = t
-                        resumeAutoScroll()
-                    }
-                }
-            )
-
-            if showRing, let gap {
-                IntervalIndicatorView(
-                    start: gap.start,
-                    end: gap.end - 0.65,
-                    now: displayTime + settings.lyricsOffsetSeconds,
-                    color: intervalIndicatorColor
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.6)))
+    /// La letra ha cambiado (otra cancion, o ha llegado una mejor de la misma): se rehace sin animar.
+    private func rebuild() {
+        let lines = store.lines(for: np.videoId)
+        timeline = LyricTimeline(lines, showsGaps: settings.showIntervalIndicator)
+        current = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds + 0.35)
+        if !isBrowsing {
+            Task {
+                // Las filas nuevas todavia no estan colocadas.
+                await Task.yield()
+                scrollToCurrent(animated: false)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: showRing)
-    }
-
-    /// Metrolist's expressiveAccent: white on dynamic (album art) backgrounds,
-    /// the accent color on solid ones.
-    private var intervalIndicatorColor: Color {
-        switch settings.playerBackgroundStyle {
-        case .solid: return settings.accentColor
-        case .dynamic: return .white
-        }
-    }
-
-    /// The romanized variant for a line, when the toggle is on and one exists.
-    private func romanization(for index: Int) -> String? {
-        guard settings.romanizeCurrentTrack,
-              romanizedLines.indices.contains(index) else { return nil }
-        return romanizedLines[index]
-    }
-
-    /// Blank / ♪-only timestamped lines declare instrumental spans.
-    private static func isInstrumentalMarker(_ line: LyricLine) -> Bool {
-        line.text.trimmingCharacters(in: CharacterSet(charactersIn: "♪*· "))
-            .isEmpty
-    }
-
-    /// Mirrors Metrolist's updateMergedList: an interval ring is created only
-    /// from positive evidence — a blank interlude marker whose timestamp says
-    /// the words already ended. Nothing is estimated, so the ring never shows
-    /// over actual singing.
-    private func detectGaps(in all: [LyricLine]) -> [InstrumentalGap] {
-        var displayIndices = [Int?](repeating: nil, count: all.count)
-        var displayCount = 0
-        for (i, line) in all.enumerated() where !Self.isInstrumentalMarker(line) {
-            displayIndices[i] = displayCount
-            displayCount += 1
-        }
-
-        var gaps: [InstrumentalGap] = []
-        for (i, marker) in all.enumerated() {
-            guard Self.isInstrumentalMarker(marker), let gapStart = marker.startTime else { continue }
-
-            // Attach to the nearest preceding vocal line; intro markers have none.
-            var afterIndex: Int?
-            var j = i - 1
-            while j >= 0, afterIndex == nil {
-                afterIndex = displayIndices[j]
-                j -= 1
-            }
-            guard let afterIndex else { continue }
-
-            // The break ends when the next lyrics start.
-            var nextStart: TimeInterval?
-            var k = i + 1
-            while k < all.count, nextStart == nil {
-                nextStart = all[k].startTime
-                k += 1
-            }
-            guard let gapEnd = nextStart, gapEnd - gapStart > 4 else { continue }
-
-            gaps.append(InstrumentalGap(afterIndex: afterIndex, start: gapStart, end: gapEnd))
-        }
-        return gaps
-    }
-
-    /// The ring disappears slightly before vocals resume, like Metrolist's -650ms.
-    private func isVisibleInGap(_ gap: InstrumentalGap) -> Bool {
-        let t = displayTime + settings.lyricsOffsetSeconds
-        return t >= gap.start && t <= gap.end - 0.65
+        Task { await rebuildRomanization() }
     }
 
     // MARK: - Romanization
 
     /// Transliterates lines off the main actor when the toggle is on.
     private func rebuildRomanization() async {
-        guard settings.romanizeCurrentTrack, !lines.isEmpty else {
+        guard settings.romanizeCurrentTrack, !timeline.lines.isEmpty else {
             romanizedLines = []
             return
         }
-        let texts = lines.map(\.text)
+        let texts = timeline.lines.map(\.text)
         romanizedLines = await Task.detached(priority: .userInitiated) {
             texts.map { LyricsRomanizer.romanize($0) }
         }.value
-    }
-
-    /// Fires on an adaptive cadence so letter-sync stays smooth while playing
-    private func runDisplayTimer() async {
-        while !Task.isCancelled {
-            let playing = np.isPlaying
-            let hasSynced = lines.contains { $0.startTime != nil }
-            let interval: UInt64 = (playing && hasSynced) ? 120_000_000 : 500_000_000
-            let t = np.currentTime
-            if t != displayTime { displayTime = t }
-            try? await Task.sleep(nanoseconds: interval)
-        }
     }
 
     // MARK: - Shared Song Info Row
@@ -432,163 +461,5 @@ struct LyricsView<ProgressSlider: View>: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 12)
         .padding(.bottom, 20)
-    }
-
-    // MARK: - Data
-
-    private func loadLyrics() async {
-        guard let videoId = np.videoId else {
-            lines = []
-            return
-        }
-        lines = []
-        instrumentalGaps = []
-        activeIndex = 0
-        hasPositionedInitialLyrics = false
-        isAutoScrollEnabled = true
-        userHasScrolled = false
-        LyricsState.shared.providerName = nil
-
-        guard !Task.isCancelled else { return }
-        do {
-            let result = try await LyricsService.shared.fetchLyrics(videoId: videoId)
-            guard !result.isEmpty else { return }
-            let withoutMarkers = result.filter { !Self.isInstrumentalMarker($0) }
-            lines = withoutMarkers.isEmpty ? result : withoutMarkers
-            instrumentalGaps = detectGaps(in: result)
-            updateActiveLine()
-            await rebuildRomanization()
-        } catch {
-        }
-    }
-
-    private func updateActiveLine() {
-        guard !lines.isEmpty else { return }
-        let t = np.currentTime + settings.lyricsOffsetSeconds
-        var idx = 0
-        for (i, line) in lines.enumerated() {
-            guard let start = line.startTime else { continue }
-            if start <= t {
-                idx = i
-            } else {
-                break
-            }
-        }
-        if idx != activeIndex {
-            activeIndex = idx
-        }
-    }
-}
-
-// MARK: - Interval Indicator Ring
-
-/// Circular progress ring shown during instrumental gaps — SwiftUI take on
-/// Metrolist's wavy ring: colored stroke over a 20% track.
-///
-/// Instead of stepping with playback-position updates (which arrive in coarse
-/// chunks), the sweep is one continuous linear animation timed to finish
-/// exactly when the gap ends; playback seeks re-anchor it.
-private struct IntervalIndicatorView: View {
-    let start: TimeInterval
-    let end: TimeInterval
-    let now: TimeInterval
-    let color: Color
-
-    @State private var displayedProgress: Double
-    @State private var anchorNow: TimeInterval
-
-    init(start: TimeInterval, end: TimeInterval, now: TimeInterval, color: Color) {
-        self.start = start
-        self.end = end
-        self.now = now
-        self.color = color
-        _displayedProgress = State(initialValue: Self.fraction(at: now, start: start, end: end))
-        _anchorNow = State(initialValue: now)
-    }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(color.opacity(0.2), lineWidth: 3.5)
-            Circle()
-                .trim(from: 0, to: CGFloat(max(0.02, min(1, displayedProgress))))
-                .stroke(color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: 36, height: 36)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 16)
-        .padding(.bottom, 4)
-        .onAppear { animateToCompletion() }
-        .onChange(of: now) { _, newNow in
-            // Position ticks are small; anything larger is a seek — re-anchor
-            // the sweep so it still completes exactly on time.
-            if abs(newNow - anchorNow) > 0.75 {
-                anchorNow = newNow
-                displayedProgress = Self.fraction(at: newNow, start: start, end: end)
-                animateToCompletion(at: newNow)
-            } else {
-                anchorNow = newNow
-            }
-        }
-    }
-
-    private static func fraction(at t: TimeInterval, start: TimeInterval, end: TimeInterval) -> Double {
-        guard end > start else { return 1 }
-        return min(1, max(0, (t - start) / (end - start)))
-    }
-
-    private func animateToCompletion(at reference: TimeInterval? = nil) {
-        let remaining = max(0.15, end - (reference ?? now))
-        displayedProgress = min(displayedProgress, 0.999)
-        withAnimation(.linear(duration: remaining).delay(0)) {
-            displayedProgress = 1
-        }
-    }
-}
-
-// MARK: - Lyrics Line View
-
-private struct LyricsLineView: View {
-    let text: String
-    let isActive: Bool
-    let alignment: LyricsAlignment
-    let fontSize: Double
-    var lineOpacity: Double = 1
-    var lineScale: CGFloat = 1
-    /// Las lineas lejanas se desenfocan, como en Apple Music: la que suena es la que se ve nitida.
-    var lineBlur: Double = 0
-    /// Romanized variant rendered under the main line, Metrolist-style.
-    var romanizedText: String?
-    let onTap: () -> Void
-
-    var body: some View {
-        let textToDisplay = text.isEmpty ? "\u{266A}" : text
-
-        Button(action: onTap) {
-            VStack(alignment: alignment.textAlignment.horizontal, spacing: 4) {
-                Text(textToDisplay)
-                    .font(.system(size: fontSize, weight: isActive ? .bold : .semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(alignment.multilineTextAlignment)
-
-                if let romanizedText, !romanizedText.isEmpty {
-                    Text(romanizedText)
-                        .font(.system(size: max(12, fontSize * 0.55), weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.65))
-                        .multilineTextAlignment(alignment.multilineTextAlignment)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: alignment.textAlignment)
-            .padding(.horizontal, 24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opacity(lineOpacity)
-        .blur(radius: lineBlur)
-        .shadow(color: .white.opacity(isActive ? 0.35 : 0), radius: 14)
-        .scaleEffect(lineScale, anchor: alignment.textAlignment == .leading ? .leading : alignment.textAlignment == .trailing ? .trailing : .center)
-        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: isActive)
-        .animation(.easeInOut(duration: 0.35), value: lineBlur)
     }
 }

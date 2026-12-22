@@ -25,7 +25,6 @@ struct FullPlayerView: View {
     @State private var showSongMenu = false
     @State private var showPlaylistPicker = false
     @State private var artworkEntryOffset: CGFloat = 0
-    @State private var currentLyrics: [LyricLine] = []
 
     private var currentSong: SongItem? {
         np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil
@@ -170,7 +169,7 @@ struct FullPlayerView: View {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 np.preloadNeighborArtwork()
             }
-            .task(id: np.videoId) { await loadCurrentLyrics() }
+            .task(id: np.videoId) { loadCurrentLyrics() }
             .sheet(isPresented: $showSongMenu) {
                 if let song = currentSong {
                     PlayerMenuSheet(song: song, onCollapseRequest: { onCollapse() })
@@ -268,7 +267,7 @@ struct FullPlayerView: View {
             if MixFeedbackStore.shared.pending != nil {
                 MixFeedbackPill()
             } else {
-                ActiveLyricLine(lines: currentLyrics) {
+                ActiveLyricLine {
                     withAnimation(.easeInOut(duration: 0.3)) {
                         showLyrics = true
                     }
@@ -509,16 +508,8 @@ struct FullPlayerView: View {
         Task { await LyricsService.shared.preload(videoId: id, upcoming: upcoming) }
     }
 
-    private func loadCurrentLyrics() async {
-        guard let videoId = np.videoId else {
-            currentLyrics = []
-            return
-        }
-        currentLyrics = []
-        guard let lines = try? await LyricsService.shared.fetchLyrics(videoId: videoId),
-              !Task.isCancelled,
-              np.videoId == videoId else { return }
-        currentLyrics = lines
+    private func loadCurrentLyrics() {
+        LyricsStore.shared.show(np.videoId)
     }
 
     // MARK: - Video
@@ -786,49 +777,102 @@ private struct PlayerProgressSection: View {
 // MARK: - Linea de letra activa (vista propia: lee el tiempo sin redibujar todo el reproductor)
 
 private struct ActiveLyricLine: View {
-    let lines: [LyricLine]
     let onTap: () -> Void
 
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.scenePhase) private var scenePhase
     private let np = NowPlaying.shared
-
-    private var activeText: String? {
-        let synchronizedLines = lines.filter {
-            $0.startTime != nil &&
-                !$0.text.trimmingCharacters(in: CharacterSet(charactersIn: "♪*· ")).isEmpty
-        }
-        guard let firstLine = synchronizedLines.first else { return nil }
-
-        let lyricTime = np.currentTime + settings.lyricsOffsetSeconds
-        return synchronizedLines.last { line in
-            guard let startTime = line.startTime else { return false }
-            return startTime <= lyricTime
-        }?.text ?? firstLine.text
-    }
+    private let store = LyricsStore.shared
+    @State private var clock = LyricClock()
+    @State private var timeline = LyricTimeline([], showsGaps: true)
+    @State private var current: Int?
 
     var body: some View {
-        if let text = activeText {
-            Button(action: onTap) {
-                HStack(spacing: 8) {
-                    Text(text)
-                        .font(.system(size: 14, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                .foregroundStyle(.white.opacity(0.82))
-                .contentShape(Rectangle())
+        ZStack {
+            if timeline.synced {
+                line
+            } else {
+                Color.clear
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, 8)
-            .accessibilityLabel("Current lyric: \(text). Open lyrics")
-        } else {
-            Color.clear
         }
+        .onChange(of: store.document, initial: true) { _, _ in rebuild() }
+        .onChange(of: np.videoId) { _, _ in
+            clock.reset()
+            rebuild()
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                update()
+                try? await Task.sleep(for: .milliseconds(np.isPlaying ? 100 : 400))
+            }
+        }
+    }
+
+    private var line: some View {
+        let position = current ?? timeline.items.indices.first
+        return Button(action: onTap) {
+            HStack(spacing: 8) {
+                ZStack(alignment: .leading) {
+                    if let position, timeline.items.indices.contains(position) {
+                        content(timeline.items[position], started: current != nil)
+                            .id(position)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .top).combined(with: .opacity)
+                            ))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            .foregroundStyle(.white.opacity(0.9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 8)
+        .accessibilityLabel("Current lyric: \(spokenText(position)). Open lyrics")
+    }
+
+    @ViewBuilder
+    private func content(_ item: LyricTimeline.Item, started: Bool) -> some View {
+        switch item {
+        case .gap(let start, let end):
+            LyricGapDots(start: start, end: end, clock: clock, offset: settings.lyricsOffsetSeconds, playing: np.isPlaying, size: 7)
+                .frame(height: 18)
+        case .line(let index):
+            let line = timeline.lines[index]
+            Group {
+                if started, !line.words.isEmpty {
+                    SweptLyricText(words: line.words, clock: clock, offset: settings.lyricsOffsetSeconds, playing: np.isPlaying)
+                } else {
+                    Text(verbatim: line.words.isEmpty ? line.text : line.words.map(\.text).joined(separator: " "))
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        }
+    }
+
+    private func spokenText(_ position: Int?) -> String {
+        guard let position, timeline.items.indices.contains(position),
+              case .line(let index) = timeline.items[position] else { return "♪" }
+        return timeline.lines[index].text
+    }
+
+    private func rebuild() {
+        timeline = LyricTimeline(store.lines(for: np.videoId), showsGaps: true)
+        current = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds)
+    }
+
+    private func update() {
+        let position = timeline.current(at: clock.time(at: Date()) + settings.lyricsOffsetSeconds + 0.15)
+        guard position != current else { return }
+        withAnimation(.easeInOut(duration: 0.3)) { current = position }
     }
 }
 
