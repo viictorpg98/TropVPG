@@ -86,10 +86,10 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
 
     private var tapped: (id: String, at: Double)?
 
-    /// Cancion que se acaba de tocar dentro del chip Dormir: al empezar a sonar enciende la sesion, aunque se hubiera parado hace poco.
+    /// Cancion que se acaba de elegir dentro del chip Dormir: al empezar a sonar enciende la sesion.
     /// No se enciende en el momento del toque: la anterior todavia se esta contando y se marcaria como de dormir.
+    /// Quien llama mira `sleepChipOpen` en el momento del toque: si se bloquea el movil justo despues, el chip ya se ha quitado.
     func noteTap(videoId: String) {
-        guard sleepChipOpen else { return }
         lock.lock()
         tapped = (videoId, Date().timeIntervalSince1970)
         lock.unlock()

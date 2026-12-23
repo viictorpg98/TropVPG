@@ -26,8 +26,15 @@ struct HomeScreenView: View {
                     title: "Home",
                     accountIsLoggedIn: accountState.isLoggedIn,
                     accountImageUrl: accountState.accountImageUrl,
-                    onHistory: { router.homePath.append(DetailRoute.history) },
-                    onAccount: { router.homePath.append(DetailRoute.settings) }
+                    // Historial y Ajustes no son el chip Dormir: lo que se elija ahi no enciende la sesion (al volver se rearma).
+                    onHistory: {
+                        SleepSession.shared.sleepChipOpen = false
+                        router.homePath.append(DetailRoute.history)
+                    },
+                    onAccount: {
+                        SleepSession.shared.sleepChipOpen = false
+                        router.homePath.append(DetailRoute.settings)
+                    }
                 )
 
                 // El logo solo la primera vez: al recargar tirando hacia abajo la lista se queda (si se quitara, la recarga se

@@ -19,7 +19,8 @@ enum PlaybackQueue {
         SonarLog.action("reproducir (\(context)): «\(songs[index].title)», puesto \(index + 1) de \(songs.count)")
         PlayLog.setQueueLabel("lista:" + context, seed: songs[index].videoId)
         // Elegir una cancion dentro del chip Dormir enciende la sesion (noteTap solo cuenta con ese chip abierto).
-        let chosen = context != "SimilarTo tap" && context != "radio"
+        // Se mira ya, en el toque: al bloquear el movil el chip se quita.
+        let chosen = context != "SimilarTo tap" && context != "radio" && SleepSession.shared.sleepChipOpen
         let store = AudioCounterpartStore.shared
         // Un video que tiene version de audio suena como audio (como hace YouTube Music). Si aun no se ha mirado, se mira ahora,
         // con un limite de espera para no retrasar el sonido.
@@ -78,7 +79,7 @@ enum PlaybackQueue {
         SonarLog.action("iniciar radio de YouTube desde «\(song.title)»")
         PlayLog.setQueueLabel("iniciar-radio", seed: song.videoId)
         let isCurrentSong = NowPlaying.shared.videoId == song.videoId
-        if !isCurrentSong { SleepSession.shared.noteTap(videoId: song.videoId) }
+        if !isCurrentSong, SleepSession.shared.sleepChipOpen { SleepSession.shared.noteTap(videoId: song.videoId) }
         if !NetworkMonitor.shared.hasConnection {
             if !isCurrentSong {
                 NowPlaying.shared.setQueue(offlineQueue(startingWith: song), startIndex: 0)
@@ -106,9 +107,10 @@ enum PlaybackQueue {
     /// Plays a single song, then continues with its radio queue when available.
     /// Used by Home/Search/Explore tap-to-play.
     static func playSingleWithRadio(_ song: SongItem, log: AppLogger) {
+        let fromSleepChip = SleepSession.shared.sleepChipOpen
         // Sin conexion no hay radio: la cola se rellena con tu musica descargada.
         if !NetworkMonitor.shared.hasConnection {
-            SleepSession.shared.noteTap(videoId: song.videoId)
+            if fromSleepChip { SleepSession.shared.noteTap(videoId: song.videoId) }
             NowPlaying.shared.setQueue(offlineQueue(startingWith: song), startIndex: 0)
             NowPlaying.shared.markQueueSeededOffline()
             loggedTask(log, "Offline playback failed") {
@@ -121,17 +123,17 @@ enum PlaybackQueue {
         if store.needsLookup(song) {
             Task { @MainActor in
                 let resolved = await store.resolve(song)
-                startSingleWithRadio(resolved, log: log)
+                startSingleWithRadio(resolved, log: log, fromSleepChip: fromSleepChip)
             }
         } else {
-            startSingleWithRadio(store.preferAudio(song), log: log)
+            startSingleWithRadio(store.preferAudio(song), log: log, fromSleepChip: fromSleepChip)
         }
     }
 
-    private static func startSingleWithRadio(_ song: SongItem, log: AppLogger) {
+    private static func startSingleWithRadio(_ song: SongItem, log: AppLogger, fromSleepChip: Bool) {
         SonarLog.action("tocar «\(song.title)» (con la radio de YouTube de esa cancion)")
         PlayLog.setQueueLabel("toque-youtube", seed: song.videoId)
-        SleepSession.shared.noteTap(videoId: song.videoId)
+        if fromSleepChip { SleepSession.shared.noteTap(videoId: song.videoId) }
         NowPlaying.shared.setQueue([song], startIndex: 0)
         NowPlaying.shared.beginLoadingFeedback(videoId: song.videoId)
         AnimatedArtworkService.shared.prefetch(song)

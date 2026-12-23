@@ -23,6 +23,7 @@ enum TasteStyles {
     }
 
     /// Pregunta por los artistas que faltan (`artists`: clave y nombre, de mas oido a menos) y devuelve todo lo que se sabe.
+    @MainActor
     static func classify(_ artists: [(key: String, name: String)]) async -> [String: String] {
         var known = cached
         let missing = Array(artists.filter { known[$0.key] == nil }.prefix(batch))

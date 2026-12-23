@@ -857,7 +857,7 @@ enum RadioPlanner {
     private static func titleKey(_ title: String) -> String {
         let text = title
             .replacingOccurrences(of: "</?3", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "(?<![\\p{L}\\p{N}])q(?![\\p{L}\\p{N}])", with: "que", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "(?<!\\S)q(?!\\S)", with: "que", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: "\\bvol(ume|\\.)?\\s*(?=\\d)|(?<=\\d)/\\d+", with: "", options: [.regularExpression, .caseInsensitive])
         return compact(text.trimmingCharacters(in: .whitespaces).isEmpty ? title : text)
     }
