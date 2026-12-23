@@ -86,6 +86,14 @@ struct MusixmatchProvider: LyricsProvider {
 
         let mBody = mMessage["body"] as? [String: Any] ?? [:]
         let track = mBody["track"] as? [String: Any] ?? [:]
+        // En la segunda busqueda de una version lenta se prueban el titulo y el artista en los dos ordenes, y el buscador de Musixmatch es muy
+        // laxo: sin comprobar que es esa cancion se guardaria la letra de otra.
+        if query.speedChanged {
+            guard let title = track["track_name"] as? String, let artist = track["artist_name"] as? String,
+                  LyricsMatching.sameRecording(query, title: title, artist: artist, duration: 0, tolerance: 0) else {
+                throw LyricsError.notFound
+            }
+        }
         if track["instrumental"] as? Bool == true {
             return [LyricLine(text: "♪ Instrumental ♪", startTime: nil)]
         }

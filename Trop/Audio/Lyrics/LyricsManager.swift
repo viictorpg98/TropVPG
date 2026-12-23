@@ -192,13 +192,17 @@ actor LyricsManager {
                     let begin = Date()
                     var hit: Hit?
                     let found = try? await Self.withTimeout(seconds: 10) { try await provider.fetch(query: query) }
-                    if let found, !found.isEmpty, LyricsMatching.plausible(found, duration: query.duration) {
+                    if let found, !found.isEmpty {
                         let words = found.contains { !$0.words.isEmpty }
                         let keep = !speedChanged || Self.timingsHold(provider.id, words: words, duration: query.duration)
-                        hit = Hit(
-                            order: index, lines: keep ? found : found.map(\.untimed), providerName: provider.name,
-                            exact: Self.exactProviders.contains(provider.id)
-                        )
+                        let lines = keep ? found : found.map(\.untimed)
+                        // Despues de quitarlos: en una version acelerada, los tiempos de la original se salian del final y se perdia el texto.
+                        if LyricsMatching.plausible(lines, duration: query.duration) {
+                            hit = Hit(
+                                order: index, lines: lines, providerName: provider.name,
+                                exact: Self.exactProviders.contains(provider.id)
+                            )
+                        }
                     }
                     return Outcome(
                         order: index, providerName: provider.name, hit: hit,
