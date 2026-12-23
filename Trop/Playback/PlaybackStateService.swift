@@ -31,6 +31,8 @@ actor PlaybackStateService {
     /// Lo que ha estado sin sonar por carga o cortes (sin contar tus pausas), para el registro.
     private var stallSince: Date?
     private var stallTotal: TimeInterval = 0
+    /// La ultima vez que se miro el reloj (cada 5 s mientras la app esta despierta).
+    private var lastTick: Date?
 
     private init() {}
 
@@ -49,7 +51,17 @@ actor PlaybackStateService {
         if isTracking { updateSilence() }
     }
 
+    /// Con la musica sonando la app no se duerme: si entre dos miradas pasa mucho mas de 5 s, iOS la habia suspendido y ese hueco no es escucha.
+    private func skipSuspension() {
+        let now = Date()
+        if let last = lastTick, silentSince == nil, now.timeIntervalSince(last) > 15 {
+            silentTotal += now.timeIntervalSince(last) - 5
+        }
+        lastTick = now
+    }
+
     private func updateSilence() {
+        skipSuspension()
         let now = Date()
         if userPaused || engineIdle {
             if silentSince == nil { silentSince = now }
@@ -83,6 +95,7 @@ actor PlaybackStateService {
         silentSince = nil
         stallTotal = 0
         stallSince = nil
+        lastTick = nil
         updateSilence()
         TasteMemory.shared.touchMusic()
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
@@ -107,6 +120,7 @@ actor PlaybackStateService {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, let start = await self.playbackStartTime, await self.isTracking else { return }
+                await self.skipSuspension()
                 let elapsed = await self.playedElapsed(from: start)
                 let current = await self.currentVideoId ?? ""
                 // Sonando (no en pausa): la sesion de dormir, si la hay, y la escucha actual siguen vivas.
@@ -136,6 +150,7 @@ actor PlaybackStateService {
             reset()
             return
         }
+        skipSuspension()
         let elapsed = playedElapsed(from: start)
         let stalled = stallTotal + (stallSince.map { Date().timeIntervalSince($0) } ?? 0)
         if stalled >= 2 {
@@ -162,7 +177,7 @@ actor PlaybackStateService {
     }
 
     private func stretchHistory(videoId: String, since: Date, elapsed: TimeInterval) async {
-        guard SettingsStore.shared.trackPlayHistory, !videoId.isEmpty else { return }
+        guard SettingsStore.shared.trackPlayHistory, !SleepSession.shared.isActive, !videoId.isEmpty else { return }
         do {
             try await db.stretchEvent(songId: videoId, since: since, playTimeMs: Int64(elapsed * 1000))
         } catch {
