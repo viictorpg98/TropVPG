@@ -817,7 +817,7 @@ enum RadioPlanner {
     }
 
     /// Artistas que han cambiado de nombre (compactados): YouTube Music acredita unas canciones con el viejo y otras con el nuevo.
-    private static let artistAliases = ["jhayco": "jhaycortez"]
+    private static let artistAliases = ["jhayco": "jhaycortez", "cruzzi": "cruzcafune"]
 
     /// El nombre entero y cada artista suelto de "Duki, Bizarrap", "Tainy & Bad Bunny" o "Quevedo feat. Myke Towers", compactados y sin el "The" del principio.
     private static func artistForms(_ names: String) -> Set<String> {

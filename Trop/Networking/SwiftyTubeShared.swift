@@ -10,7 +10,13 @@ import Foundation
 
 /// Shared InnerTube client for the music service (replaces `InnerTube.shared`).
 extension InnerTubeClient {
-    static let tropShared = InnerTubeClient(config: .music)
+    /// 12 s sin respuesta por intento (la libreria trae 30 y reintenta 3 veces: con mala red una cancion tardaba 90 s en darse por
+    /// perdida). Es tiempo sin recibir nada, asi que una respuesta grande que va llegando no se corta.
+    static let tropShared: InnerTubeClient = {
+        var config = SwiftyTubeConfig.music
+        config.timeoutSeconds = 12
+        return InnerTubeClient(config: config)
+    }()
 }
 
 extension CookieStore: AuthStateProvider {}

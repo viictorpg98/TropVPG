@@ -23,7 +23,9 @@ enum ListeningCounters {
     private static let monthsKey = "counters.months.v1"
     private static let requestsKey = "counters.requests.v1"
     private static let sinceKey = "counters.since.v1"
-    private static let lock = NSLock()
+    /// Las cuentas se apuntan una detras de otra en esta cola, y se leen directamente. Sin candados: escribir en UserDefaults con un
+    /// candado que el hilo principal pueda estar esperando congela la app.
+    private static let writeQueue = DispatchQueue(label: "com.686udjie.Trop.ListeningCounters", qos: .utility)
 
     private static func monthKey(_ date: Date) -> String {
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: date)
@@ -36,9 +38,7 @@ enum ListeningCounters {
     }
 
     static func months() -> [String: Month] {
-        lock.lock()
-        defer { lock.unlock() }
-        return loadMonths()
+        loadMonths()
     }
 
     private static func loadMonths() -> [String: Month] {
@@ -56,43 +56,45 @@ enum ListeningCounters {
     /// Una cancion que deja de sonar: `origin` empieza por "radio" si la puso la radio; `reason`, como en el registro (entera, saltada...).
     static func record(origin: String, reason: String, elapsed: TimeInterval, sleep: Bool) {
         guard !sleep, elapsed >= 1 else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        var months = loadMonths()
-        let key = monthKey(Date())
-        var month = months[key] ?? Month()
-        month.plays += 1
-        month.seconds += elapsed
-        if reason == "saltada" { month.skips += 1 }
-        if origin.hasPrefix("radio") {
-            month.radioPlays += 1
-            month.radioSeconds += elapsed
-            if reason == "saltada" { month.radioSkips += 1 }
+        let date = Date()
+        writeQueue.async {
+            var months = loadMonths()
+            let key = monthKey(date)
+            var month = months[key] ?? Month()
+            month.plays += 1
+            month.seconds += elapsed
+            if reason == "saltada" { month.skips += 1 }
+            if origin.hasPrefix("radio") {
+                month.radioPlays += 1
+                month.radioSeconds += elapsed
+                if reason == "saltada" { month.radioSkips += 1 }
+            }
+            months[key] = month
+            saveMonths(months)
         }
-        months[key] = month
-        saveMonths(months)
     }
 
     /// Una radio que empieza (o un cambio de ambiente) con lo que se pidio.
     static func recordRadioRequest(_ text: String) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
-        lock.lock()
-        defer { lock.unlock() }
-        var months = loadMonths()
-        let key = monthKey(Date())
-        var month = months[key] ?? Month()
-        month.radioSessions += 1
-        months[key] = month
-        saveMonths(months)
+        let date = Date()
+        writeQueue.async {
+            var months = loadMonths()
+            let key = monthKey(date)
+            var month = months[key] ?? Month()
+            month.radioSessions += 1
+            months[key] = month
+            saveMonths(months)
 
-        var requests = loadRequests()
-        requests[String(clean.lowercased().prefix(80)), default: 0] += 1
-        if requests.count > 120 {
-            let keep = requests.sorted { $0.value > $1.value }.prefix(60)
-            requests = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+            var requests = loadRequests()
+            requests[String(clean.lowercased().prefix(80)), default: 0] += 1
+            if requests.count > 120 {
+                let keep = requests.sorted { $0.value > $1.value }.prefix(60)
+                requests = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+            }
+            if let data = try? JSONEncoder().encode(requests) { UserDefaults.standard.set(data, forKey: requestsKey) }
         }
-        if let data = try? JSONEncoder().encode(requests) { UserDefaults.standard.set(data, forKey: requestsKey) }
     }
 
     private static func loadRequests() -> [String: Int] {
@@ -102,9 +104,7 @@ enum ListeningCounters {
 
     /// Lo que mas pides a la radio (en minusculas, como se guardo).
     static func topRequests(limit: Int) -> [(text: String, count: Int)] {
-        lock.lock()
-        defer { lock.unlock() }
-        return loadRequests().sorted { $0.value > $1.value }.prefix(limit).map { (text: $0.key, count: $0.value) }
+        loadRequests().sorted { $0.value > $1.value }.prefix(limit).map { (text: $0.key, count: $0.value) }
     }
 
     /// La suma de los meses de un periodo (`year` nil = todo lo contado).

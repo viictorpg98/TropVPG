@@ -42,11 +42,14 @@ enum PlaybackReport {
     }
 
     /// Vuelca el informe a disco (tambien al pasar la app a segundo plano).
+    /// NUNCA escribir en UserDefaults con un candado cogido: al escribir se avisa a las pantallas en el mismo hilo, que espera al
+    /// principal; si el principal esta esperando ese candado, la app se queda congelada y iOS la cierra (paso el 23-12-2026).
     static func flush() {
         lock.lock()
-        defer { lock.unlock() }
         flushScheduled = false
-        if let buffer { UserDefaults.standard.set(buffer, forKey: key) }
+        let snapshot = buffer
+        lock.unlock()
+        if let snapshot { UserDefaults.standard.set(snapshot, forKey: key) }
     }
 
     /// Con el registro detallado activo (Ajustes > Acerca de), el informe es el resumen de la sesion con todos los eventos.
@@ -61,8 +64,8 @@ enum PlaybackReport {
     static func clear() {
         DiagLog.shared.reset()
         lock.lock()
-        defer { lock.unlock() }
         buffer = []
+        lock.unlock()
         UserDefaults.standard.removeObject(forKey: key)
     }
 }
