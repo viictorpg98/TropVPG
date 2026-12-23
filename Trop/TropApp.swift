@@ -34,6 +34,8 @@ struct TropApp: App {
         UIRefreshControl.appearance().tintColor = .clear
         ensureDirectories()
         Log.wireSwiftyTube()
+        // Las duraciones que se piden para pintar las filas se guardan: sin esto se volvian a pedir todas en cada arranque (un /player por cancion).
+        DurationCache.persist(to: URL.cachesDirectory.appending(path: "duraciones.json"))
         PlayerController.registerRemoteControlSupport()
         observePlaybackSettings()
         // El informe de reproduccion se guarda a disco cada segundo; al pasar a segundo plano, de inmediato.

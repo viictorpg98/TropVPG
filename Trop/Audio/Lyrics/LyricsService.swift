@@ -97,7 +97,7 @@ actor LyricsService {
         }
         let flight = Task<LyricsDocument?, Never> {
             guard let hit = await LyricsManager.shared.find(query: query, wantsWords: false) else { return nil }
-            return LyricsDocument(lines: hit.lines, provider: hit.providerName)
+            return LyricsDocument(lines: hit.lines, provider: hit.providerName, searchVersion: LyricsDocument.searchNow)
         }
         inFlight[videoId] = flight
         let found = await flight.value
@@ -122,23 +122,31 @@ actor LyricsService {
             saved = await flight.value
         }
         if Task.isCancelled { return }
+        var found: LyricsQuery?
+        var stale = false
         if let saved {
             await updateAvailability(videoId: videoId, available: true)
             await publish(saved)
-            if saved.hasWords || saved.searchedWords { return }
+            found = await resolveQuery(videoId: videoId)
+            stale = found.map { saved.needsNewSearch(title: $0.rawTitle) } ?? false
+            if !stale, saved.hasWords || saved.searchedWords { return }
         }
-        guard let query = await resolveQuery(videoId: videoId) else { return }
-        let savedQuality = saved?.quality ?? 0
-        let hit = await LyricsManager.shared.find(query: query, wantsWords: true, reference: saved?.lines) { partial in
+        if found == nil { found = await resolveQuery(videoId: videoId) }
+        guard let query = found else { return }
+        // Una guardada que no vale no sirve de referencia ni compite con la nueva.
+        let savedQuality = stale ? 0 : saved?.quality ?? 0
+        let reference = stale ? nil : saved?.lines
+        if stale { DiagLog.event("letra", "[\(query.title.prefix(28))] se busca otra vez: la guardada de \(saved?.provider ?? "?") no iba bien") }
+        let hit = await LyricsManager.shared.find(query: query, wantsWords: true, reference: reference) { partial in
             guard partial.quality > savedQuality else { return }
-            await publish(LyricsDocument(lines: partial.lines, provider: partial.providerName))
+            await publish(LyricsDocument(lines: partial.lines, provider: partial.providerName, searchVersion: LyricsDocument.searchNow))
         }
         if Task.isCancelled { return }
         // Una puesta a mano mientras se buscaba no se toca.
         if UserDefaults.standard.string(forKey: Self.customKey(videoId)) != nil { return }
         var result: LyricsDocument?
         if let hit, hit.quality > savedQuality {
-            result = LyricsDocument(lines: hit.lines, provider: hit.providerName)
+            result = LyricsDocument(lines: hit.lines, provider: hit.providerName, searchVersion: LyricsDocument.searchNow)
         } else {
             result = saved
         }

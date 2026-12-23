@@ -144,15 +144,21 @@ actor LyricsManager {
         return id == "lrclib" || id == "lrc.red" || id == "paxsenix" || (id == "musixmatch" && words)
     }
 
-    /// Busca la letra. Si de una version lenta o acelerada no sale nada, se prueba con el artista sacado del titulo.
+    /// Busca la letra. En una version lenta o acelerada subida como "artista - cancion" quien la sube no es el artista, y las fuentes que cogen
+    /// lo primero que sale daban la letra de otra cosa: primero las que comprueban, despues con el artista sacado del titulo y solo al final las demas.
     func find(
         query: LyricsQuery, wantsWords: Bool, reference: [LyricLine]? = nil,
         improved: (@Sendable (Hit) async -> Void)? = nil
     ) async -> Hit? {
-        if let hit = await search(query: query, only: nil, wantsWords: wantsWords, reference: reference, improved: improved) { return hit }
-        guard LyricsMatching.changesSpeed(query.rawTitle) else { return nil }
-        let parts = LyricsMatching.titleParts(query.rawTitle)
-        guard parts.count >= 2 else { return nil }
+        let parts = LyricsMatching.changesSpeed(query.rawTitle) ? LyricsMatching.titleParts(query.rawTitle) : []
+        guard parts.count >= 2 else {
+            return await search(query: query, only: nil, wantsWords: wantsWords, reference: reference, improved: improved)
+        }
+        let checked = Self.strictProviders.union(Self.exactProviders)
+        var careful = query
+        // Para que Musixmatch compruebe tambien sus subtitulos.
+        careful.speedChanged = true
+        if let hit = await search(query: careful, only: checked, wantsWords: wantsWords, reference: reference, improved: improved) { return hit }
         // Unas veces es "artista - cancion" y otras al reves.
         for (artist, title) in [(parts[0], parts[1]), (parts[1], parts[0])] {
             if Task.isCancelled { return nil }
@@ -163,7 +169,9 @@ actor LyricsManager {
                 query: retry, only: Self.strictProviders, wantsWords: wantsWords, reference: reference, improved: improved
             ) { return hit }
         }
-        return nil
+        if Task.isCancelled { return nil }
+        let others = Set(LyricsProviderRegistry.defaultOrder).subtracting(checked)
+        return await search(query: query, only: others, wantsWords: wantsWords, reference: reference, improved: improved)
     }
 
     /// Pregunta a todas las fuentes a la vez.

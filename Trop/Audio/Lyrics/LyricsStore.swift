@@ -101,7 +101,7 @@ final class LyricsStore {
             clean.words = []
             return clean
         }
-        let outcome = await LyricsAligner.align(videoId: id, lines: lines) { [weak self] partial in
+        let outcome = await LyricsAligner.align(videoId: id, lines: lines, provider: current.provider) { [weak self] partial in
             guard let self, id == self.videoId, var shown = self.document else { return }
             shown.lines = partial
             shown.alignedOnDevice = true

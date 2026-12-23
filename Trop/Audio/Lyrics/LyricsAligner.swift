@@ -23,7 +23,9 @@ enum LyricsAligner {
         case unavailable
     }
 
-    static func align(videoId: String, lines: [LyricLine], partial: @escaping @MainActor ([LyricLine]) -> Void) async -> Outcome {
+    static func align(
+        videoId: String, lines: [LyricLine], provider: String?, partial: @escaping @MainActor ([LyricLine]) -> Void
+    ) async -> Outcome {
         let started = Date()
         // La letra sin las lineas en blanco: las que hay que colocar.
         let sung = lines.filter { !$0.isInstrumentalMarker }
@@ -55,15 +57,17 @@ enum LyricsAligner {
         var latest: [LyricLine]?
         var ran = false
         var fromScratch = false
+        var passes = ""
         for locale in locales {
             guard !Task.isCancelled else { return .unavailable }
             guard let words = await transcribe(source.url, locale: locale, lyrics: sung, mayDownload: mayDownload) else { continue }
             ran = true
             heard.append(contentsOf: words)
             let snapshot = heard
-            let (aligned, retimed) = await Task.detached(priority: .utility) {
+            let (aligned, retimed, detail) = await Task.detached(priority: .utility) {
                 LyricsAlignmentMatcher.alignRetiming(lines, heard: snapshot)
             }.value
+            passes = detail
             // Sin tiempos de partida solo vale si se ha colocado casi todo.
             let placed = aligned.filter { !$0.words.isEmpty && !$0.isInstrumentalMarker }.count
             let anchored = wasSynced && !retimed
@@ -78,7 +82,7 @@ enum LyricsAligner {
         guard !Task.isCancelled else { return .unavailable }
         guard ran else { return .unavailable }
         let timed = latest?.filter { !$0.words.isEmpty }.count ?? 0
-        DiagLog.event("letra", "alineado \(videoId) en el telefono: \(timed) de \(sung.count) lineas, \(heard.count) palabras oidas, \(Int(Date().timeIntervalSince(started))) s\(fromScratch ? " (desde cero: los tiempos que traia no encajaban)" : "")")
+        DiagLog.event("letra", "alineado \(videoId) en el telefono: \(timed) de \(sung.count) lineas, \(heard.count) palabras oidas, \(Int(Date().timeIntervalSince(started))) s\(fromScratch ? " (desde cero: los tiempos que traia no encajaban)" : ""); letra de \(provider ?? "?"); colocadas: \(passes)")
         if let latest, timed > 0 { return .aligned(latest) }
         return .nothing
     }

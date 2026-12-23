@@ -143,14 +143,18 @@ enum LyricsAlignmentMatcher {
 
     /// Como `align`, pero si los tiempos que trae la letra no encajan (coloca menos del 60 % de las lineas: suele ser la de la original en
     /// una version lenta o acelerada) se casa desde cero, y se queda con eso solo si coloca mas.
-    static func alignRetiming(_ lines: [LyricLine], heard: [HeardWord]) -> (lines: [LyricLine], retimed: Bool) {
+    /// `detail`: cuantas lineas coloco cada pasada, para el registro (una que no llega se descarta y antes no se sabia cuanto le falto).
+    static func alignRetiming(_ lines: [LyricLine], heard: [HeardWord]) -> (lines: [LyricLine], retimed: Bool, detail: String) {
         let anchored = align(lines, heard: heard)
         let sung = lines.filter { !$0.isInstrumentalMarker }.count
         func placed(_ result: [LyricLine]) -> Int { result.filter { !$0.words.isEmpty && !$0.isInstrumentalMarker }.count }
-        guard lines.contains(where: { $0.startTime != nil }), placed(anchored) * 5 < sung * 3 else { return (anchored, false) }
+        let timed = lines.contains { $0.startTime != nil }
+        let first = "\(timed ? "con sus tiempos" : "sin tiempos") \(placed(anchored))"
+        guard timed, placed(anchored) * 5 < sung * 3 else { return (anchored, false, first) }
         let free = align(lines.map(\.untimed), heard: heard)
-        guard placed(free) * 5 >= sung * 3, placed(free) > placed(anchored) else { return (anchored, false) }
-        return (free, true)
+        let detail = "\(first), desde cero \(placed(free))"
+        guard placed(free) * 5 >= sung * 3, placed(free) > placed(anchored) else { return (anchored, false, detail) }
+        return (free, true, detail)
     }
 
     /// Lineas sin ningun momento entre otras que si lo tienen: se reparten para que el resaltado no salte.

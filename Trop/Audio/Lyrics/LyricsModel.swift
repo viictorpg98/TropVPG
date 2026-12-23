@@ -68,8 +68,20 @@ struct LyricsDocument: Equatable, Sendable, Codable {
     /// Con que version del casado se calculo (`nil`: la primera, que no sabia con versiones lentas o aceleradas). Opcional: las ya
     /// guardadas no lo tienen y tienen que seguir leyendose.
     var alignmentVersion: Int?
+    /// Con que version de la busqueda se encontro (`nil`: la primera, que en versiones lentas se quedaba con lo primero que saliera).
+    var searchVersion: Int?
 
     static let alignmentNow = 2
+    static let searchNow = 2
+
+    /// Una letra guardada de una version lenta o acelerada que no llego a ir bien se vuelve a buscar, una vez, con la busqueda nueva.
+    /// Las puestas a mano no se tocan.
+    func needsNewSearch(title: String) -> Bool {
+        guard manualText == nil, (searchVersion ?? 1) < Self.searchNow, LyricsMatching.changesSpeed(title) else { return false }
+        let sung = lines.filter { !$0.isInstrumentalMarker }
+        let timed = sung.filter { !$0.words.isEmpty }.count
+        return timed == 0 || (alignedOnDevice && timed * 5 < sung.count * 3)
+    }
 
     /// Falta calcular los tiempos en el telefono, o se calcularon mal con la version anterior.
     var needsAlignment: Bool {
