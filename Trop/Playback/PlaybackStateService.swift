@@ -56,8 +56,12 @@ actor PlaybackStateService {
         pausedTotal = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
         // Una cancion ya marcada como de dormir, o lo que se pone desde el chip Dormir, enciende la sesion (con "Deshacer").
+        // Si se ha tocado en el chip, siempre; lo que empieza solo respeta que se parara hace poco.
+        let tappedInSleepChip = SleepSession.shared.consumeTap(videoId: videoId)
         if !SleepSession.shared.isActive {
-            if SleepFilter.shared.isMarked(videoId) {
+            if tappedInSleepChip {
+                SleepSession.shared.autoStart(reason: "tocada en el chip Dormir", ignoringUndo: true)
+            } else if SleepFilter.shared.isMarked(videoId) {
                 SleepSession.shared.autoStart(reason: "suena una cancion marcada")
             } else if SleepSession.shared.sleepChipOpen {
                 SleepSession.shared.autoStart(reason: "se puso desde el chip Dormir")

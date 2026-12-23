@@ -1073,5 +1073,6 @@
   "Time Words on Device": "Calcular palabras en el móvil",
   "When no source has word-by-word timing, the iPhone listens to the song and works it out. The audio stays on the phone; iOS downloads a speech model once per language.": "Cuando ninguna fuente tiene los tiempos palabra a palabra, el iPhone escucha la canción y los calcula. El audio no sale del móvil; iOS descarga una vez un modelo de voz por idioma.",
   "Word timing worked out on this iPhone": "Tiempos de cada palabra calculados en este iPhone",
-  "Timing the words…": "Calculando cada palabra…"
+  "Timing the words…": "Calculando cada palabra…",
+  "End": "Terminar"
 }

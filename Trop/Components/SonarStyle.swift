@@ -57,18 +57,40 @@ struct IconTile: View {
 
 /// Una lunita morada junto a la cancion mientras la sesion de dormir esta en marcha (el mini reproductor y el grande). Apagada no ocupa nada.
 struct SleepMoonBadge: View {
+    /// En el reproductor grande, tocarla termina la sesion. En el mini no: ahi el toque abre el reproductor.
+    private let endsSessionOnTap: Bool
     @ObservedObject private var session = SleepSession.shared
+
+    init(endsSessionOnTap: Bool = false) {
+        self.endsSessionOnTap = endsSessionOnTap
+    }
 
     var body: some View {
         if session.isActive {
-            Image(systemName: "moon.stars.fill")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(SonarPalette.purple))
-                .padding(.trailing, 6)
-                .accessibilityLabel("Sleep Session")
+            if endsSessionOnTap {
+                Button {
+                    session.stopFromButton()
+                } label: {
+                    moon
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("End Sleep Session")
+            } else {
+                moon
+                    .padding(.trailing, 6)
+                    .accessibilityLabel("Sleep Session")
+            }
         }
+    }
+
+    private var moon: some View {
+        Image(systemName: "moon.stars.fill")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(SonarPalette.purple))
     }
 }

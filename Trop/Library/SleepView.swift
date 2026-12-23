@@ -18,6 +18,13 @@ extension SleepSession {
         let song = np.queueSongs[np.queueIndex]
         Task { [self] in await markIfFits(song) }
     }
+
+    /// Terminarla desde un boton a la vista (tarjeta del chip Dormir, luna del reproductor grande), con su aviso.
+    @MainActor
+    func stopFromButton() {
+        stop()
+        PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""), style: .sleep)
+    }
 }
 
 struct SleepView: View {

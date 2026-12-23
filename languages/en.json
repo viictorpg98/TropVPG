@@ -1073,5 +1073,6 @@
   "Time Words on Device": "Time Words on Device",
   "When no source has word-by-word timing, the iPhone listens to the song and works it out. The audio stays on the phone; iOS downloads a speech model once per language.": "When no source has word-by-word timing, the iPhone listens to the song and works it out. The audio stays on the phone; iOS downloads a speech model once per language.",
   "Word timing worked out on this iPhone": "Word timing worked out on this iPhone",
-  "Timing the words…": "Timing the words…"
+  "Timing the words…": "Timing the words…",
+  "End": "End"
 }

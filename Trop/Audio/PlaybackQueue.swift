@@ -103,6 +103,7 @@ enum PlaybackQueue {
     static func playSingleWithRadio(_ song: SongItem, log: AppLogger) {
         // Sin conexion no hay radio: la cola se rellena con tu musica descargada.
         if !NetworkMonitor.shared.hasConnection {
+            SleepSession.shared.noteTap(videoId: song.videoId)
             NowPlaying.shared.setQueue(offlineQueue(startingWith: song), startIndex: 0)
             NowPlaying.shared.markQueueSeededOffline()
             loggedTask(log, "Offline playback failed") {
@@ -125,6 +126,7 @@ enum PlaybackQueue {
     private static func startSingleWithRadio(_ song: SongItem, log: AppLogger) {
         SonarLog.action("tocar «\(song.title)» (con la radio de YouTube de esa cancion)")
         PlayLog.setQueueLabel("toque-youtube", seed: song.videoId)
+        SleepSession.shared.noteTap(videoId: song.videoId)
         NowPlaying.shared.setQueue([song], startIndex: 0)
         NowPlaying.shared.beginLoadingFeedback(videoId: song.videoId)
         AnimatedArtworkService.shared.prefetch(song)

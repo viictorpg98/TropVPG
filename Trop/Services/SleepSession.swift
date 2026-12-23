@@ -84,12 +84,32 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         set { lock.lock(); chipOpen = newValue; lock.unlock() }
     }
 
+    private var tapped: (id: String, at: Double)?
+
+    /// Cancion que se acaba de tocar dentro del chip Dormir: al empezar a sonar enciende la sesion, aunque se hubiera parado hace poco.
+    /// No se enciende en el momento del toque: la anterior todavia se esta contando y se marcaria como de dormir.
+    func noteTap(videoId: String) {
+        guard sleepChipOpen else { return }
+        lock.lock()
+        tapped = (videoId, Date().timeIntervalSince1970)
+        lock.unlock()
+    }
+
+    /// Cierto (una sola vez) si `videoId` es la cancion recien tocada en el chip Dormir.
+    func consumeTap(videoId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let tap = tapped, tap.id == videoId else { return false }
+        tapped = nil
+        return Date().timeIntervalSince1970 - tap.at < 120
+    }
+
     /// Enciende la sesion sin que se pulse el boton (cancion ya marcada, chip Dormir, temporizador de noche) y avisa con "Deshacer".
-    /// `reason` es solo para el informe.
-    func autoStart(reason: String) {
+    /// `reason` es solo para el informe. Con `ignoringUndo` (cancion tocada en el chip) no cuenta que se parara hace poco.
+    func autoStart(reason: String, ignoringUndo: Bool = false) {
         guard !isActive else { return }
         let last = UserDefaults.standard.double(forKey: Self.undoneKey)
-        if Date().timeIntervalSince1970 - last < Self.undoCooldown { return }
+        if !ignoringUndo, Date().timeIntervalSince1970 - last < Self.undoCooldown { return }
         start()
         PlaybackReport.record("dormir: se enciende sola (\(reason))")
         Task { @MainActor in

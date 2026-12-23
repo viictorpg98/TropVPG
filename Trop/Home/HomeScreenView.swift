@@ -13,6 +13,7 @@ struct HomeScreenView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var network = NetworkMonitor.shared
     @State private var viewModel = HomeViewModel()
+    @ObservedObject private var sleepSession = SleepSession.shared
     private let accountState = AccountSheetState.shared
 
     @State private var pendingRoute: DetailRoute?
@@ -116,6 +117,10 @@ struct HomeScreenView: View {
                     onChipTap: { viewModel.toggleChip($0) }
                 )
 
+                if viewModel.selectedChip.map(HomeViewModel.isSleepChip) == true, sleepSession.isActive {
+                    sleepSessionCard
+                }
+
                 if viewModel.isChipLoading {
                     chipLoadingPlaceholder
                 } else {
@@ -174,6 +179,30 @@ struct HomeScreenView: View {
         .onChange(of: settings.contentCountry) { _, _ in
             Task { await viewModel.refresh() }
         }
+    }
+
+    /// Arriba del chip Dormir mientras la sesion esta en marcha: se ve que esta encendida y se termina de un toque.
+    private var sleepSessionCard: some View {
+        HStack(spacing: 12) {
+            IconTile(symbol: "moon.stars.fill", color: SonarPalette.purple, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Sleep Session")
+                    .font(.system(size: 15, weight: .semibold))
+                Text("What plays is marked for sleeping")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("End") { sleepSession.stopFromButton() }
+                .font(.system(size: 14, weight: .semibold))
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(SonarPalette.purple)
+        }
+        .padding(12)
+        .background(SonarPalette.purple.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
     /// Mientras llega la portada del chip: el logo animado, sin esqueletos.

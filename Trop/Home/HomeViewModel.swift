@@ -441,7 +441,7 @@ final class HomeViewModel {
         mergeSections(stable: false)
     }
 
-    /// La portada del chip Dormir: tus canciones marcadas y, de cada una de unas pocas, las parecidas (su radio de YouTube) y los albumes de esas radios.
+    /// La portada del chip Dormir: 40 de tus canciones marcadas al azar (otras cada vez) y, de cada una de unas pocas, las parecidas (su radio de YouTube) y los albumes de esas radios.
     /// Con el mismo aspecto que cualquier otro chip. `nil` si no hay marcadas: se usa la portada de YouTube.
     private func buildSleepPage() async -> HomePage? {
         let marks = SleepFilter.shared.allMarks
@@ -459,7 +459,7 @@ final class HomeViewModel {
                 playlistId: nil
             )
         }
-        let own = marks.reversed().prefix(40).map { YTItem.song(item($0)) }
+        let own = marks.shuffled().prefix(40).map { YTItem.song(item($0)) }
         var sections = [HomePage.Section(title: NSLocalizedString("Your sleep songs", comment: ""), items: own)]
         var seeds: [SleepMark] = []
         var seedArtists = Set<String>()
@@ -506,6 +506,7 @@ final class HomeViewModel {
         homePage = previousHomePage
         previousHomePage = nil
         selectedChip = nil
+        SleepSession.shared.sleepChipOpen = false
         isChipLoading = false
         mergeSections(stable: false)
     }
