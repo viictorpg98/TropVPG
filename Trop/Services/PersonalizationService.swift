@@ -311,7 +311,10 @@ actor PersonalizationService {
     ) async throws -> (songs: [SongItem], currentIndex: Int, chips: [QueueChip]) {
         let playlistId = playlistId ?? "RDAMVM\(videoId)"
         let cacheKey = "\(videoId)|\(playlistId)|\(options.style.rawValue)|\(options.limit)|\(options.allowExplicit)|\(HiddenArtists.shared.all.count)"
-        if let cached = radioCache[cacheKey], Date().timeIntervalSince(cached.date) < 600 { return cached.value }
+        // Se guarda la lista sin ordenar por gustos: asi una cancion que acabas de saltar no vuelve desde la cache.
+        if let cached = radioCache[cacheKey], Date().timeIntervalSince(cached.date) < 600 {
+            return try arranged(cached.value, seed: videoId, limit: options.limit)
+        }
         let json = try await innerTube.next(videoId: videoId, playlistId: playlistId)
         let panel = try extractPlaylistPanel(from: json)
         var songs: [(SongItem, Bool)] = []
@@ -345,23 +348,26 @@ actor PersonalizationService {
         }
         // Los artistas ocultos no salen en las radios (salvo la cancion de la que parte).
         resultSongs = resultSongs.filter { $0.videoId == videoId || !HiddenArtists.shared.isHidden($0) }
-        // Lo que ya oiste entero hace poco, lo que saltas y los artistas con mala nota van al final (ver RadioMemory.demoteStale).
-        let keeping = resultSongs.firstIndex(where: { $0.videoId == videoId }).map { $0 + 1 } ?? min(currentIndex + 1, resultSongs.count)
-        let demotion = RadioMemory.demoteStale(resultSongs, keeping: keeping)
-        resultSongs = demotion.songs
-        if demotion.demoted > 0 {
-            PlaybackReport.record("radio de YouTube de \(videoId): \(demotion.demoted) de \(resultSongs.count) canciones al final (oidas enteras hace poco, saltadas o de un artista con mala nota)")
-        }
-        resultSongs = Array(resultSongs.prefix(max(1, options.limit)))
         guard !resultSongs.isEmpty else { throw NSError(domain: "fetchRadio", code: 1, userInfo: [:]) }
-        let clampedIndex = min(currentIndex, resultSongs.count - 1)
-        let result: RadioResult = (resultSongs, clampedIndex, panel.chips)
-        radioCache[cacheKey] = (Date(), result)
+        let unsorted: RadioResult = (resultSongs, currentIndex, panel.chips)
+        radioCache[cacheKey] = (Date(), unsorted)
         if radioCache.count > 24 {
             let oldest = radioCache.sorted { $0.value.date < $1.value.date }.prefix(radioCache.count - 24).map { $0.key }
             for key in oldest { radioCache.removeValue(forKey: key) }
         }
-        return result
+        return try arranged(unsorted, seed: videoId, limit: options.limit)
+    }
+
+    /// Ordena la radio por lo que sabemos de tus gustos (ver RadioMemory.demoteStale) y la corta al tamaño pedido.
+    private func arranged(_ raw: RadioResult, seed: String, limit: Int) throws -> RadioResult {
+        let keeping = raw.songs.firstIndex(where: { $0.videoId == seed }).map { $0 + 1 } ?? min(raw.currentIndex + 1, raw.songs.count)
+        let demotion = RadioMemory.demoteStale(raw.songs, keeping: keeping)
+        if demotion.demoted > 0 {
+            PlaybackReport.record("radio de YouTube de \(seed): \(demotion.demoted) de \(raw.songs.count) canciones bajan o no se proponen")
+        }
+        let songs = Array(demotion.songs.prefix(max(1, limit)))
+        guard !songs.isEmpty else { throw NSError(domain: "fetchRadio", code: 1, userInfo: [:]) }
+        return (songs, min(raw.currentIndex, songs.count - 1), raw.chips)
     }
 
     private struct PlaylistPanel {
@@ -458,6 +464,12 @@ actor PersonalizationService {
         let title = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? "Unknown"
         let bylineRuns = InnerTubeJSON.rawRuns(renderer["longBylineText"] as? [String: Any] ?? renderer["shortBylineText"] as? [String: Any])
         let artists = parseArtists(from: bylineRuns)
+        // El disco viene en la misma linea (un enlace MPREb_): se apunta solo para los gustos, sin cambiar la cancion.
+        let release = bylineRuns.first { run in
+            let endpoint = (run["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any]
+            return (endpoint?["browseId"] as? String)?.hasPrefix("MPREb_") == true
+        }
+        if let album = release?["text"] as? String { TasteMemory.shared.noteAlbum(videoId: vid, name: album) }
         let thumbnail = InnerTubeJSON.nestedThumbnailURL(renderer)
         let duration = DurationFormat.parseRendererDuration(renderer)
         return SongItem(

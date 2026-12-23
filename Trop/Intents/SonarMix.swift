@@ -267,7 +267,8 @@ enum SonarMix {
         var fresh: [SongItem] = []
         var heardRecently: [SongItem] = []
         for song in songs.shuffled() {
-            if let when = played[song.videoId], when > recentCut {
+            let level = TasteMemory.shared.verdict(for: song).level
+            if (played[song.videoId].map { $0 > recentCut } ?? false) || level == .tired || level == .notNow {
                 heardRecently.append(song)
             } else {
                 fresh.append(song)

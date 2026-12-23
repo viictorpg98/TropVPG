@@ -55,6 +55,8 @@ final class PlayerController {
     /// Se ha vaciado el reproductor y aun no se ha vuelto a cargar nada: no hay que reanudar ni enseñar nada en la pantalla de bloqueo.
     /// (No es lo mismo que recien abierta la app, donde nada de esto cambia.)
     private var cleared = false
+    /// Solo lo toca el hilo de eventos de mpv: numera los avisos de `core-idle`.
+    nonisolated(unsafe) private var coreIdleSequence = 0
     nonisolated(unsafe) var desiredPlaying = false
     private var wasPlayingBeforeInterruption = false
 
@@ -560,6 +562,8 @@ extension PlayerController {
         mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE)
         mpv_observe_property(mpv, 1, "video-params/w", MPV_FORMAT_INT64)
         mpv_observe_property(mpv, 2, "video-out-params", MPV_FORMAT_NODE)
+        // Para saber cuando de verdad suena: la carga y los cortes no cuentan como escuchado (ver PlaybackStateService).
+        mpv_observe_property(mpv, 3, "core-idle", MPV_FORMAT_FLAG)
     }
 
     nonisolated fileprivate func eventLoop(_ mpv: OpaquePointer) {
@@ -684,7 +688,12 @@ extension PlayerController {
               let namePtr = prop.name else { return }
         let name = String(cString: namePtr)
 
-        if name == "duration", prop.format == MPV_FORMAT_DOUBLE {
+        if name == "core-idle", prop.format == MPV_FORMAT_FLAG {
+            let idle = (prop.data?.load(as: Int32.self) ?? 0) != 0
+            coreIdleSequence += 1
+            let sequence = coreIdleSequence
+            Task { await PlaybackStateService.shared.setEngineIdle(idle, sequence: sequence) }
+        } else if name == "duration", prop.format == MPV_FORMAT_DOUBLE {
             let newDur: Double = prop.data?.load(as: Double.self) ?? 0
             // Durante el archivo de la mezcla la duracion que se ve es la de la saliente.
             if newDur > 0, gaplessStage != 2 {

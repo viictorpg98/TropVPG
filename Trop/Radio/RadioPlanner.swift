@@ -70,7 +70,7 @@ enum RadioReactions {
     /// Una cancion acaba de dejar de sonar (mismos motivos que `TasteMemory.recordPlay`): solo cuentan las oidas enteras y las saltadas.
     static func notePlay(title: String, artist: String, duration: Double, elapsed: Double, reason: String) {
         let label = artist.isEmpty ? title : "\(artist) - \(title)"
-        let whole = reason == "entera" || (reason == "automatica" && duration > 0 && elapsed >= duration * 0.7)
+        let whole = reason == "entera" || ((reason == "automatica" || reason == "saltada") && duration > 0 && elapsed >= duration * 0.7)
         if whole {
             append("ENTERA: \(label)")
         } else if reason == "saltada" {
@@ -174,42 +174,72 @@ enum RadioMemory {
         return parts.fresh + parts.stale
     }
 
-    /// Una lista de radio de YouTube (la de "Iniciar radio", la de tocar una cancion en Inicio, la de "Para ti"): lo que ya oiste ENTERO en los ultimos 14 dias, lo que
-    /// saltaste dos veces y lo de un artista con muy mala nota pasan al FINAL, sin tocar el resto del orden (lo mas parecido sigue primero). Nada se quita:
-    /// si no hay otras, suenan. `keeping`: las primeras canciones (hasta la elegida) no se mueven.
+    /// Una lista de radio de YouTube (la de "Iniciar radio", la de tocar una cancion en Inicio, la de "Para ti"), sin tocar el orden de lo demas (lo mas parecido
+    /// sigue primero): lo de un disco o artista que sueles saltar baja unos puestos; lo oido ENTERO en los ultimos 14 dias y lo que ya te cansa van al FINAL;
+    /// lo saltado en esta escucha no se propone (salvo que la lista se quedara en nada). `keeping`: las primeras canciones (hasta la elegida) no se mueven.
     static func demoteStale(_ songs: [SongItem], keeping: Int) -> (songs: [SongItem], demoted: Int) {
         guard songs.count > keeping, keeping >= 0 else { return (songs, 0) }
-        let skips = SkipLog.recentCounts()
         let memory = TasteMemory.shared
-        var good: [SongItem] = []
+        var placed: [(song: SongItem, place: Double)] = []
         var stale: [SongItem] = []
-        for song in songs.dropFirst(keeping) {
-            if memory.heardRecently(key: RadioBlocklist.dedupeKey(for: song), days: 14)
-                || (skips[song.videoId] ?? 0) >= 2
-                || memory.isDisfavored(artist: song.artists.first?.name ?? "") {
+        var skippedNow: [SongItem] = []
+        var notes: [String] = []
+        var lowered = 0
+        for (position, song) in songs.dropFirst(keeping).enumerated() {
+            let verdict = memory.verdict(for: song)
+            if verdict.level != .fine { notes.append("«\(song.title)» (\(verdict.reason))") }
+            if verdict.level == .lowered { lowered += 1 }
+            if verdict.level == .notNow {
+                skippedNow.append(song)
+            } else if verdict.level == .tired {
+                stale.append(song)
+            } else if memory.heardRecently(key: RadioBlocklist.dedupeKey(for: song), days: 14) {
                 stale.append(song)
             } else {
-                good.append(song)
+                placed.append((song, Double(position) + (verdict.level == .lowered ? loweredPlaces : 0)))
             }
         }
-        return (Array(songs.prefix(keeping)) + good + stale, stale.count)
+        var rest = placed.sorted { $0.place < $1.place }.map { $0.song } + stale
+        if rest.count < 10 { rest += skippedNow }
+        logNotes(notes)
+        return (Array(songs.prefix(keeping)) + rest, stale.count + skippedNow.count + lowered)
+    }
+
+    /// Cuantos puestos baja en una cola lo de un disco o artista que sueles saltar (y medio, para que no empate con otra).
+    private static let loweredPlaces = 8.5
+
+    /// La misma bajada para una lista que ya viene filtrada.
+    static func pushDownLowered(_ songs: [SongItem]) -> [SongItem] {
+        songs.enumerated()
+            .map { (song: $0.element, place: Double($0.offset) + (TasteMemory.shared.verdict(for: $0.element).level == .lowered ? loweredPlaces : 0)) }
+            .sorted { $0.place < $1.place }
+            .map { $0.song }
+    }
+
+    /// Al registro, por que baja cada una.
+    private static func logNotes(_ notes: [String]) {
+        guard !notes.isEmpty else { return }
+        PlaybackReport.record("gustos: bajan \(notes.count): " + notes.prefix(10).joined(separator: "; "))
     }
 
     /// Separadas en las "nuevas" y las "ya vistas", cada grupo en orden aleatorio ponderado por lo que te gusta (ver TasteMemory: lo que no se sabe pesa 1).
-    /// Las "ya vistas" van al final y solo suenan si no quedan otras: primero las que la radio puso hace poco sin que las oyeras, y detras las que
-    /// oiste ENTERAS en los ultimos 14 dias, las que saltaste dos veces y las de un artista con muy mala nota.
+    /// Las "ya vistas" van al final y solo suenan si no quedan otras: primero las que la radio puso hace poco sin que las oyeras, detras las que
+    /// oiste ENTERAS en los ultimos 14 dias o ya te cansan, y lo ultimo lo saltado en esta escucha. Lo de un disco o artista que sueles saltar pesa menos.
     static func split(_ songs: [SongItem]) -> (fresh: [SongItem], stale: [SongItem]) {
         let recent = recentKeys
-        let skips = SkipLog.recentCounts()
         let memory = TasteMemory.shared
         var fresh: [SongItem] = []
         var queued: [SongItem] = []
         var heard: [SongItem] = []
+        var skippedNow: [SongItem] = []
+        var notes: [String] = []
         for song in memory.weightedShuffle(songs) {
             let key = RadioBlocklist.dedupeKey(for: song)
-            if memory.heardRecently(key: key, days: 14)
-                || (skips[song.videoId] ?? 0) >= 2
-                || memory.isDisfavored(artist: song.artists.first?.name ?? "") {
+            let verdict = memory.verdict(for: song)
+            if verdict.level != .fine { notes.append("«\(song.title)» (\(verdict.reason))") }
+            if verdict.level == .notNow {
+                skippedNow.append(song)
+            } else if verdict.level == .tired || memory.heardRecently(key: key, days: 14) {
                 heard.append(song)
             } else if recent.contains(key) {
                 queued.append(song)
@@ -217,7 +247,8 @@ enum RadioMemory {
                 fresh.append(song)
             }
         }
-        return (fresh, queued + heard)
+        logNotes(notes)
+        return (fresh, queued + heard + skippedNow)
     }
 }
 
@@ -344,8 +375,15 @@ enum RadioPlanner {
             songs.filter { usable($0) && seen.insert($0.videoId).inserted }
         }
         let known = Array(unseen(RadioMemory.prioritized(taste.familiar)).prefix(30))
-        let forgottenEntities = (try? await DatabaseService.shared.fetchForgottenFavorites(days: 60, limit: 30)) ?? []
-        let forgotten = Array(unseen(RadioMemory.prioritized(forgottenEntities.map { SongItem(entity: $0) })).prefix(10))
+        // De todos los "me gusta" que llevas sin poner, primero los de artistas que escuchas AHORA (con algo de azar); antes salian los que menos habias oido.
+        let forgottenEntities = (try? await DatabaseService.shared.fetchForgottenFavorites(days: 60, limit: 6000)) ?? []
+        let ranked = forgottenEntities
+            .map { SongItem(entity: $0) }
+            .map { (song: $0, score: TasteMemory.shared.familiarity(of: $0) + Double.random(in: 0 ..< 0.4)) }
+            .sorted { $0.score > $1.score }
+            .prefix(30)
+            .map { $0.song }
+        let forgotten = Array(unseen(RadioMemory.prioritized(ranked)).prefix(10))
         let released = await newReleaseSongs()
         let fresh = Array(unseen(released.songs).prefix(4))
         PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades \(released.songs.count) (elegidas \(fresh.count))")
@@ -578,6 +616,7 @@ enum RadioPlanner {
     private static func usable(_ song: SongItem, allowSleep: Bool = false) -> Bool {
         !ParaTiMix.isBlocked(song, allowSleep: allowSleep)
             && !RadioBlocklist.contains(song)
+            && TasteMemory.shared.verdict(for: song).level != .notNow
             && song.musicVideoType != "MUSIC_VIDEO_TYPE_UGC"
             && song.musicVideoType != "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
     }
@@ -854,11 +893,12 @@ enum RadioPlanner {
         return matches(artist: parts.artist, song: song) && matches(title: parts.title, song: song)
     }
 
-    private static func isStale(_ song: SongItem, skips: [String: Int], recent: Set<String>) -> Bool {
+    private static func isStale(_ song: SongItem, recent: Set<String>) -> Bool {
         let key = RadioBlocklist.dedupeKey(for: song)
+        let level = TasteMemory.shared.verdict(for: song).level
         return TasteMemory.shared.heardRecently(key: key, days: 14)
-            || (skips[song.videoId] ?? 0) >= 1
-            || TasteMemory.shared.isDisfavored(artist: song.artists.first?.name ?? "")
+            || level == .tired
+            || level == .notNow
             || recent.contains(key)
     }
 
@@ -1025,11 +1065,10 @@ enum RadioPlanner {
         var pendingSongs: [String] = []
         var sources: [String: String] = [:]
         // Se miran al empezar: la musica arranca antes de acabar la busqueda y lo que la radio ya esta poniendo no debe contar como "puesto hace poco".
-        let skips = SkipLog.recentCounts()
         let recent = RadioMemory.recentKeys
         // A quien escucha la busqueda solo le llegan las que de verdad entran; las ya oidas se deciden al final.
         func announce(_ event: RadioSearchEvent) {
-            if case .found(let song) = event, isStale(song, skips: skips, recent: recent) { return }
+            if case .found(let song) = event, isStale(song, recent: recent) { return }
             onEvent?(event)
         }
         if recipe.wantsNew, !artists.isEmpty {
@@ -1081,10 +1120,10 @@ enum RadioPlanner {
         var fresh: [SongItem] = []
         var stale: [SongItem] = []
         for song in collected {
-            if isStale(song, skips: skips, recent: recent) { stale.append(song) } else { fresh.append(song) }
+            if isStale(song, recent: recent) { stale.append(song) } else { fresh.append(song) }
         }
         PlaybackReport.record("radio: tanda: \(fresh.count) nuevas para ti y \(stale.count) ya oidas, saltadas o puestas hace poco (solo entran si hacen falta)")
-        let songs = fresh + stale.prefix(max(0, 10 - fresh.count))
+        let songs = RadioMemory.pushDownLowered(fresh) + stale.prefix(max(0, 10 - fresh.count))
         // Las que entran aun estando oidas, saltadas o puestas hace poco se marcan: son las que mas se saltan.
         for song in stale.prefix(max(0, 10 - fresh.count)) { sources[song.videoId] = (sources[song.videoId] ?? "otra") + "-repetida" }
         return RadioQueue(songs: songs, requests: requests, pendingSongs: pendingSongs, pendingArtists: pendingArtists, sources: sources)

@@ -188,8 +188,9 @@ enum PlayLog {
         let origin: String
         let source: String
         let position: String
-        /// El primer artista, para la clave de gustos (el de arriba es el texto de pantalla con todos).
-        let firstArtist: String
+        /// Los artistas y el disco, para los gustos (el `artist` de arriba es el texto de pantalla con todos).
+        let artists: [String]
+        let album: String?
         /// Sono con la sesion de dormir en marcha: no cuenta para los gustos y se marca en el registro.
         let sleep: Bool
     }
@@ -228,7 +229,8 @@ enum PlayLog {
             origin: origin,
             source: DownloadManager.shared.isDownloaded(videoId: videoId) ? "descarga" : "stream",
             position: "\(np.queueIndex + 1)/\(np.queueSongs.count)",
-            firstArtist: song?.artists.first?.name ?? "",
+            artists: song?.artists.map(\.name) ?? [],
+            album: song?.album,
             sleep: SleepSession.shared.isActive
         )
         current = info
@@ -256,9 +258,6 @@ enum PlayLog {
         let byRadio = np.lastRadioAdvance != nil && np.lastRadioAdvance == np.lastManualSkipTime
         let manual = mixSkip != nil || (!byRadio && (np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false))
         let automatic = date.timeIntervalSince(np.lastAutomaticChange) < 3
-        // Un salto entre los 2 y los 20 s se apunta en SkipLog al dejar de sonar la cancion (PlaybackStateService); con mezcla la cancion suena mas de 20 s en total y no se
-        // apuntaba. Si el tiempo real aun cae en 2-20 s, ya lo apunto el otro: no se duplica.
-        if let skip = mixSkip, skip.position >= 2, skip.position < 20, realElapsed >= 20, !info.sleep { SkipLog.record(videoId: videoId) }
         // La direccion fallo al cargar y se pide de nuevo: no es un salto del usuario y de ahi no se aprende nada.
         let failed = elapsed < 2 && (np.failedLoad.map { $0.videoId == videoId && abs(date.timeIntervalSince($0.at)) < 10 } ?? false)
         if failed { np.failedLoad = nil }
@@ -285,7 +284,10 @@ enum PlayLog {
         // Lo que sabe la app de tus gustos (TasteMemory) sale de como acaba cada cancion. Nada de esto depende de la subida de registros.
         // Una sesion de dormir, o una cancion marcada como de dormir, no enseña nada.
         if !failed, !info.sleep, !SleepFilter.shared.isSleep(videoId: videoId) {
-            TasteMemory.shared.recordPlay(title: info.title, artist: info.firstArtist, duration: info.duration, elapsed: elapsed, reason: reason)
+            TasteMemory.shared.recordPlay(
+                videoId: videoId, title: info.title, artists: info.artists, album: info.album,
+                duration: info.duration, elapsed: elapsed, reason: reason
+            )
         }
         if !failed {
             ListeningCounters.record(origin: info.origin, reason: reason, elapsed: elapsed, sleep: info.sleep || SleepFilter.shared.isSleep(videoId: videoId))

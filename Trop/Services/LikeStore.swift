@@ -13,7 +13,10 @@ import GRDB
 class LikeStore: ObservableObject {
     static let shared = LikeStore()
 
-    @Published private(set) var liked: [String: Bool] = [:]
+    @Published private(set) var liked: [String: Bool] = [:] {
+        // Los gustos (TasteMemory) se consultan fuera del hilo principal: se les pasa la lista cada vez que cambia.
+        didSet { TasteMemory.shared.setLiked(Set(liked.filter { $0.value }.keys)) }
+    }
     /// Canciones marcadas con "No me gusta" (se guardan en el dispositivo).
     @Published private(set) var disliked: Set<String> = Set(
         UserDefaults.standard.stringArray(forKey: "likeStore.disliked") ?? []

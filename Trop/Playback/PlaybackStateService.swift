@@ -21,29 +21,55 @@ actor PlaybackStateService {
     private var periodicCheckTask: Task<Void, Never>?
     private var bankedPlayTimeMs: Int64 = 0
     /// Tiempo en pausa de la cancion que suena (no cuenta como escuchado).
-    private var pausedSince: Date?
-    private var pausedTotal: TimeInterval = 0
+    /// Desde cuando no suena (en pausa o cargando) y cuanto lleva sin sonar la cancion actual: no cuenta como escuchado.
+    private var silentSince: Date?
+    private var silentTotal: TimeInterval = 0
+    private var userPaused = false
+    /// El reproductor no esta sacando audio (cargando, esperando a la red o en pausa): `core-idle` de mpv.
+    private var engineIdle = false
+    private var engineSequence = 0
+    /// Lo que ha estado sin sonar por carga o cortes (sin contar tus pausas), para el registro.
+    private var stallSince: Date?
+    private var stallTotal: TimeInterval = 0
 
     private init() {}
 
     /// La musica se pausa o se reanuda.
     func setPlaying(_ playing: Bool) {
         guard isTracking else { return }
-        if playing {
-            if let since = pausedSince {
-                pausedTotal += Date().timeIntervalSince(since)
-                pausedSince = nil
-            }
-        } else if pausedSince == nil {
-            pausedSince = Date()
+        userPaused = !playing
+        updateSilence()
+    }
+
+    /// El reproductor deja de sacar audio o vuelve a sacarlo. `sequence` crece con cada aviso: uno atrasado no pisa a uno nuevo.
+    func setEngineIdle(_ idle: Bool, sequence: Int) {
+        guard sequence > engineSequence else { return }
+        engineSequence = sequence
+        engineIdle = idle
+        if isTracking { updateSilence() }
+    }
+
+    private func updateSilence() {
+        let now = Date()
+        if userPaused || engineIdle {
+            if silentSince == nil { silentSince = now }
+        } else if let since = silentSince {
+            silentTotal += now.timeIntervalSince(since)
+            silentSince = nil
+        }
+        if engineIdle && !userPaused {
+            if stallSince == nil { stallSince = now }
+        } else if let since = stallSince {
+            stallTotal += now.timeIntervalSince(since)
+            stallSince = nil
         }
     }
 
-    /// Segundos sonados desde `start`, sin las pausas.
+    /// Segundos sonados desde `start`, sin las pausas ni las cargas.
     private func playedElapsed(from start: Date) -> TimeInterval {
-        var paused = pausedTotal
-        if let since = pausedSince { paused += Date().timeIntervalSince(since) }
-        return max(0, Date().timeIntervalSince(start) - paused)
+        var silent = silentTotal
+        if let since = silentSince { silent += Date().timeIntervalSince(since) }
+        return max(0, Date().timeIntervalSince(start) - silent)
     }
 
     func startTracking(videoId: String) {
@@ -52,8 +78,13 @@ actor PlaybackStateService {
         isTracking = true
         hasRecordedPlayback = false
         bankedPlayTimeMs = 0
-        pausedSince = nil
-        pausedTotal = 0
+        userPaused = false
+        silentTotal = 0
+        silentSince = nil
+        stallTotal = 0
+        stallSince = nil
+        updateSilence()
+        TasteMemory.shared.touchMusic()
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
         // Una cancion ya marcada como de dormir, o lo que se pone desde el chip Dormir, enciende la sesion (con "Deshacer").
         // Si se ha tocado en el chip, siempre; lo que empieza solo respeta que se parara hace poco.
@@ -78,8 +109,11 @@ actor PlaybackStateService {
                 guard let self, let start = await self.playbackStartTime, await self.isTracking else { return }
                 let elapsed = await self.playedElapsed(from: start)
                 let current = await self.currentVideoId ?? ""
-                // Sonando (no en pausa): la sesion de dormir, si la hay, sigue viva.
-                if await self.pausedSince == nil { SleepSession.shared.touch() }
+                // Sonando (no en pausa): la sesion de dormir, si la hay, y la escucha actual siguen vivas.
+                if await !self.userPaused {
+                    SleepSession.shared.touch()
+                    TasteMemory.shared.touchMusic()
+                }
                 // Bank every 5s chunk so skipped tracks still count toward Top 100.
                 await self.bankPlayTime(videoId: current, elapsedMs: Int64(elapsed * 1000), minimumMs: 5_000)
                 if elapsed >= self.historyDurationThreshold, !(await self.hasRecordedPlayback) {
@@ -99,6 +133,10 @@ actor PlaybackStateService {
             return
         }
         let elapsed = playedElapsed(from: start)
+        let stalled = stallTotal + (stallSince.map { Date().timeIntervalSince($0) } ?? 0)
+        if stalled >= 2 {
+            PlaybackReport.record(String(format: "reproduccion: %@ estuvo %.0f s sin sonar por carga o cortes (no cuentan; sonaron %.0f s)", videoId, stalled, elapsed))
+        }
         let endedAt = Date()
         Task { @MainActor in PlayLog.ended(videoId: videoId, elapsed: elapsed, at: endedAt) }
         Log.playbackState.debug("Stopped tracking videoId=\(videoId) totalElapsed=\(String(format: "%.1f", elapsed))s")
@@ -109,8 +147,6 @@ actor PlaybackStateService {
         if elapsed >= historyDurationThreshold, !hasRecordedPlayback {
             await firePlayback(videoId: videoId, playTimeMs: Int64(elapsed * 1000))
         } else if elapsed < historyDurationThreshold {
-            // Una cancion que se deja de oir entre los 2 y los 20 s es un salto: no entra en el historial (30 s o mas), asi que se apunta aparte.
-            if elapsed >= 2, elapsed < 20, !SleepSession.shared.isActive { SkipLog.record(videoId: videoId) }
             Log.playbackState.debug(
                 "Elapsed \(String(format: "%.1f", elapsed))s below threshold \(self.historyDurationThreshold)s — skipping history recording"
             )
@@ -239,7 +275,10 @@ actor PlaybackStateService {
         playbackStartTime = nil
         isTracking = false
         bankedPlayTimeMs = 0
-        pausedSince = nil
-        pausedTotal = 0
+        userPaused = false
+        silentTotal = 0
+        silentSince = nil
+        stallTotal = 0
+        stallSince = nil
     }
 }

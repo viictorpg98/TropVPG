@@ -8,7 +8,7 @@
 //  - CONOCIDAS (70%): lo que mas escuchas segun tu historial local (cada reproduccion de 30 s o mas cuenta, con mas peso las recientes: la
 //    mitad a los ~80 dias) y "Listen again" de YouTube Music (el historial de tu cuenta, de muchos años). Los "Me gusta" solo dan un 15% mas
 //    a una cancion que ademas escuchas (los tuyos son muchisimos y muy antiguos). Se quitan las de dormir (las que casi siempre suenan de
-//    noche, o una larga que acabo sonando de noche), las que has saltado dos veces, "no me gusta", artistas ocultos y explicitas si las
+//    noche, o una larga que acabo sonando de noche), las saltadas en esta escucha o que ya te cansan (ver TasteMemory), "no me gusta", artistas ocultos y explicitas si las
 //    ocultas. Lo que sono hace menos de un dia o salio en el ultimo "Para ti" pesa menos. La musica de dormir (ver SleepFilter: marca manual,
 //    historial, palabras del titulo) se quita de TODO: conocidas, "Listen again", semillas, radios de descubrimiento y mezcla guardada.
 //  - DESCUBRIMIENTO (30%): la radio de YouTube de 2 canciones tuyas (semillas fijas 30 min, para aprovechar la cache) y la mezcla guardada
@@ -71,12 +71,18 @@ enum ParaTiMix {
         return false
     }
 
-    /// Lo que oiste ENTERO hace menos de 3 dias pesa un 70 % menos en "Para ti" (sigue pudiendo salir, pero no lo de hoy); la nota de lo que te gusta o saltas
-    /// (TasteMemory) lo ajusta entre 0,3 y 1,5.
+    /// Lo que oiste ENTERO hace menos de 3 dias pesa un 70 % menos en "Para ti" (sigue pudiendo salir, pero no lo de hoy); como te ha ido con la cancion, su
+    /// disco y sus artistas (TasteMemory) lo ajusta. Cuanto escuchas al artista ya va en el peso del historial.
     private static func tasteFactor(_ song: SongItem) -> Double {
-        var factor = min(1.5, max(0.3, TasteMemory.shared.weight(for: song)))
+        var factor = TasteMemory.shared.taste(for: song)
         if TasteMemory.shared.heardRecently(key: RadioBlocklist.dedupeKey(for: song), days: 3) { factor *= 0.3 }
         return factor
+    }
+
+    /// Saltada en esta escucha, o saltada tantas veces que ya cansa: no se elige (ver TasteMemory).
+    private static func isSetAside(_ song: SongItem) -> Bool {
+        let level = TasteMemory.shared.verdict(for: song).level
+        return level == .tired || level == .notNow
     }
 
     private static func artistKey(_ song: SongItem) -> String {
@@ -90,7 +96,6 @@ enum ParaTiMix {
         profile.eventsRead = eventsRead
         profile.songsWithHistory = stats.count
         let recentPicks = Set(UserDefaults.standard.stringArray(forKey: recentPicksKey) ?? [])
-        let skips = SkipLog.recentCounts()
         // Musica para dormir (ver SleepFilter): se evalua TODO el historial y el resultado se guarda para que tambien lo use lo que no viene
         // de el (Listen again, semillas, radios, widgets). Una cancion de duracion normal solo se quita con la marca manual.
         let sleepEval = SleepFilter.shared.evaluate(stats: stats)
@@ -108,7 +113,7 @@ enum ParaTiMix {
             }
             let song = SongItem(entity: entity)
             if isBlocked(song) { continue }
-            if (skips[entity.id] ?? 0) >= 2 {
+            if isSetAside(song) {
                 profile.skipExcluded += 1
                 continue
             }
@@ -137,7 +142,7 @@ enum ParaTiMix {
         for (position, candidate) in list.enumerated() { index[candidate.song.videoId] = position }
         let recentPicks = Set(UserDefaults.standard.stringArray(forKey: recentPicksKey) ?? [])
         var used = 0
-        for song in listenAgain where !isBlocked(song) {
+        for song in listenAgain where !isBlocked(song) && !isSetAside(song) {
             let weight = (recentPicks.contains(song.videoId) ? base * 0.35 : base) * tasteFactor(song)
             if let position = index[song.videoId] {
                 list[position].weight = max(list[position].weight, weight)
@@ -194,7 +199,7 @@ enum ParaTiMix {
 
     /// Sin historial local: una de "Listen again" al azar.
     static func firstFromListenAgain(_ listenAgain: [SongItem]) -> SongItem? {
-        listenAgain.filter { !isBlocked($0) }.randomElement()
+        listenAgain.filter { !isBlocked($0) && !isSetAside($0) }.randomElement()
     }
 
     /// La cola de "Para ti": como "Iniciar radio" sobre la primera cancion, la radio de YouTube de esa cancion (en su orden, que ya fluye con estilo parecido), sin las
@@ -266,6 +271,7 @@ enum ParaTiMix {
         var seen = Set<String>()
         func usableForDiscovery(_ song: SongItem) -> Bool {
             !isBlocked(song)
+                && !isSetAside(song)
                 && song.musicVideoType != "MUSIC_VIDEO_TYPE_UGC"
                 && !familiarIds.contains(song.videoId)
                 && !recentlyPlayed.contains(song.videoId)

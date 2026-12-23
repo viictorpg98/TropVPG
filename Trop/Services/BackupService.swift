@@ -37,7 +37,7 @@ enum BackupSettings {
     }
 
     private static let prefixes = [
-        "settings.", "taste.", "sleepFilter.", "radio.", "likeStore.", "hiddenArtists.", "automix.", "playback.skips",
+        "settings.", "taste.", "sleepFilter.", "radio.", "likeStore.", "hiddenArtists.", "automix.",
         "counters.", "episode.positions", "Search."
     ]
 
