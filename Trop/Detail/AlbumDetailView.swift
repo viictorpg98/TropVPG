@@ -18,7 +18,6 @@ final class AlbumDetailViewModel {
     var error: Error?
     var isSaved = false
 
-    private let innerTube = InnerTubeClient.tropShared
 
     init(browseId: String) {
         self.browseId = browseId
@@ -31,7 +30,7 @@ final class AlbumDetailViewModel {
         error = nil
 
         do {
-            let json = try await innerTube.browse(browseId: browseId)
+            let json = try await YouTubeRead.browse(browseId: browseId)
             Log.albumDetailViewModel.debug("Got browse response, parsing...")
             let parsed = Self.parseAlbumDetail(from: json, browseId: browseId)
             album = parsed

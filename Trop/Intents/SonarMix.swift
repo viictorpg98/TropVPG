@@ -415,7 +415,7 @@ enum SonarMix {
     /// porque "Mezclado para ti" suele venir mas abajo).
     /// Con `deep: false` solo la primera pagina (una peticion).
     private static func loadHomeSections(deep: Bool = true) async -> [HomePage.Section]? {
-        guard let json = try? await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home"),
+        guard let json = try? await YouTubeRead.browse(browseId: "FEmusic_home"),
               let page = HomePageParser.parseHomePage(from: json) else {
             trace("inicio: la peticion fallo")
             return nil
@@ -427,7 +427,7 @@ enum SonarMix {
         var attempts = 0
         while attempts < 4, mixedForYou(in: sections) == nil, let token = continuation {
             attempts += 1
-            guard let json = try? await InnerTubeClient.tropShared.browse(continuation: token),
+            guard let json = try? await YouTubeRead.browse(continuation: token),
                   let (more, next) = HomePageParser.parseContinuationSections(from: json) else { break }
             sections.append(contentsOf: more)
             continuation = next
@@ -441,14 +441,14 @@ enum SonarMix {
         await prepareSession()
         guard NetworkMonitor.shared.hasConnection else { return nil }
         return await withTimeout(seconds: 20) { () async -> [HomePage.Section]? in
-            guard let json = try? await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home"),
+            guard let json = try? await YouTubeRead.browse(browseId: "FEmusic_home"),
                   let page = HomePageParser.parseHomePage(from: json) else { return nil }
             var sections = page.sections
             var continuation = page.continuation
             var attempts = 0
             while attempts < 4, !sections.contains(where: { HomeSectionTitles.isQuickPicks($0.title) }), let token = continuation {
                 attempts += 1
-                guard let json = try? await InnerTubeClient.tropShared.browse(continuation: token),
+                guard let json = try? await YouTubeRead.browse(continuation: token),
                       let (more, next) = HomePageParser.parseContinuationSections(from: json) else { break }
                 sections.append(contentsOf: more)
                 continuation = next
@@ -715,7 +715,7 @@ enum SonarMix {
 
         case .latest(let name, let kind):
             guard let artist = await findArtist(name),
-                  let json = try? await InnerTubeClient.tropShared.browse(browseId: artist.browseId) else { return nil }
+                  let json = try? await YouTubeRead.browse(browseId: artist.browseId) else { return nil }
             let info = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: artist.browseId)
             trace("ultimo de \(artist.name): albumes \(info.albums.prefix(3).map(\.title)), sencillos \(info.singles.prefix(3).map(\.title))")
             let item: AlbumItem?
@@ -773,7 +773,7 @@ enum SonarMix {
 
     private static func releaseYear(_ item: AlbumItem) async -> Int? {
         if let year = item.year { return year }
-        guard let json = try? await InnerTubeClient.tropShared.browse(browseId: item.browseId) else { return nil }
+        guard let json = try? await YouTubeRead.browse(browseId: item.browseId) else { return nil }
         return AlbumDetailViewModel.parseAlbumDetail(from: json, browseId: item.browseId).year
     }
 
@@ -810,7 +810,7 @@ enum SonarMix {
     }
 
     private static func albumTarget(_ album: AlbumItem) async -> VoiceTarget? {
-        guard let json = try? await InnerTubeClient.tropShared.browse(browseId: album.browseId) else { return nil }
+        guard let json = try? await YouTubeRead.browse(browseId: album.browseId) else { return nil }
         let info = AlbumDetailViewModel.parseAlbumDetail(from: json, browseId: album.browseId)
         guard !info.songs.isEmpty else { return nil }
         return VoiceTarget(kind: .album, title: info.title, artist: info.artists.first?.name, songs: info.songs, asQueue: true)
@@ -947,14 +947,14 @@ enum SonarMix {
     static func playCategory(keywords: [String]) async -> String? {
         await prepareSession()
         guard NetworkMonitor.shared.hasConnection,
-              let json = try? await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home"),
+              let json = try? await YouTubeRead.browse(browseId: "FEmusic_home"),
               let page = HomePageParser.parseHomePage(from: json) else { return nil }
         let chip = page.chips.first { chip in
             let title = folded(chip.title)
             return keywords.contains { title.contains($0) }
         }
         guard let chip, let params = chip.params,
-              let chipJson = try? await InnerTubeClient.tropShared.browse(
+              let chipJson = try? await YouTubeRead.browse(
                   browseId: "FEmusic_home", params: params, locale: .deviceLanguage
               ),
               let chipPage = HomePageParser.parseHomePage(from: chipJson, chipMode: true) else { return nil }

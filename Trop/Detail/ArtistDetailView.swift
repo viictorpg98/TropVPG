@@ -18,7 +18,6 @@ final class ArtistDetailViewModel {
     var isLoading = true
     var error: Error?
 
-    private let innerTube = InnerTubeClient.tropShared
 
     init(browseId: String) {
         self.browseId = browseId
@@ -30,7 +29,7 @@ final class ArtistDetailViewModel {
         error = nil
 
         do {
-            let json = try await innerTube.browse(browseId: browseId)
+            let json = try await YouTubeRead.browse(browseId: browseId)
             let parsed = Self.parseArtistDetail(from: json, browseId: browseId)
             Self.preloadHeroArtwork(for: parsed.thumbnailUrl)
             artist = parsed

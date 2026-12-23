@@ -234,7 +234,7 @@ final class AudioCounterpartStore {
     }
 
     nonisolated private static func lookup(_ videoId: String) async -> Outcome {
-        guard let json = try? await InnerTubeClient.tropShared.next(videoId: videoId, playlistId: "RDAMVM\(videoId)") else {
+        guard let json = try? await YouTubeRead.next(videoId: videoId, playlistId: "RDAMVM\(videoId)") else {
             return .failed
         }
         let parsed = counterpart(in: json, seed: videoId)

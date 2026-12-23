@@ -30,7 +30,7 @@ actor MusicSearch {
             return try await guest(query: query, params: params, continuation: continuation)
         } catch let rejected as Rejected {
             PlaybackReport.record("busqueda sin sesion: respuesta no valida (\(rejected.status)); se busca con la sesion")
-            return try await InnerTubeClient.tropShared.search(query: query, params: params, continuation: continuation, client: .webRemix)
+            return try await YouTubeRead.search(query: query, params: params, continuation: continuation, client: .webRemix)
         }
     }
 

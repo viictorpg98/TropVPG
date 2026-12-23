@@ -52,7 +52,7 @@ final class ExploreViewModel {
         // La lista de tendencias del pais se pide a la vez que la pagina (antes iba despues, una peticion tras otra).
         let trendingTask = Task { await fetchRegionalTrending(region: region) }
         do {
-            let json = try await InnerTubeClient.tropShared.browse(
+            let json = try await YouTubeRead.browse(
                 browseId: HomePageParser.exploreBrowseId,
                 formData: ["selectedValues": [region]]
             )
@@ -94,7 +94,7 @@ final class ExploreViewModel {
     /// cannot move — but per-country charts can, via the country selector.
     /// Nil on any failure (explore's own items are then kept).
     private func fetchRegionalTrending(region: String) async -> [SongItem]? {
-        guard let playlistId = try? await RegionalCharts.trendingPlaylistId(country: region, using: InnerTubeClient.tropShared),
+        guard let playlistId = try? await YouTubeRead.run("charts", patience: YouTubeRead.pagePatience, { try await RegionalCharts.trendingPlaylistId(country: region, using: $0) }),
               let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId) else { return nil }
         let songs = rows.compactMap { item -> SongItem? in
             guard let renderer = item["musicResponsiveListItemRenderer"] as? [String: Any] else { return nil }
@@ -107,7 +107,7 @@ final class ExploreViewModel {
 
     static func loadBrowseDetail(browseId: String, params: String?) async -> [ExploreSection] {
         do {
-            let json = try await InnerTubeClient.tropShared.browse(browseId: browseId, params: params)
+            let json = try await YouTubeRead.browse(browseId: browseId, params: params)
             return HomePageParser.parseExploreSections(from: json)
         } catch {
             Log.explore.error("Explore page \(browseId) failed: \(error)")
@@ -121,7 +121,7 @@ final class ExploreViewModel {
     static func loadMoodDetail(_ mood: MoodItem) async -> [ExploreSection] {
         Log.explore.debug("Explore mood '\(mood.title)' fetch params=\(mood.params ?? "none")")
         do {
-            let json = try await InnerTubeClient.tropShared.browse(
+            let json = try await YouTubeRead.browse(
                 browseId: HomePageParser.moodsCategoryBrowseId,
                 params: mood.params
             )

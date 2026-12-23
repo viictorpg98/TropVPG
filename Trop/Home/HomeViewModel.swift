@@ -228,7 +228,7 @@ final class HomeViewModel {
             attempts += 1
             isLoadingMore = true
             do {
-                let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
+                let json = try await YouTubeRead.browse(continuation: continuation)
                 guard let (newSections, next) = await Self.parseContinuation(json) else {
                     isLoadingMore = false
                     break
@@ -270,7 +270,7 @@ final class HomeViewModel {
             return
         }
         do {
-            let json = try await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home")
+            let json = try await YouTubeRead.browse(browseId: "FEmusic_home")
             guard let page = await Self.parseHome(json) else {
                 await useCachedHome(orFail: InnerTubeError.decodingFailed, generation: generation)
                 return
@@ -425,7 +425,7 @@ final class HomeViewModel {
             if chip.params == nil { return HomePage(chips: [], sections: [], continuation: nil) }
         }
         do {
-            let json = try await InnerTubeClient.tropShared.browse(
+            let json = try await YouTubeRead.browse(
                 browseId: "FEmusic_home",
                 params: chip.params,
                 locale: .deviceLanguage
@@ -528,7 +528,7 @@ final class HomeViewModel {
         Task {
             defer { isLoadingMore = false }
             do {
-                let json = try await InnerTubeClient.tropShared.browse(
+                let json = try await YouTubeRead.browse(
                     continuation: continuation,
                     locale: selectedChip != nil ? YouTubeLocale.deviceLanguage : nil
                 )

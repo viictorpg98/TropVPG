@@ -326,7 +326,7 @@ enum RadioPlanner {
         await SonarMix.prepareSession()
         guard NetworkMonitor.shared.hasConnection else { return ([], 0) }
         let found = await SonarMix.withTimeout(seconds: 8) { () async -> (songs: [SongItem], requests: Int)? in
-            guard let json = try? await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home"),
+            guard let json = try? await YouTubeRead.browse(browseId: "FEmusic_home"),
                   let page = HomePageParser.parseHomePage(from: json) else { return nil }
             var requests = 1
             guard let section = page.sections.first(where: { isNewReleasesTitle($0.title) }) else { return (songs: [], requests: requests) }
@@ -1003,7 +1003,7 @@ enum RadioPlanner {
                 continue
             }
             requests += 1
-            guard let json = try? await InnerTubeClient.tropShared.browse(browseId: artist.browseId) else { continue }
+            guard let json = try? await YouTubeRead.browse(browseId: artist.browseId) else { continue }
             let info = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: artist.browseId)
             let all = info.singles + info.albums
             // Los de este año, del mas nuevo al mas viejo (a igual año, en el orden de la pagina).

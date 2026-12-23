@@ -9,10 +9,40 @@ import Foundation
 
 enum SyncBridge {
     static let store = TropLibraryStore()
-    static let librarySync = LibrarySyncService(client: InnerTubeClient.tropShared, store: store)
-    static let playlistDetail = PlaylistDetailService(client: InnerTubeClient.tropShared, store: store)
-    static let mutations = MutationService(client: InnerTubeClient.tropShared, store: store)
-    static let incremental = IncrementalSyncService(client: InnerTubeClient.tropShared, librarySync: librarySync)
+    // Los servicios guardan su cliente de YouTube: si este se sustituye (conexion muerta), se rehacen con el nuevo, que es el que
+    // recibe los cambios de cuenta.
+    private struct Services {
+        let client: InnerTubeClient
+        let librarySync: LibrarySyncService
+        let playlistDetail: PlaylistDetailService
+        let mutations: MutationService
+        let incremental: IncrementalSyncService
+    }
+
+    private static let servicesGate = NSLock()
+    nonisolated(unsafe) private static var cachedServices: Services?
+
+    private static var services: Services {
+        let client = InnerTubeClient.tropShared
+        servicesGate.lock()
+        defer { servicesGate.unlock() }
+        if let cached = cachedServices, cached.client === client { return cached }
+        let librarySync = LibrarySyncService(client: client, store: store)
+        let built = Services(
+            client: client,
+            librarySync: librarySync,
+            playlistDetail: PlaylistDetailService(client: client, store: store),
+            mutations: MutationService(client: client, store: store),
+            incremental: IncrementalSyncService(client: client, librarySync: librarySync)
+        )
+        cachedServices = built
+        return built
+    }
+
+    static var librarySync: LibrarySyncService { services.librarySync }
+    static var playlistDetail: PlaylistDetailService { services.playlistDetail }
+    static var mutations: MutationService { services.mutations }
+    static var incremental: IncrementalSyncService { services.incremental }
 
     static var options: LibrarySyncOptions {
         let settings = SettingsStore.shared

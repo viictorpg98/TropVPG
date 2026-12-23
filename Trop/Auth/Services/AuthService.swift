@@ -23,7 +23,7 @@ enum AuthError: LocalizedError {
 actor AuthService {
     static let shared = AuthService()
 
-    private let innerTube = InnerTubeClient.tropShared
+    private var innerTube: InnerTubeClient { InnerTubeClient.tropShared }
     private let cookieStore = CookieStore()
 
 // Imports a raw cookie string (e.g. from browser export) and persists it

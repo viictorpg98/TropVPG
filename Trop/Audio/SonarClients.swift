@@ -143,7 +143,7 @@ enum SonarHLS {
         var hadManifest = false
         for client in [YouTubeClient.iOS, SonarClients.visionOS102] {
             requests += 1
-            guard let json = try? await InnerTubeClient.tropShared.player(videoId: videoId, client: client),
+            guard let json = try? await YouTubeRead.player(videoId: videoId, client: client),
                   let info = Self.info(from: json) else { continue }
             hadManifest = true
             guard let audio = await audioPlaylist(manifest: info.manifest) else { continue }

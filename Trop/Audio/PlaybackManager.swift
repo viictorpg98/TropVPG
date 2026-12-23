@@ -618,13 +618,16 @@ actor PlaybackManager {
                 let attemptStart = Date()
                 asked += 1
                 do {
-                    let result = try await StreamResolver.resolve(
-                        videoId: videoId,
-                        client: client,
-                        using: InnerTubeClient.tropShared,
-                        options: options,
-                        providers: providers
-                    )
+                    let finalOptions = options
+                    let result = try await YouTubeRead.run("/player \(name)", patience: YouTubeRead.playerPatience) {
+                        try await StreamResolver.resolve(
+                            videoId: videoId,
+                            client: client,
+                            using: $0,
+                            options: finalOptions,
+                            providers: providers
+                        )
+                    }
                     clientsWithAddress[videoId, default: []].insert(name)
                     let check = await Self.checkAddress(result.streamUrl)
                     let ms = Int(Date().timeIntervalSince(attemptStart) * 1000)

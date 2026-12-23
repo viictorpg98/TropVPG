@@ -18,7 +18,6 @@ final class PodcastDetailViewModel {
     var error: Error?
     var isSubscribed = false
 
-    private let innerTube = InnerTubeClient.tropShared
 
     init(browseId: String) {
         self.browseId = browseId
@@ -29,7 +28,7 @@ final class PodcastDetailViewModel {
         error = nil
 
         do {
-            let json = try await innerTube.browse(browseId: browseId, locale: .deviceLanguage)
+            let json = try await YouTubeRead.browse(browseId: browseId, locale: .deviceLanguage)
             let parsed = Self.parsePodcastDetail(from: json, browseId: browseId)
             Log.podcastDetail.debug("title=\(parsed.title) author=\(parsed.author ?? "nil") episodes=\(parsed.episodes.count)")
             podcast = parsed

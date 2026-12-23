@@ -10,7 +10,6 @@ import Foundation
 actor PersonalizationService {
     nonisolated static let shared = PersonalizationService()
     private let db = DatabaseService.shared
-    private let innerTube = InnerTubeClient.tropShared
 
     private var enrichmentTasks: [Task<Void, Never>] = []
 
@@ -141,7 +140,7 @@ actor PersonalizationService {
     func buildAccountPlaylists() async -> HomeSection {
         guard await isLoggedIn() else { return .accountPlaylists(items: []) }
         do {
-            let json = try await innerTube.browse(browseId: "FEmusic_liked_playlists")
+            let json = try await YouTubeRead.browse(browseId: "FEmusic_liked_playlists")
             let playlists = LibraryBrowseParser.parsePlaylists(from: json)
             let items = playlists.map {
                 YTItem.playlist(PlaylistItem(
@@ -246,8 +245,7 @@ actor PersonalizationService {
     private func artistPage(_ id: String) async -> [String: Any]? {
         artistPageTasks = artistPageTasks.filter { Date().timeIntervalSince($0.value.date) < 120 }
         if let entry = artistPageTasks[id] { return await entry.task.value }
-        let client = innerTube
-        let task = Task { try? await client.browse(browseId: id) }
+        let task = Task { try? await YouTubeRead.browse(browseId: id) }
         artistPageTasks[id] = (Date(), task)
         return await task.value
     }
@@ -276,7 +274,7 @@ actor PersonalizationService {
     private func fetchSongMetadata(videoId: String) async throws -> SongMetadata? {
         let json: [String: Any]
         do {
-            json = try await innerTube.player(videoId: videoId)
+            json = try await YouTubeRead.player(videoId: videoId)
         } catch {
             return nil
         }
@@ -315,7 +313,7 @@ actor PersonalizationService {
         if let cached = radioCache[cacheKey], Date().timeIntervalSince(cached.date) < 600 {
             return try arranged(cached.value, seed: videoId, limit: options.limit)
         }
-        let json = try await innerTube.next(videoId: videoId, playlistId: playlistId)
+        let json = try await YouTubeRead.next(videoId: videoId, playlistId: playlistId)
         let panel = try extractPlaylistPanel(from: json)
         var songs: [(SongItem, Bool)] = []
         for entry in panel.contents {
@@ -449,7 +447,7 @@ actor PersonalizationService {
               let watchPlaylist = navEndpoint["watchPlaylistEndpoint"] as? [String: Any],
               let playlistId = watchPlaylist["playlistId"] as? String else { return nil }
         let autoVideoId = watchPlaylist["videoId"] as? String
-        guard let autoJson = try? await innerTube.next(videoId: autoVideoId, playlistId: playlistId),
+        guard let autoJson = try? await YouTubeRead.next(videoId: autoVideoId, playlistId: playlistId),
               let autoPanel = try? extractPlaylistPanel(from: autoJson) else { return nil }
         var songs: [SongItem] = []
         for entry in autoPanel.contents {
