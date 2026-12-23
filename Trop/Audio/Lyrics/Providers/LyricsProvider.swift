@@ -17,6 +17,8 @@ struct LyricsQuery: Sendable {
     var videoId: String? = nil
     /// El titulo tal como viene, con sus "(Remix)", "(Live)"... para no coger la letra cronometrada de otra version.
     var rawTitle: String = ""
+    /// Version lenta o acelerada aunque `rawTitle` ya no lo diga (segunda busqueda, con el artista sacado del titulo).
+    var speedChanged = false
 
     var durationSeconds: Int { Int(duration) }
 }

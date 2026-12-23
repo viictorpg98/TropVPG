@@ -38,6 +38,16 @@ struct LyricLine: Identifiable, Equatable, Sendable, Codable {
         text.trimmingCharacters(in: CharacterSet(charactersIn: "♪*· ")).isEmpty
     }
 
+    /// Solo el texto: para cuando los tiempos que trae no son de esta grabacion.
+    var untimed: LyricLine {
+        var line = self
+        line.startTime = nil
+        line.endTime = nil
+        line.words = []
+        line.backing = []
+        return line
+    }
+
     /// El ultimo momento del que hay noticia (para saber si la letra encaja con la duracion).
     var lastMoment: TimeInterval? {
         words.last?.end ?? endTime ?? startTime
@@ -55,6 +65,20 @@ struct LyricsDocument: Equatable, Sendable, Codable {
     var alignedOnDevice: Bool = false
     /// Si sale de una letra puesta a mano, el texto del que salio (si cambia, ya no vale).
     var manualText: String?
+    /// Con que version del casado se calculo (`nil`: la primera, que no sabia con versiones lentas o aceleradas). Opcional: las ya
+    /// guardadas no lo tienen y tienen que seguir leyendose.
+    var alignmentVersion: Int?
+
+    static let alignmentNow = 2
+
+    /// Falta calcular los tiempos en el telefono, o se calcularon mal con la version anterior.
+    var needsAlignment: Bool {
+        if !alignmentTried { return !hasWords }
+        guard (alignmentVersion ?? 1) < Self.alignmentNow else { return false }
+        if !hasWords { return true }
+        let sung = lines.filter { !$0.isInstrumentalMarker }
+        return alignedOnDevice && sung.filter { !$0.words.isEmpty }.count * 5 < sung.count * 3
+    }
 
     var hasWords: Bool { lines.contains { !$0.words.isEmpty } }
     var isSynced: Bool { lines.contains { $0.startTime != nil } }

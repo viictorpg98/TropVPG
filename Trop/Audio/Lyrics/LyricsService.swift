@@ -157,6 +157,7 @@ actor LyricsService {
     func saveAlignment(videoId: String, lines: [LyricLine]?) -> LyricsDocument? {
         guard var document = stored(videoId) else { return nil }
         document.alignmentTried = true
+        document.alignmentVersion = LyricsDocument.alignmentNow
         if let lines {
             document.lines = lines
             document.alignedOnDevice = true

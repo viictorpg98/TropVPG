@@ -89,13 +89,19 @@ final class LyricsStore {
     /// Ninguna fuente tiene los tiempos por palabra: se calculan escuchando la cancion (una vez por cancion).
     private func alignIfNeeded(_ id: String) async {
         guard SettingsStore.shared.lyricsAlignOnDevice, id == videoId, id != unavailableId, let current = document,
-              !current.hasWords, !current.alignmentTried, !current.lines.isEmpty else { return }
+              current.needsAlignment, !current.lines.isEmpty else { return }
         // Que la cancion termine de cargar antes de ponerse a leerla entera.
         try? await Task.sleep(for: .seconds(3))
         guard !Task.isCancelled, id == videoId, UIApplication.shared.applicationState == .active else { return }
         isAligning = true
         defer { if id == videoId { isAligning = false } }
-        let outcome = await LyricsAligner.align(videoId: id, lines: current.lines) { [weak self] partial in
+        // Si antes solo se casaron unas pocas lineas, se empieza sin esas palabras.
+        let lines = current.lines.map { line -> LyricLine in
+            var clean = line
+            clean.words = []
+            return clean
+        }
+        let outcome = await LyricsAligner.align(videoId: id, lines: lines) { [weak self] partial in
             guard let self, id == self.videoId, var shown = self.document else { return }
             shown.lines = partial
             shown.alignedOnDevice = true

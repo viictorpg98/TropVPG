@@ -77,6 +77,33 @@ enum LyricsMatching {
         return abs(Double(query.durationSeconds) - duration) <= tolerance
     }
 
+    private static let speedPattern = #"(?<![a-z])(s ?l ?o ?w ?e ?d|s ?p ?e ?d[ -]?u ?p|n ?i ?g ?h ?t ?c ?o ?r ?e)(?![a-z])"#
+
+    /// "slowed", "sped up" o "nightcore" en el titulo (tambien "s l o w e d" o con letras de adorno): los tiempos de la original no valen.
+    static func changesSpeed(_ title: String) -> Bool {
+        let plain = title.precomposedStringWithCompatibilityMapping.lowercased()
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return plain.range(of: speedPattern, options: .regularExpression) != nil
+    }
+
+    /// Los trozos "artista - cancion" (o al reves) de una subida asi, sin adornos ni "slowed": quien la sube no es el artista.
+    static func titleParts(_ title: String) -> [String] {
+        var text = title.precomposedStringWithCompatibilityMapping
+        for pattern in [#"[\(\[\{【「『][^\)\]\}】」』]*[\)\]\}】」』]"#, #"(\||//|\{).*$"#] {
+            text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
+        }
+        for separator in [" – ", " — ", " ~ "] { text = text.replacingOccurrences(of: separator, with: " - ") }
+        let edges = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "-–—~,.+&_·:"))
+        return text.components(separatedBy: " - ").compactMap { part -> String? in
+            var clean = part.filter { $0.isLetter || $0.isNumber || $0.isPunctuation || $0.isWhitespace }
+            if let marker = clean.range(of: speedPattern + "|(?<![a-z])reverb", options: [.regularExpression, .caseInsensitive]) {
+                clean = String(clean[..<marker.lowerBound])
+            }
+            clean = clean.trimmingCharacters(in: edges)
+            return clean.isEmpty ? nil : clean
+        }
+    }
+
     /// La letra cabe en la cancion: no se pasa del final ni se queda a mucho menos de la mitad.
     static func plausible(_ lines: [LyricLine], duration: TimeInterval) -> Bool {
         guard duration >= 60, lines.count >= 3, let end = lines.compactMap(\.lastMoment).max(), end > 0 else { return true }

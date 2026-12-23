@@ -141,6 +141,18 @@ enum LyricsAlignmentMatcher {
         return result
     }
 
+    /// Como `align`, pero si los tiempos que trae la letra no encajan (coloca menos del 60 % de las lineas: suele ser la de la original en
+    /// una version lenta o acelerada) se casa desde cero, y se queda con eso solo si coloca mas.
+    static func alignRetiming(_ lines: [LyricLine], heard: [HeardWord]) -> (lines: [LyricLine], retimed: Bool) {
+        let anchored = align(lines, heard: heard)
+        let sung = lines.filter { !$0.isInstrumentalMarker }.count
+        func placed(_ result: [LyricLine]) -> Int { result.filter { !$0.words.isEmpty && !$0.isInstrumentalMarker }.count }
+        guard lines.contains(where: { $0.startTime != nil }), placed(anchored) * 5 < sung * 3 else { return (anchored, false) }
+        let free = align(lines.map(\.untimed), heard: heard)
+        guard placed(free) * 5 >= sung * 3, placed(free) > placed(anchored) else { return (anchored, false) }
+        return (free, true)
+    }
+
     /// Lineas sin ningun momento entre otras que si lo tienen: se reparten para que el resaltado no salte.
     static func fillMissingStarts(_ lines: [LyricLine]) -> [LyricLine] {
         var result = lines

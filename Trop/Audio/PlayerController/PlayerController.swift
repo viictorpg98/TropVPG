@@ -224,12 +224,21 @@ extension PlayerController {
             return
         }
 
-        if let videoId, let title, videoId != NowPlaying.shared.videoId {
+        // YouTube no siempre manda el titulo (canciones con control de edad por TVHTML5): sin el, la cancion elegida se descartaba mas abajo como
+        // si ya hubiera otra, y no sonaba nunca. Se coge el de la cola.
+        let queued = videoId.flatMap { id in NowPlaying.shared.queueSongs.first { $0.videoId == id } }
+        let shownTitle = title.flatMap { $0.isEmpty ? nil : $0 } ?? queued?.title
+        let shownArtist = artist.flatMap { $0.isEmpty ? nil : $0 } ?? queued?.artists.map(\.name).joined(separator: ", ")
+
+        if let videoId, let shownTitle, videoId != NowPlaying.shared.videoId {
             // Una cancion nueva que no ha pasado por `NowPlaying.playCurrentSong` (Siri y los atajos, tocar una cancion en una
             // lista, radios...): aqui se hace lo mismo que alli al cambiar de cancion. Sin esto la primera cancion no pedia su
             // onda, AutoMix no se enteraba del cambio (y no esperaba sus segundos de margen antes de analizar en streaming).
             AutoMixEngine.shared.songChanged()
-            NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
+            NowPlaying.shared.update(
+                title: shownTitle, artist: shownArtist, videoId: videoId,
+                artists: artists.isEmpty ? queued?.artists ?? [] : artists, thumbnailUrl: thumbnailUrl ?? queued?.thumbnailUrl
+            )
             let np = NowPlaying.shared
             WaveformStore.shared.songStarted(
                 current: videoId,
@@ -342,13 +351,15 @@ extension PlayerController {
         }
     }
 
-    func setPaused(_ paused: Bool) {
+    func setPaused(_ paused: Bool, reason: String = #function) {
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
         guard currentlyPaused != paused else {
             updateNowPlayingProgress()
             return
         }
+        // Para el informe: quien la ha parado o reanudado (una pausa de madrugada no dejaba rastro).
+        PlaybackReport.record("reproductor: \(paused ? "pausa" : "reanuda") (\(reason))")
         withMpv { mpv in
             var flag: Int32 = paused ? 1 : 0
             mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &flag)
@@ -1168,9 +1179,10 @@ extension PlayerController {
         case .began:
             Log.player.info("AUDIO_INTERRUPTION began")
             wasPlayingBeforeInterruption = desiredPlaying || playState.value == .playing
+            PlaybackReport.record("interrupcion de audio: empieza (sonaba: \(wasPlayingBeforeInterruption))")
             if playState.value == .playing {
                 Task { @MainActor in
-                    self.setPaused(true)
+                    self.setPaused(true, reason: "interrupcion de audio")
                     self.desiredPlaying = self.wasPlayingBeforeInterruption
                 }
             }
@@ -1179,11 +1191,12 @@ extension PlayerController {
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
             let shouldResume = options.contains(.shouldResume) || wasPlayingBeforeInterruption
             Log.player.info("AUDIO_INTERRUPTION ended")
+            PlaybackReport.record("interrupcion de audio: acaba (se reanuda: \(shouldResume))")
             Task { @MainActor in
                 guard shouldResume else { return }
                 self.assertAudioSession()
                 if self.playState.value != .playing {
-                    self.setPaused(false)
+                    self.setPaused(false, reason: "fin de la interrupcion de audio")
                 }
                 self.wasPlayingBeforeInterruption = false
             }
@@ -1219,6 +1232,7 @@ extension PlayerController {
 
         Log.player.info("ROUTE_CHANGE reason=\(reason.rawValue)")
         if reason == .oldDeviceUnavailable, playState.value == .playing {
+            PlaybackReport.record("salida de audio desconectada: se pausa")
             Task { @MainActor in togglePlayPause() }
         }
     }
@@ -1341,21 +1355,24 @@ extension PlayerController {
         center.playCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
             Log.player.info("REMOTE_COMMAND play fired")
-            Task { @MainActor [weak self] in self?.setPaused(false) }
+            Task { @MainActor [weak self] in self?.setPaused(false, reason: "orden remota: auriculares, pantalla de bloqueo, reloj o coche") }
             return .success
         }
 
         center.pauseCommand.isEnabled = true
         center.pauseCommand.addTarget { [weak self] _ in
             Log.player.info("REMOTE_COMMAND pause fired")
-            Task { @MainActor [weak self] in self?.setPaused(true) }
+            Task { @MainActor [weak self] in self?.setPaused(true, reason: "orden remota: auriculares, pantalla de bloqueo, reloj o coche") }
             return .success
         }
 
         center.togglePlayPauseCommand.isEnabled = true
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             Log.player.info("REMOTE_COMMAND togglePlayPause fired")
-            Task { @MainActor [weak self] in self?.togglePlayPause() }
+            Task { @MainActor [weak self] in
+                PlaybackReport.record("orden remota de pausa o reanudar (auriculares, pantalla de bloqueo, reloj o coche)")
+                self?.togglePlayPause()
+            }
             return .success
         }
 

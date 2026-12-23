@@ -54,28 +54,31 @@ enum LyricsAligner {
         var heard: [HeardWord] = []
         var latest: [LyricLine]?
         var ran = false
+        var fromScratch = false
         for locale in locales {
             guard !Task.isCancelled else { return .unavailable }
             guard let words = await transcribe(source.url, locale: locale, lyrics: sung, mayDownload: mayDownload) else { continue }
             ran = true
             heard.append(contentsOf: words)
             let snapshot = heard
-            let aligned = await Task.detached(priority: .utility) {
-                LyricsAlignmentMatcher.align(lines, heard: snapshot)
+            let (aligned, retimed) = await Task.detached(priority: .utility) {
+                LyricsAlignmentMatcher.alignRetiming(lines, heard: snapshot)
             }.value
             // Sin tiempos de partida solo vale si se ha colocado casi todo.
             let placed = aligned.filter { !$0.words.isEmpty && !$0.isInstrumentalMarker }.count
-            let enough = wasSynced ? placed > 0 : Double(placed) >= Double(sung.count) * 0.6
+            let anchored = wasSynced && !retimed
+            let enough = anchored ? placed > 0 : Double(placed) >= Double(sung.count) * 0.6
             if enough {
-                let ready = wasSynced ? aligned : LyricsAlignmentMatcher.fillMissingStarts(aligned)
+                let ready = anchored ? aligned : LyricsAlignmentMatcher.fillMissingStarts(aligned)
                 latest = ready
+                fromScratch = retimed
                 partial(ready)
             }
         }
         guard !Task.isCancelled else { return .unavailable }
         guard ran else { return .unavailable }
         let timed = latest?.filter { !$0.words.isEmpty }.count ?? 0
-        DiagLog.event("letra", "alineado \(videoId) en el telefono: \(timed) de \(sung.count) lineas, \(heard.count) palabras oidas, \(Int(Date().timeIntervalSince(started))) s")
+        DiagLog.event("letra", "alineado \(videoId) en el telefono: \(timed) de \(sung.count) lineas, \(heard.count) palabras oidas, \(Int(Date().timeIntervalSince(started))) s\(fromScratch ? " (desde cero: los tiempos que traia no encajaban)" : "")")
         if let latest, timed > 0 { return .aligned(latest) }
         return .nothing
     }

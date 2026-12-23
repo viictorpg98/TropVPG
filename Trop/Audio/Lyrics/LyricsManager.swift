@@ -134,21 +134,53 @@ actor LyricsManager {
     }
 
     private static let exactProviders: Set<String> = ["simpmusic", "unison"]
+    /// Los que comprueban que lo encontrado es de ese titulo y ese artista (los demas cogen lo primero que sale).
+    private static let strictProviders: Set<String> = ["lrclib", "musixmatch", "lrc.red", "paxsenix", "lyricsplus"]
 
-    /// Pregunta a todas las fuentes a la vez.
-    /// Sin `wantsWords` (precarga, AutoMix) devuelve la primera sincronizada en cuanto contestan las que van por delante.
-    /// Con `wantsWords` sigue hasta dar con una palabra a palabra; `improved` recibe lo que va mejorando mientras tanto.
+    /// Con la velocidad cambiada solo valen los tiempos de quien ha comprobado que es esta grabacion (el video, o la duracion).
+    private static func timingsHold(_ id: String, words: Bool, duration: TimeInterval) -> Bool {
+        if exactProviders.contains(id) { return true }
+        guard duration > 0 else { return false }
+        return id == "lrclib" || id == "lrc.red" || id == "paxsenix" || (id == "musixmatch" && words)
+    }
+
+    /// Busca la letra. Si de una version lenta o acelerada no sale nada, se prueba con el artista sacado del titulo.
     func find(
         query: LyricsQuery, wantsWords: Bool, reference: [LyricLine]? = nil,
         improved: (@Sendable (Hit) async -> Void)? = nil
     ) async -> Hit? {
+        if let hit = await search(query: query, only: nil, wantsWords: wantsWords, reference: reference, improved: improved) { return hit }
+        guard LyricsMatching.changesSpeed(query.rawTitle) else { return nil }
+        let parts = LyricsMatching.titleParts(query.rawTitle)
+        guard parts.count >= 2 else { return nil }
+        // Unas veces es "artista - cancion" y otras al reves.
+        for (artist, title) in [(parts[0], parts[1]), (parts[1], parts[0])] {
+            if Task.isCancelled { return nil }
+            let retry = LyricsQuery(
+                title: title, artist: artist, album: nil, duration: 0, videoId: query.videoId, rawTitle: title, speedChanged: true
+            )
+            if let hit = await search(
+                query: retry, only: Self.strictProviders, wantsWords: wantsWords, reference: reference, improved: improved
+            ) { return hit }
+        }
+        return nil
+    }
+
+    /// Pregunta a todas las fuentes a la vez.
+    /// Sin `wantsWords` (precarga, AutoMix) devuelve la primera sincronizada en cuanto contestan las que van por delante.
+    /// Con `wantsWords` sigue hasta dar con una palabra a palabra; `improved` recibe lo que va mejorando mientras tanto.
+    private func search(
+        query: LyricsQuery, only: Set<String>?, wantsWords: Bool, reference: [LyricLine]?,
+        improved: (@Sendable (Hit) async -> Void)?
+    ) async -> Hit? {
         let order = await LyricsSettings.shared.providerOrder
         let disabled = SettingsStore.shared.disabledLyricsProviders
         let candidates: [(index: Int, provider: LyricsProvider)] = order.enumerated().compactMap { index, id in
-            guard !disabled.contains(id), let provider = LyricsProviderRegistry.provider(for: id) else { return nil }
+            guard !disabled.contains(id), only?.contains(id) ?? true, let provider = LyricsProviderRegistry.provider(for: id) else { return nil }
             return (index, provider)
         }
         guard !candidates.isEmpty else { return nil }
+        let speedChanged = query.speedChanged || LyricsMatching.changesSpeed(query.rawTitle)
 
         let started = Date()
         var outcomes: [Outcome] = []
@@ -161,8 +193,10 @@ actor LyricsManager {
                     var hit: Hit?
                     let found = try? await Self.withTimeout(seconds: 10) { try await provider.fetch(query: query) }
                     if let found, !found.isEmpty, LyricsMatching.plausible(found, duration: query.duration) {
+                        let words = found.contains { !$0.words.isEmpty }
+                        let keep = !speedChanged || Self.timingsHold(provider.id, words: words, duration: query.duration)
                         hit = Hit(
-                            order: index, lines: found, providerName: provider.name,
+                            order: index, lines: keep ? found : found.map(\.untimed), providerName: provider.name,
                             exact: Self.exactProviders.contains(provider.id)
                         )
                     }

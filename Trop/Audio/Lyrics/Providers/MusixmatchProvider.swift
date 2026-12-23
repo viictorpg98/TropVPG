@@ -38,6 +38,8 @@ struct MusixmatchProvider: LyricsProvider {
             URLQueryItem(name: "optional_calls", value: "track.richsync"),
             URLQueryItem(name: "part", value: "track_lyrics_translation_status,track_structure,track_performer_tagging")
         ]
+        // Sin duracion conocida no se manda: un 0 descartaba los subtitulos.
+        if dur <= 0 { components.queryItems?.removeAll { $0.name == "q_duration" || $0.name == "f_subtitle_length" } }
 
         guard let url = components.url else { throw LyricsError.invalidURL }
         var request = URLRequest(url: url)
