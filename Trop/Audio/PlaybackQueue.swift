@@ -18,18 +18,22 @@ enum PlaybackQueue {
         let index = min(max(startIndex, 0), songs.count - 1)
         SonarLog.action("reproducir (\(context)): «\(songs[index].title)», puesto \(index + 1) de \(songs.count)")
         PlayLog.setQueueLabel("lista:" + context, seed: songs[index].videoId)
+        // Elegir una cancion dentro del chip Dormir enciende la sesion (noteTap solo cuenta con ese chip abierto).
+        let chosen = context != "SimilarTo tap" && context != "radio"
         let store = AudioCounterpartStore.shared
         // Un video que tiene version de audio suena como audio (como hace YouTube Music). Si aun no se ha mirado, se mira ahora,
         // con un limite de espera para no retrasar el sonido.
         if store.needsLookup(songs[index]) {
             loggedTask(log, "\(context) failed") {
                 let first = await store.resolve(songs[index])
+                if chosen { SleepSession.shared.noteTap(videoId: first.videoId) }
                 start(songs, index: index, first: first)
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId, onlyIfCurrent: true)
             }
             return
         }
         let first = store.preferAudio(songs[index])
+        if chosen { SleepSession.shared.noteTap(videoId: first.videoId) }
         start(songs, index: index, first: first)
         loggedTask(log, "\(context) failed") {
             try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId, onlyIfCurrent: true)
@@ -74,6 +78,7 @@ enum PlaybackQueue {
         SonarLog.action("iniciar radio de YouTube desde «\(song.title)»")
         PlayLog.setQueueLabel("iniciar-radio", seed: song.videoId)
         let isCurrentSong = NowPlaying.shared.videoId == song.videoId
+        if !isCurrentSong { SleepSession.shared.noteTap(videoId: song.videoId) }
         if !NetworkMonitor.shared.hasConnection {
             if !isCurrentSong {
                 NowPlaying.shared.setQueue(offlineQueue(startingWith: song), startIndex: 0)

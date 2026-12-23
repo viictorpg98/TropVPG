@@ -368,8 +368,13 @@ final class HomeViewModel {
     }
 
     /// Los chips de arriba, sin el de podcasts (los podcasts solo estan en Biblioteca).
+    /// El de Dormir no puede faltar (es la unica forma de encender la sesion de dormir): si YouTube no lo da, se pone uno propio.
     var visibleChips: [HomePage.Chip] {
-        (homePage?.chips ?? []).filter { !Self.plainText($0.title).contains("podcast") }
+        var chips = (homePage?.chips ?? []).filter { !Self.plainText($0.title).contains("podcast") }
+        if !chips.contains(where: Self.isSleepChip) {
+            chips.append(HomePage.Chip(title: NSLocalizedString("Sleep", comment: ""), params: nil))
+        }
+        return chips
     }
 
     /// El chip "Sleep" / "Dormir" de YouTube: su portada se rehace con tus canciones de dormir marcadas y otras parecidas.
@@ -414,7 +419,11 @@ final class HomeViewModel {
 
     /// La portada del chip, en el idioma del dispositivo (asi los titulos de podcasts no llegan traducidos al ingles).
     private func fetchChipPage(_ chip: HomePage.Chip) async -> HomePage? {
-        if Self.isSleepChip(chip), let page = await buildSleepPage() { return page }
+        if Self.isSleepChip(chip) {
+            if let page = await buildSleepPage() { return page }
+            // El chip propio y sin canciones marcadas todavia: solo el interruptor.
+            if chip.params == nil { return HomePage(chips: [], sections: [], continuation: nil) }
+        }
         do {
             let json = try await InnerTubeClient.tropShared.browse(
                 browseId: "FEmusic_home",

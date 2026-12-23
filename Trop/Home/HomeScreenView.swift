@@ -47,7 +47,12 @@ struct HomeScreenView: View {
             .detailRouteDestinations()
             .diagScreen("Inicio")
             // Al volver al Inicio con el chip Dormir elegido, se vuelve a armar el encendido de la sesion de dormir.
-            .onAppear { SleepSession.shared.sleepChipOpen = viewModel.selectedChip.map(HomeViewModel.isSleepChip) ?? false }
+            .onAppear {
+                SleepSession.shared.sleepChipOpen = viewModel.selectedChip.map(HomeViewModel.isSleepChip) ?? false
+                openSleepChipIfAsked()
+            }
+            // "Ir al chip Dormir", desde la pantalla Dormir.
+            .onChange(of: router.sleepChipRequested) { _, _ in openSleepChipIfAsked() }
             // "Inicio" tocado estando ya en el: se quita el chip elegido y vuelve la portada normal.
             .onChange(of: router.homeReselectToken) { _, _ in
                 if viewModel.selectedChip != nil { viewModel.toggleChip(nil) }
@@ -121,8 +126,8 @@ struct HomeScreenView: View {
                     onChipTap: { viewModel.toggleChip($0) }
                 )
 
-                if viewModel.selectedChip.map(HomeViewModel.isSleepChip) == true, sleepSession.isActive {
-                    sleepSessionCard
+                if viewModel.selectedChip.map(HomeViewModel.isSleepChip) == true {
+                    sleepSwitchCard
                 }
 
                 if viewModel.isChipLoading {
@@ -185,28 +190,63 @@ struct HomeScreenView: View {
         }
     }
 
-    /// Arriba del chip Dormir mientras la sesion esta en marcha: se ve que esta encendida y se termina de un toque.
-    private var sleepSessionCard: some View {
-        HStack(spacing: 12) {
-            IconTile(symbol: "moon.stars.fill", color: SonarPalette.purple, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Sleep Session")
-                    .font(.system(size: 15, weight: .semibold))
-                Text("What plays is marked for sleeping")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+    /// Arriba del chip Dormir, siempre: el interruptor grande de la sesion de dormir.
+    private var sleepSwitchCard: some View {
+        let isOn = sleepSession.isActive || sleepSession.isStarting
+        return Button {
+            guard !sleepSession.isStarting else { return }
+            if sleepSession.isActive {
+                sleepSession.endAndClearPlayer(from: "interruptor del chip Dormir")
+            } else {
+                sleepSession.turnOnFromSwitch()
             }
-            Spacer(minLength: 8)
-            Button("End") { sleepSession.endAndClearPlayer(from: "chip Dormir") }
-                .font(.system(size: 14, weight: .semibold))
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(SonarPalette.purple)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LocalizedStringKey(isOn ? "Sleep session on" : "Sleep session off"))
+                        .font(.system(size: 18, weight: .bold))
+                    Text(LocalizedStringKey(isOn
+                        ? "What plays is marked for sleeping"
+                        : "Turn it on for random sleep songs, or choose a song below."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Capsule()
+                    .fill(isOn ? AnyShapeStyle(SonarPalette.gradient(SonarPalette.purple)) : AnyShapeStyle(Color.gray.opacity(0.35)))
+                    .frame(width: 92, height: 52)
+                    .overlay(alignment: isOn ? .trailing : .leading) {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: 44, height: 44)
+                            .overlay {
+                                Image(systemName: isOn ? "moon.stars.fill" : "moon.zzz")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(SonarPalette.purple)
+                            }
+                            .padding(4)
+                    }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(SonarPalette.purple.opacity(isOn ? 0.28 : 0.14), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .padding(12)
-        .background(SonarPalette.purple.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .buttonStyle(.plain)
+        .animation(.snappy, value: isOn)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(Text(LocalizedStringKey(isOn ? "Sleep session on" : "Sleep session off")))
         .padding(.horizontal, 16)
         .padding(.top, 8)
+    }
+
+    private func openSleepChipIfAsked() {
+        guard router.sleepChipRequested else { return }
+        router.sleepChipRequested = false
+        guard viewModel.selectedChip.map(HomeViewModel.isSleepChip) != true,
+              let chip = viewModel.visibleChips.first(where: HomeViewModel.isSleepChip) else { return }
+        viewModel.toggleChip(chip)
     }
 
     /// Mientras llega la portada del chip: el logo animado, sin esqueletos.

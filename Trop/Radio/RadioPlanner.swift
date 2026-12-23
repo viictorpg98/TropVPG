@@ -487,9 +487,12 @@ enum RadioPlanner {
     static func nextBatch(recipe: RadioRecipe, taste: String, queueNames: [String]) async -> (songs: [String], artists: [String])? {
         var prompt = "FECHA DE HOY: \(todayText)\n"
         if !taste.isEmpty { prompt += taste + "\n" }
+        // La cola va al final y entera: antes iba delante y el recorte a 90 se la llevaba, y Gemini volvia a proponer lo que ya estaba puesto.
         var seenNames = Set<String>()
-        let already = (queueNames + RadioMemory.recentNames).filter { seenNames.insert($0).inserted }
-        prompt += "YA SONARON O ESTAN EN LA COLA (no repetir): " + already.suffix(90).joined(separator: " / ") + "\n"
+        let queued = queueNames.filter { seenNames.insert($0).inserted }
+        let older = RadioMemory.recentNames.filter { seenNames.insert($0).inserted }
+        let already = older.suffix(max(0, 90 - queued.count)) + queued.suffix(90)
+        prompt += "YA SONARON O ESTAN EN LA COLA (no repetir): " + already.joined(separator: " / ") + "\n"
         prompt += heardLine()
         prompt += "\nLO QUE PIDIO LA PERSONA: \(recipe.request)\nLO QUE ENTENDISTE: \(recipe.interpretation)"
         let reactions = RadioReactions.summary()
@@ -850,9 +853,13 @@ enum RadioPlanner {
         return base
     }
 
-    /// `compact` para titulos: "Vol. 52", "#52" y "52/66" son el mismo numero.
+    /// `compact` para titulos: "Vol. 52", "#52" y "52/66" son el mismo numero; "q" es "que" y un "<3" (que dejaria un 3 suelto) no cuenta.
     private static func titleKey(_ title: String) -> String {
-        compact(title.replacingOccurrences(of: "\\bvol(ume|\\.)?\\s*(?=\\d)|(?<=\\d)/\\d+", with: "", options: [.regularExpression, .caseInsensitive]))
+        let text = title
+            .replacingOccurrences(of: "</?3", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(?<![\\p{L}\\p{N}])q(?![\\p{L}\\p{N}])", with: "que", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\bvol(ume|\\.)?\\s*(?=\\d)|(?<=\\d)/\\d+", with: "", options: [.regularExpression, .caseInsensitive])
+        return compact(text.trimmingCharacters(in: .whitespaces).isEmpty ? title : text)
     }
 
     /// El titulo con su version (remix, directo...) pero sin los invitados, para preferir la que se pidio.

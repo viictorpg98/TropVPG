@@ -72,21 +72,12 @@ struct PlayerMenuSheet: View {
                         if sleepMarked { SleepFilter.shared.unmark(song.videoId) } else { SleepFilter.shared.mark(song) }
                         sleepMarked.toggle()
                     }
-                    Divider()
-                    MenuRow(
-                        icon: sleepSession.isActive ? "moon.stars.fill" : "moon.stars",
-                        title: sleepSession.isActive ? "End Sleep Session" : "Start Sleep Session",
-                        subtitle: sleepSession.isActive
-                            ? "What plays is marked for sleeping"
-                            : "Marks what plays for sleeping and teaches nothing"
-                    ) {
-                        if sleepSession.isActive {
+                    if sleepSession.isActive {
+                        Divider()
+                        MenuRow(icon: "moon.stars.fill", title: "End Sleep Session", subtitle: "What plays is marked for sleeping") {
                             sleepSession.endAndClearPlayer(from: "menu de la cancion")
-                        } else {
-                            sleepSession.startFromButton()
-                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session on. Good night!", comment: ""), style: .sleep)
+                            dismiss()
                         }
-                        dismiss()
                     }
                     if RadioSession.shared.isActive {
                         Divider()

@@ -23,6 +23,8 @@ struct SleepMark: Codable, Hashable, Identifiable {
     var id: String
     var title: String
     var artist: String
+    /// Cuando se marco (las marcas antiguas no lo tienen). Opcional: si no, las marcas guardadas no se podrian leer.
+    var date: Double? = nil
 }
 
 /// Una cancion que el algoritmo ha dejado fuera, para poder revisarla.
@@ -59,6 +61,7 @@ final class SleepFilter: @unchecked Sendable {
     private static let autoKey = "sleepFilter.autoReasons.v1"
     private static let evaluatedKey = "sleepFilter.evaluated.v1"
     private static let refreshedKey = "sleepFilter.refreshedAt.v1"
+    private static let confirmedKey = "sleepFilter.confirmed.v1"
     private static let timerLogLimit = 200
     private static let detectedLimit = 100
 
@@ -71,6 +74,8 @@ final class SleepFilter: @unchecked Sendable {
     private var timerLog: [String: Double]
     private var autoReasons: [String: String]
     private var evaluatedIds: Set<String>
+    /// Marcas "quiza mal puestas" en las que has dicho "si lo es": no se vuelven a preguntar.
+    private var confirmed: Set<String>
     private var logFlushScheduled = false
 
     private init() {
@@ -84,6 +89,7 @@ final class SleepFilter: @unchecked Sendable {
         timerLog = (defaults.dictionary(forKey: Self.timerKey) as? [String: Double]) ?? [:]
         autoReasons = (defaults.dictionary(forKey: Self.autoKey) as? [String: String]) ?? [:]
         evaluatedIds = Set(defaults.stringArray(forKey: Self.evaluatedKey) ?? [])
+        confirmed = Set(defaults.stringArray(forKey: Self.confirmedKey) ?? [])
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, _ data: Data?) -> T? {
@@ -110,7 +116,7 @@ final class SleepFilter: @unchecked Sendable {
         guard !song.videoId.isEmpty else { return }
         lock.lock()
         if !marks.contains(where: { $0.id == song.videoId }) {
-            marks.append(SleepMark(id: song.videoId, title: song.title, artist: song.artistNamesDisplay))
+            marks.append(SleepMark(id: song.videoId, title: song.title, artist: song.artistNamesDisplay, date: Date().timeIntervalSince1970))
             markedIds.insert(song.videoId)
         }
         allowed.removeAll { $0.id == song.videoId }
@@ -124,13 +130,43 @@ final class SleepFilter: @unchecked Sendable {
         persist(logSnapshot, key: Self.logKey)
     }
 
+    /// "No es de dormir": se quita la marca y queda como excepcion, para que no vuelva a marcarse sola.
     func unmark(_ videoId: String) {
         lock.lock()
+        if let mark = marks.first(where: { $0.id == videoId }), !allowed.contains(where: { $0.id == videoId }) {
+            allowed.append(SleepMark(id: mark.id, title: mark.title, artist: mark.artist))
+        }
         marks.removeAll { $0.id == videoId }
         markedIds.remove(videoId)
+        detected.removeValue(forKey: videoId)
+        autoReasons.removeValue(forKey: videoId)
+        confirmed.remove(videoId)
         let snapshot = marks
+        let allowedSnapshot = allowed
+        let logSnapshot = Array(detected.values)
+        let autoSnapshot = autoReasons
+        let confirmedSnapshot = Array(confirmed)
         lock.unlock()
         persist(snapshot, key: Self.marksKey)
+        persist(allowedSnapshot, key: Self.allowedKey)
+        persist(logSnapshot, key: Self.logKey)
+        UserDefaults.standard.set(autoSnapshot, forKey: Self.autoKey)
+        UserDefaults.standard.set(confirmedSnapshot, forKey: Self.confirmedKey)
+    }
+
+    func isConfirmed(_ videoId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return confirmed.contains(videoId)
+    }
+
+    /// "Si lo es": la marca se queda y no se vuelve a preguntar.
+    func confirm(_ videoId: String) {
+        lock.lock()
+        confirmed.insert(videoId)
+        let snapshot = Array(confirmed)
+        lock.unlock()
+        UserDefaults.standard.set(snapshot, forKey: Self.confirmedKey)
     }
 
     // MARK: - Excepciones y revision de lo detectado

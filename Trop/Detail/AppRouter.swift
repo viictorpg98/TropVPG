@@ -23,6 +23,8 @@ final class AppRouter: ObservableObject {
     @Published var selectedTabIndex = 0
     /// Sube cada vez que se toca "Inicio" estando ya en la portada (sin ninguna pantalla encima).
     @Published var homeReselectToken = 0
+    /// Alguien pide abrir el Inicio con el chip Dormir elegido (la pantalla Dormir); el Inicio lo consume.
+    @Published var sleepChipRequested = false
 
     /// Pestana a la que debe cambiar ContentView (la consume y vuelve a nil).
     @Published var tabRequest: Int?
@@ -61,6 +63,13 @@ final class AppRouter: ObservableObject {
         }
     }
 
+    func openSleepChip() {
+        sleepChipRequested = true
+        homePath = NavigationPath()
+        tabRequest = 0
+        selectedTabIndex = 0
+    }
+
     func expandPlayer() {
         playerExpandToken += 1
     }
@@ -73,6 +82,8 @@ final class AppRouter: ObservableObject {
     }
 
     func open(_ route: DetailRoute) {
+        // Abierto desde el reproductor o un aviso, no desde el chip Dormir: lo que se ponga ahi no enciende la sesion de dormir.
+        SleepSession.shared.sleepChipOpen = false
         switch selectedTabIndex {
         case 1: libraryPath.append(route)
         case 4: radioPath.append(route)

@@ -2,12 +2,13 @@
 //  SleepSession.swift
 //  Trop
 //
-//  "Sesion de dormir": un boton que se pulsa a mano cada noche. Mientras esta en marcha:
+//  "Sesion de dormir": se enciende SOLO con el interruptor grande del chip Dormir o al elegir una cancion dentro de ese chip. Mientras esta en marcha:
 //  - Cada cancion que lleva 30 s sonando se marca como "de dormir" (SleepFilter): deja de salir en Inicio, historial, "Para ti", widgets y radios, y solo
 //    se ve en la pantalla Dormir (y en la busqueda y las listas). Se marca por cancion, nunca por artista.
 //  - Lo que suena NO enseña nada: ni Top 100, ni historial, ni notas de gustos, ni saltos, ni se apunta en tu cuenta de YouTube Music.
 //  - Excepcion: una cancion con "me gusta", o que ya oias de dia (2 veces o mas entre las 6:00 y las 23:00), no se marca (esa vez simplemente no cuenta).
 //    Tampoco se marca una que dijiste "no es de dormir".
+//  Las excepciones se miran por titulo y artista (cualquier subida de la cancion), no solo por esa subida.
 //  Se acaba sola a los 30 min sin sonar nada (lo que pasa cuando el temporizador te para la musica) o a las 10 h; tambien se apaga a mano.
 //  Va sin Timer: cuando la musica para, la app queda suspendida y un Timer no dispararia; la caducidad se calcula al preguntar.
 //
@@ -27,6 +28,8 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
     private var startedAt: Double
     private var lastActivity: Double
     private var lastPersisted: Double = 0
+    /// El interruptor esta vaciando el reproductor antes de encenderla (solo se toca en el hilo principal).
+    @Published var isStarting = false
 
     private init() {
         let defaults = UserDefaults.standard
@@ -71,14 +74,11 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         notifyChange()
     }
 
-    // MARK: - Encendido automatico
+    // MARK: - Encendido desde el chip
 
-    private static let undoneKey = "sleepSession.autoUndoneAt.v1"
-    /// Despues de pararla a mano (o pulsar "Deshacer") no se vuelve a encender sola durante este tiempo.
-    private static let undoCooldown: TimeInterval = 2 * 3600
     private var chipOpen = false
 
-    /// El chip Dormir del Inicio esta abierto: lo que se ponga desde ahi enciende la sesion.
+    /// El chip Dormir del Inicio esta abierto: lo que se elija desde ahi enciende la sesion.
     var sleepChipOpen: Bool {
         get { lock.lock(); defer { lock.unlock() }; return chipOpen }
         set { lock.lock(); chipOpen = newValue; lock.unlock() }
@@ -104,23 +104,13 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         return Date().timeIntervalSince1970 - tap.at < 120
     }
 
-    /// Enciende la sesion sin que se pulse el boton (cancion ya marcada, chip Dormir, temporizador de noche) y avisa con "Deshacer".
-    /// `reason` es solo para el informe. Con `ignoringUndo` (cancion tocada en el chip) no cuenta que se parara hace poco.
-    func autoStart(reason: String, ignoringUndo: Bool = false) {
+    /// Se ha elegido una cancion en el chip Dormir: enciende la sesion si no lo estaba.
+    func startFromChip() {
         guard !isActive else { return }
-        let last = UserDefaults.standard.double(forKey: Self.undoneKey)
-        if !ignoringUndo, Date().timeIntervalSince1970 - last < Self.undoCooldown { return }
         start()
-        PlaybackReport.record("dormir: se enciende sola (\(reason))")
+        PlaybackReport.record("dormir: se enciende al elegir una cancion en el chip Dormir")
         Task { @MainActor in
-            PlaybackNotice.shared.show(
-                NSLocalizedString("Sleep session on. Good night!", comment: ""),
-                style: .sleep,
-                actionTitle: "Undo",
-                duration: 9
-            ) {
-                SleepSession.shared.stop()
-            }
+            PlaybackNotice.shared.show(NSLocalizedString("Sleep session on. Good night!", comment: ""), style: .sleep)
         }
     }
 
@@ -131,7 +121,6 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         lock.unlock()
         UserDefaults.standard.set(0.0, forKey: Self.startedKey)
         if wasActive {
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.undoneKey)
             PlaybackReport.record("dormir: se acaba la sesion de dormir (a mano)")
         }
         notifyChange()
@@ -157,7 +146,7 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
 
     // MARK: - Marcar
 
-    /// Una cancion de la sesion lleva 30 s sonando (o se pulso el boton con ella sonando): se marca como de dormir salvo las excepciones.
+    /// Una cancion elegida en el chip, o que lleva 30 s sonando en la sesion: se marca como de dormir salvo las excepciones.
     func markIfFits(_ song: SongItem) async {
         let id = song.videoId
         guard !id.isEmpty, isActive else { return }
@@ -166,12 +155,28 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
             PlaybackReport.record("dormir: «\(song.title)» no se marca (dijiste que no es de dormir)")
             return
         }
-        let liked = await MainActor.run { LikeStore.shared.isLiked(videoId: id) }
-        if liked {
+        // Las otras subidas de la misma cancion. Con palabras de dormir en el titulo no: «X (Slowed)» es otra cosa que «X».
+        var ids = [id]
+        var liked = false
+        let artist = song.artists.first?.name ?? ""
+        if !artist.isEmpty, SleepFilter.keywordLevel(title: song.title, artist: artist) == .none {
+            let key = SleepSuspicion.songKey(title: song.title, artist: artist)
+            let rows = (try? await DatabaseService.shared.songKeyRows()) ?? []
+            for row in rows where row.id != id && SleepSuspicion.songKey(title: row.title, artist: row.artist) == key {
+                ids.append(row.id)
+                if row.liked { liked = true }
+            }
+        }
+        let allIds = ids
+        let likedNow = await MainActor.run { allIds.contains { LikeStore.shared.isLiked(videoId: $0) } }
+        if liked || likedNow {
             PlaybackReport.record("dormir: «\(song.title)» no se marca (tiene me gusta)")
             return
         }
-        let daytime = (try? await DatabaseService.shared.daytimeEventCount(songId: id)) ?? 0
+        var daytime = 0
+        for other in allIds {
+            daytime += (try? await DatabaseService.shared.daytimeEventCount(songId: other)) ?? 0
+        }
         if daytime >= 2 {
             PlaybackReport.record("dormir: «\(song.title)» no se marca (la oyes de dia: \(daytime) veces)")
             return

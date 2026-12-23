@@ -30,6 +30,22 @@ enum RadioSectionKind: CaseIterable {
     /// Para el informe.
     var title: String { "seccion \(name)" }
 
+    /// Nombre corto para las casillas de "Tu programa" (clave de traduccion).
+    var shortKey: String {
+        switch self {
+        case .noticiero: return "News"
+        case .tiempo: return "Weather"
+        case .anuncios: return "Ads"
+        case .top5: return "Top 5"
+        case .hoy: return "That Day"
+        case .whatsapp: return "Listeners"
+        case .deportes: return "Sports"
+        case .llamada: return "Call"
+        case .tecnologia: return "Tech"
+        case .medianoche: return "Story"
+        }
+    }
+
     /// Nombre de la seccion en la pestaña Radio (clave de traduccion).
     var displayKey: String {
         switch self {

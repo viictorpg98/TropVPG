@@ -26,9 +26,6 @@ final class SleepTimer {
             await self?.fadeOutAndPause()
         }
         PlaybackReport.record("temporizador: la musica se parara en \(minutes) min")
-        // De noche (22:00 a 6:00) un temporizador casi siempre es para dormir: se enciende la sesion de dormir.
-        let hour = Calendar.current.component(.hour, from: Date())
-        if hour >= 22 || hour < 6 { SleepSession.shared.autoStart(reason: "temporizador de noche") }
     }
 
     func cancel() {

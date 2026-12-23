@@ -33,6 +33,10 @@ enum RadioRecents {
 }
 
 struct RadioScreenView: View {
+    private enum ProgramSize {
+        case full, compact, hidden
+    }
+
     @Environment(SettingsStore.self) private var settings
     @Environment(MiniPlayerScrollState.self) private var miniScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -82,7 +86,7 @@ struct RadioScreenView: View {
                 controls
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .padding(.bottom, 8 + miniScroll.insetHeight)
+                    .padding(.bottom, 20 + miniScroll.insetHeight)
                     .background(Color(.systemBackground).opacity(0.92))
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -123,6 +127,7 @@ struct RadioScreenView: View {
                 activeExtras(next: 3, songs: 1, chips: true, program: true)
                 activeExtras(next: 3, songs: 0, chips: true, program: true)
                 activeExtras(next: 3, songs: 0, chips: true, program: false)
+                // (el programa en el aire va en su version compacta: una fila de iconos)
                 activeExtras(next: 3, songs: 0, chips: false, program: false)
                 activeExtras(next: 2, songs: 0, chips: false, program: false)
                 activeExtras(next: 1, songs: 0, chips: false, program: false)
@@ -134,11 +139,13 @@ struct RadioScreenView: View {
     private var idleBottom: AnyView {
         AnyView(
             ViewThatFits(in: .vertical) {
-                idleExtras(recentsOn: true, programOn: true, suggestionCount: 3)
-                idleExtras(recentsOn: false, programOn: true, suggestionCount: 3)
-                idleExtras(recentsOn: false, programOn: true, suggestionCount: 2)
-                idleExtras(recentsOn: false, programOn: false, suggestionCount: 2)
-                idleExtras(recentsOn: false, programOn: false, suggestionCount: 1)
+                idleExtras(recentsOn: true, program: .full, suggestionCount: 3)
+                idleExtras(recentsOn: true, program: .full, suggestionCount: 2)
+                idleExtras(recentsOn: true, program: .compact, suggestionCount: 3)
+                idleExtras(recentsOn: true, program: .compact, suggestionCount: 2)
+                idleExtras(recentsOn: false, program: .compact, suggestionCount: 2)
+                idleExtras(recentsOn: false, program: .hidden, suggestionCount: 2)
+                idleExtras(recentsOn: false, program: .hidden, suggestionCount: 1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         )
@@ -371,7 +378,7 @@ struct RadioScreenView: View {
                     vibeChips
                 }
             }
-            if program { programCard }
+            if program { programCard(compact: true) }
         }
         .frame(maxWidth: .infinity, alignment: .leading))
     }
@@ -451,7 +458,7 @@ struct RadioScreenView: View {
                 ForEach(suggestions.prefix(3), id: \.self) { text in
                     recentChip(text)
                 }
-                chip(NSLocalizedString("Music Only", comment: ""), icon: "speaker.slash", on: musicOnly) { musicOnly.toggle() }
+                musicOnlyChip
             }
         })
     }
@@ -604,7 +611,7 @@ struct RadioScreenView: View {
     }
 
     /// Lo que se recorta si no cabe: las sugerencias (3, 2 o 1), las peticiones recientes y "Tu programa".
-    private func idleExtras(recentsOn: Bool, programOn: Bool, suggestionCount: Int) -> AnyView {
+    private func idleExtras(recentsOn: Bool, program: ProgramSize, suggestionCount: Int) -> AnyView {
         AnyView(VStack(alignment: .leading, spacing: 12) {
             let ideas = Array(suggestions.prefix(suggestionCount))
             if !ideas.isEmpty {
@@ -627,7 +634,7 @@ struct RadioScreenView: View {
                     }
                 }
             }
-            if programOn { programCard }
+            if program != .hidden { programCard(compact: program == .compact) }
         }
         .frame(maxWidth: .infinity, alignment: .leading))
     }
@@ -653,32 +660,133 @@ struct RadioScreenView: View {
         .disabled(radio.isStarting)
     }
 
-    /// "Tu programa": las secciones (un toque las enciende o apaga) y "Solo musica", lo que antes estaba escondido en los ajustes.
-    private var programCard: AnyView {
-        AnyView(VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+    /// "Tu programa": como va la radio (completa, sin secciones o solo musica) y las secciones, que se encienden y apagan de un toque.
+    /// `compact`: una sola fila de iconos, para cuando no hay sitio para la cuadricula con nombres.
+    private func programCard(compact: Bool) -> AnyView {
+        let full = !musicOnly && sectionsOn
+        let columns = Array(repeating: GridItem(.flexible(), spacing: compact ? 3 : 6), count: compact ? 10 : 5)
+        return AnyView(VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
                 Text("Your Program")
                     .font(.footnote.weight(.semibold))
-                Spacer(minLength: 8)
-                Text("Music Only")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Toggle("Music Only", isOn: $musicOnly)
-                    .labelsHidden()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                modeButton("Full", on: full) {
+                    musicOnly = false
+                    sectionsOn = true
+                }
+                modeButton("No Sections", on: !musicOnly && !sectionsOn) {
+                    musicOnly = false
+                    sectionsOn = false
+                }
+                modeButton("Music Only", on: musicOnly) { musicOnly = true }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    chip(NSLocalizedString("Program Sections", comment: ""), icon: "square.grid.2x2", on: sectionsOn) { sectionsOn.toggle() }
-                    ForEach(RadioSectionKind.allCases, id: \.self) { kind in
-                        chip(NSLocalizedString(kind.displayKey, comment: ""), icon: kind.icon, on: sectionIsOn(kind) && sectionsOn) { toggleSection(kind) }
-                            .opacity(sectionsOn ? 1 : 0.5)
-                    }
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(RadioSectionKind.allCases, id: \.self) { kind in
+                    sectionCell(kind, compact: compact, full: full)
                 }
             }
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(SonarPalette.slate.opacity(0.16))))
+    }
+
+    private func modeButton(_ title: LocalizedStringKey, on: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundColor(on ? Color.white : Color.secondary)
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(Capsule().fill(on ? SonarPalette.pink : Color.primary.opacity(0.08)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Encendida: color pleno y marca; apagada: solo el contorno a rayas. Con la radio sin secciones se ven atenuadas y un toque vuelve a "Completo".
+    private func sectionCell(_ kind: RadioSectionKind, compact: Bool, full: Bool) -> some View {
+        let on = sectionIsOn(kind)
+        let shape = RoundedRectangle(cornerRadius: compact ? 8 : 11, style: .continuous)
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if full {
+                toggleSection(kind)
+            } else {
+                musicOnly = false
+                sectionsOn = true
+            }
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: kind.icon)
+                    .font(.system(size: compact ? 13 : 15, weight: .semibold))
+                    .frame(height: 17)
+                if !compact {
+                    Text(LocalizedStringKey(kind.shortKey))
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .foregroundColor(on ? Color.white : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: compact ? 30 : 40)
+            .background(shape.fill(on ? SonarPalette.pink : Color.clear))
+            .overlay {
+                if !on {
+                    shape.strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if on, !compact {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8, weight: .black))
+                        .foregroundStyle(.white)
+                        .padding(4)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .opacity(full ? 1 : 0.4)
+        .accessibilityLabel(Text(LocalizedStringKey(kind.displayKey)))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// "Solo musica" entre los chips de cambiar de ambiente: encendido va relleno y con marca; apagado, a rayas.
+    private var musicOnlyChip: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            musicOnly.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: musicOnly ? "checkmark" : "speaker.slash")
+                    .font(.footnote.weight(.bold))
+                Text("Music Only")
+                    .lineLimit(1)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(musicOnly ? Color.white : Color.secondary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .background(Capsule().fill(musicOnly ? SonarPalette.pink : Color.clear))
+            .overlay {
+                if !musicOnly {
+                    Capsule().strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(musicOnly ? .isSelected : [])
     }
 
     private func sectionIsOn(_ kind: RadioSectionKind) -> Bool {
