@@ -183,11 +183,9 @@ enum RadioMemory {
         var placed: [(song: SongItem, place: Double)] = []
         var stale: [SongItem] = []
         var skippedNow: [SongItem] = []
-        var notes: [String] = []
         var lowered = 0
         for (position, song) in songs.dropFirst(keeping).enumerated() {
             let verdict = memory.verdict(for: song)
-            if verdict.level != .fine { notes.append("«\(song.title)» (\(verdict.reason))") }
             if verdict.level == .lowered { lowered += 1 }
             if verdict.level == .notNow {
                 skippedNow.append(song)
@@ -201,7 +199,6 @@ enum RadioMemory {
         }
         var rest = placed.sorted { $0.place < $1.place }.map { $0.song } + stale
         if rest.count < 10 { rest += skippedNow }
-        logNotes(notes)
         return (Array(songs.prefix(keeping)) + rest, stale.count + skippedNow.count + lowered)
     }
 
@@ -216,12 +213,6 @@ enum RadioMemory {
             .map { $0.song }
     }
 
-    /// Al registro, por que baja cada una.
-    private static func logNotes(_ notes: [String]) {
-        guard !notes.isEmpty else { return }
-        PlaybackReport.record("gustos: bajan \(notes.count): " + notes.prefix(10).joined(separator: "; "))
-    }
-
     /// Separadas en las "nuevas" y las "ya vistas", cada grupo en orden aleatorio ponderado por lo que te gusta (ver TasteMemory: lo que no se sabe pesa 1).
     /// Las "ya vistas" van al final y solo suenan si no quedan otras: primero las que la radio puso hace poco sin que las oyeras, detras las que
     /// oiste ENTERAS en los ultimos 14 dias o ya te cansan, y lo ultimo lo saltado en esta escucha. Lo de un disco o artista que sueles saltar pesa menos.
@@ -232,11 +223,9 @@ enum RadioMemory {
         var queued: [SongItem] = []
         var heard: [SongItem] = []
         var skippedNow: [SongItem] = []
-        var notes: [String] = []
         for song in memory.weightedShuffle(songs) {
             let key = RadioBlocklist.dedupeKey(for: song)
             let verdict = memory.verdict(for: song)
-            if verdict.level != .fine { notes.append("«\(song.title)» (\(verdict.reason))") }
             if verdict.level == .notNow {
                 skippedNow.append(song)
             } else if verdict.level == .tired || memory.heardRecently(key: key, days: 14) {
@@ -247,7 +236,6 @@ enum RadioMemory {
                 fresh.append(song)
             }
         }
-        logNotes(notes)
         return (fresh, queued + heard + skippedNow)
     }
 }
@@ -1068,7 +1056,7 @@ enum RadioPlanner {
         let recent = RadioMemory.recentKeys
         // A quien escucha la busqueda solo le llegan las que de verdad entran; las ya oidas se deciden al final.
         func announce(_ event: RadioSearchEvent) {
-            if case .found(let song) = event, isStale(song, recent: recent) { return }
+            if case .found(let song) = event, isStale(song, recent: recent) || TasteMemory.shared.verdict(for: song).level == .lowered { return }
             onEvent?(event)
         }
         if recipe.wantsNew, !artists.isEmpty {

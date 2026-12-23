@@ -54,10 +54,26 @@ final class TasteMemory: @unchecked Sendable {
     private struct Tally {
         var good = 0.0
         var bad = 0.0
+        /// Cuando se oyo entera la ultima, y cuando se salto cada una de las rechazadas.
+        var lastWholeAt = 0.0
+        var rejections: [Double] = []
 
-        /// Entre 0 y 1; sin datos, 0,75. `prior`: cuantas canciones "de regalo" pesan antes de creerse lo observado.
-        func ratio(prior: Double) -> Double {
-            (good + prior * TasteMemory.neutral) / (good + bad + prior)
+        /// Entre 0 y 1; sin datos, 0,75. `prior`: cuantas canciones "de regalo" pesan antes de creerse lo observado. No baja de la mitad mientras no haya
+        /// `needed` canciones distintas rechazadas DESPUES de la ultima oida entera: asi oir una entera lo recupera en el momento.
+        func ratio(prior: Double, needed: Int) -> Double {
+            let value = (good + prior * TasteMemory.neutral) / (good + bad + prior)
+            let since = rejections.filter { $0 > lastWholeAt }.count
+            return since < needed ? max(TasteMemory.lowRatio, value) : value
+        }
+
+        mutating func add(good isGood: Bool, weight: Double, wholeAt: Double, skippedAt: Double) {
+            if isGood {
+                good += weight
+                lastWholeAt = max(lastWholeAt, wholeAt)
+            } else {
+                bad += weight
+                rejections.append(skippedAt)
+            }
         }
     }
 
@@ -82,6 +98,9 @@ final class TasteMemory: @unchecked Sendable {
     private static let lowRatio = 0.5
     private static let artistPrior = 4.0
     private static let albumPrior = 2.0
+    /// Canciones distintas rechazadas (desde la ultima oida entera) para que un artista o un disco bajen.
+    private static let artistNeeded = 3
+    private static let albumNeeded = 2
 
     private let lock = NSLock()
     private var records: [String: Record]
@@ -99,6 +118,10 @@ final class TasteMemory: @unchecked Sendable {
     private var artistTallies: [String: Tally]?
     private var albumTallies: [String: Tally] = [:]
     private var saveScheduled = false
+    /// Cuando se guardo por ultima vez la escucha actual (no hace falta mas de una vez por minuto).
+    private var sessionSavedAt = 0.0
+    /// Lo apartado que ya se ha apuntado en el registro en esta escucha.
+    private var reported: Set<String> = []
 
     private init() {
         let defaults = UserDefaults.standard
@@ -145,14 +168,21 @@ final class TasteMemory: @unchecked Sendable {
 
     // MARK: - Apuntar
 
-    /// Esta sonando musica (lo llama PlaybackStateService): sirve para saber cuando empieza otra escucha.
+    /// Esta sonando musica (lo llama PlaybackStateService, cada 5 s): sirve para saber cuando empieza otra escucha. Solo guarda esas dos horas.
     func touchMusic() {
         let now = Date().timeIntervalSince1970
         lock.lock()
-        if now - lastMusicAt > Self.sessionGap { sessionStart = now }
+        let started = now - lastMusicAt > Self.sessionGap
+        if started {
+            sessionStart = now
+            reported = []
+        }
         lastMusicAt = now
+        let save = started || now - sessionSavedAt >= 60
+        if save { sessionSavedAt = now }
+        let session = [sessionStart, lastMusicAt]
         lock.unlock()
-        scheduleSave()
+        if save { UserDefaults.standard.set(session, forKey: Self.sessionKey) }
     }
 
     /// Los "me gusta" de ahora (lo llama LikeStore).
@@ -296,11 +326,17 @@ final class TasteMemory: @unchecked Sendable {
 
     // MARK: - Consultar
 
-    /// Que hacer con esta cancion al armar una cola.
+    /// Que hacer con esta cancion al armar una cola. Lo que se aparta queda en el registro (una vez por cancion y escucha), pase por la cola que pase.
     func verdict(for song: SongItem) -> TasteVerdict {
         lock.lock()
-        defer { lock.unlock() }
-        return lockedVerdict(for: song)
+        let result = lockedVerdict(for: song)
+        let fresh = result.level != .fine && reported.insert("\(result.level.rawValue)|\(song.videoId)").inserted
+        lock.unlock()
+        if fresh {
+            let what = result.level == .notNow ? "no se propone" : "baja"
+            PlaybackReport.record("gustos: \(what) «\(song.title)» de \(song.artists.first?.name ?? "?") (\(result.reason))")
+        }
+        return result
     }
 
     private func lockedVerdict(for song: SongItem) -> TasteVerdict {
@@ -318,7 +354,7 @@ final class TasteMemory: @unchecked Sendable {
         if hearted || record?.wholeAt != nil || heard[RadioBlocklist.dedupeKey(for: song)] != nil { return .fine }
         rebuildTallies()
         let albumName = song.album ?? albums[song.videoId]
-        if let key = Self.albumKey(albumName, artist: first), let tally = albumTallies[key], tally.ratio(prior: Self.albumPrior) < Self.lowRatio {
+        if let key = Self.albumKey(albumName, artist: first), let tally = albumTallies[key], tally.ratio(prior: Self.albumPrior, needed: Self.albumNeeded) < Self.lowRatio {
             return TasteVerdict(level: .lowered, reason: "del disco \(albumName ?? "?"), que sueles saltar")
         }
         if artistRatio(of: song) < Self.lowRatio {
@@ -337,11 +373,13 @@ final class TasteMemory: @unchecked Sendable {
             let weight = pow(0.5, max(0, now - record.at) / 86_400 / Self.halfLifeDays)
             let good = record.wholeAt != nil
             guard good || !record.skips.isEmpty else { continue }
+            let wholeAt = record.wholeAt ?? 0
+            let skippedAt = record.skips.last ?? record.at
             for artist in record.artists {
-                if good { artists[artist, default: Tally()].good += weight } else { artists[artist, default: Tally()].bad += weight }
+                artists[artist, default: Tally()].add(good: good, weight: weight, wholeAt: wholeAt, skippedAt: skippedAt)
             }
             if let album = record.album {
-                if good { discs[album, default: Tally()].good += weight } else { discs[album, default: Tally()].bad += weight }
+                discs[album, default: Tally()].add(good: good, weight: weight, wholeAt: wholeAt, skippedAt: skippedAt)
             }
         }
         artistTallies = artists
@@ -353,7 +391,7 @@ final class TasteMemory: @unchecked Sendable {
         rebuildTallies()
         let names = Self.artistKeys(song.artists.map(\.name))
         guard !names.isEmpty else { return Self.neutral }
-        let ratios = names.map { (artistTallies?[$0] ?? Tally()).ratio(prior: Self.artistPrior) }
+        let ratios = names.map { (artistTallies?[$0] ?? Tally()).ratio(prior: Self.artistPrior, needed: Self.artistNeeded) }
         return ratios.reduce(0, +) / Double(ratios.count)
     }
 
@@ -371,7 +409,7 @@ final class TasteMemory: @unchecked Sendable {
         let own = liked.contains(song.videoId) || record?.wholeAt != nil
         var factor = pow(artistRatio(of: song) / Self.neutral, 2)
         if let key = Self.albumKey(song.album ?? albums[song.videoId], artist: first), let tally = albumTallies[key] {
-            factor *= tally.ratio(prior: Self.albumPrior) / Self.neutral
+            factor *= tally.ratio(prior: Self.albumPrior, needed: Self.albumNeeded) / Self.neutral
         }
         // La cancion manda: lo que te gusta no baja por su disco ni su artista.
         if own { factor = max(1, factor) * 1.5 }
@@ -442,7 +480,7 @@ final class TasteMemory: @unchecked Sendable {
         let tallies = artistTallies ?? [:]
         let keys = Set(tallies.keys).union(base.keys)
         return keys.map { key in
-            let ratio = (tallies[key] ?? Tally()).ratio(prior: Self.artistPrior)
+            let ratio = (tallies[key] ?? Tally()).ratio(prior: Self.artistPrior, needed: Self.artistNeeded)
             let learned = ratio < Self.lowRatio ? -(1 + (Self.lowRatio - ratio) * 4) : max(-0.9, (ratio - Self.neutral) * 4)
             return (key: key, total: learned + (base[key] ?? 0), learned: learned)
         }
@@ -472,13 +510,11 @@ final class TasteMemory: @unchecked Sendable {
             let recordsSnapshot = records
             let heardSnapshot = heard
             let albumsSnapshot = albums
-            let session = [sessionStart, lastMusicAt]
             lock.unlock()
             let defaults = UserDefaults.standard
             if let data = try? JSONEncoder().encode(recordsSnapshot) { defaults.set(data, forKey: Self.recordsKey) }
             defaults.set(heardSnapshot, forKey: Self.heardKey)
             defaults.set(albumsSnapshot, forKey: Self.albumsKey)
-            defaults.set(session, forKey: Self.sessionKey)
         }
     }
 }
