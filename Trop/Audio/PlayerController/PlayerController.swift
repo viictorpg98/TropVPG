@@ -52,6 +52,9 @@ final class PlayerController {
     private var detectedCropRepeatCount = 0
     var currentLoudnessDb: Double?
     var pendingURL: String?
+    /// Se ha vaciado el reproductor y aun no se ha vuelto a cargar nada: no hay que reanudar ni enseñar nada en la pantalla de bloqueo.
+    /// (No es lo mismo que recien abierta la app, donde nada de esto cambia.)
+    private var cleared = false
     nonisolated(unsafe) var desiredPlaying = false
     private var wasPlayingBeforeInterruption = false
 
@@ -218,6 +221,7 @@ extension PlayerController {
         thumbnailUrl: String? = nil,
         startAt: TimeInterval = 0
     ) async {
+        cleared = false
         currentLoudnessDb = loudnessDb
         guard let url = URL(string: url) else {
             Log.player.error("Invalid URL: \(url)")
@@ -351,13 +355,9 @@ extension PlayerController {
         }
     }
 
-    /// Con el reproductor vacio no hay nada que reanudar (un toque en los auriculares lo dejaria "sonando" sin cancion).
-    private var isEmpty: Bool {
-        NowPlaying.shared.videoId == nil && currentVideoId == nil && pendingVideoId == nil
-    }
-
     /// Suelta lo cargado y quita la cancion de la pantalla de bloqueo y del Centro de control.
     func unload() {
+        cleared = true
         desiredPlaying = false
         wasPlayingBeforeInterruption = false
         resetGaplessMix()
@@ -379,7 +379,8 @@ extension PlayerController {
     }
 
     func setPaused(_ paused: Bool, reason: String = #function) {
-        if !paused, isEmpty { return }
+        // Un toque en los auriculares con el reproductor vacio lo dejaria "sonando" sin cancion.
+        if !paused, cleared { return }
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
         guard currentlyPaused != paused else {
@@ -1270,7 +1271,7 @@ extension PlayerController {
 
 extension PlayerController {
     func setNowPlayingMetadata() {
-        if isEmpty { return }
+        if cleared { return }
         assertAudioSession()
         refreshRemoteCommandState()
         let np = NowPlaying.shared
@@ -1318,7 +1319,7 @@ extension PlayerController {
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
-        if !nowPlayingInfo.isEmpty { MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo }
+        if !cleared { MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo }
     }
 
     func updateNowPlayingProgress(publishToSystem: Bool = true) {
