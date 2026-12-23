@@ -36,6 +36,28 @@ struct TasteVerdict: Sendable {
     static let fine = TasteVerdict(level: .fine, reason: "")
 }
 
+/// Una cancion en descanso, para "Tus gustos". `occasions` menor que 2: saltada en esta escucha.
+struct TasteSong: Identifiable, Sendable {
+    let id: String
+    let title: String
+    let artist: String
+    let occasions: Int
+}
+
+/// Canciones distintas de un artista oidas enteras y saltadas sin haberlas oido nunca. `id` es el nombre normalizado.
+struct TasteArtist: Identifiable, Sendable {
+    let id: String
+    var whole = 0
+    var skipped = 0
+}
+
+struct TasteSummary: Sendable {
+    var resting: [TasteSong] = []
+    var lowered: [TasteArtist] = []
+    /// Cuentas de cada artista en el periodo pedido.
+    var artists: [String: TasteArtist] = [:]
+}
+
 final class TasteMemory: @unchecked Sendable {
     static let shared = TasteMemory()
 
@@ -48,6 +70,10 @@ final class TasteMemory: @unchecked Sendable {
         var skippedAt: Double?
         var wholeAt: Double?
         var at: Double
+        /// Como se llama, para enseñarla en "Tus gustos".
+        var title: String?
+        var artist: String?
+        var videoId: String?
     }
 
     /// Canciones distintas oidas enteras (`good`) y saltadas sin haberlas oido nunca (`bad`), con lo viejo contando menos.
@@ -222,6 +248,9 @@ final class TasteMemory: @unchecked Sendable {
         record.artists = Self.artistKeys(names)
         record.album = Self.albumKey(album ?? albums[videoId], artist: first) ?? record.album
         record.at = now
+        record.title = title
+        record.artist = first
+        record.videoId = videoId
         if whole {
             record.skips = []
             record.skippedAt = nil
@@ -270,6 +299,9 @@ final class TasteMemory: @unchecked Sendable {
         record.artists = Self.artistKeys(song.artists.map(\.name))
         record.album = Self.albumKey(song.album ?? albums[song.videoId], artist: first) ?? record.album
         record.at = now
+        record.title = song.title
+        record.artist = first
+        record.videoId = song.videoId
         change(&record, now)
         store(record, key: key)
         lock.unlock()
@@ -471,19 +503,56 @@ final class TasteMemory: @unchecked Sendable {
         return entries.sorted { $0.at > $1.at }.map { $0.name }
     }
 
-    /// Lo que sabe la app de cada artista, para la pantalla "Lo que sabe la radio de ti": `total` es la nota con la que ordena (lo que ya escuchas mas lo
-    /// aprendido) y `learned` solo lo aprendido (de -1 para abajo = lo evita). El nombre es la clave normalizada.
-    func artistOverview() -> [(key: String, total: Double, learned: Double)] {
+    /// Lo que enseña "Tus gustos": lo que esta en descanso, los artistas que salen menos y, desde `since`, las cuentas de cada artista.
+    func summary(since: Date) -> TasteSummary {
+        let now = Date().timeIntervalSince1970
+        let limit = since.timeIntervalSince1970
         lock.lock()
         defer { lock.unlock() }
         rebuildTallies()
-        let tallies = artistTallies ?? [:]
-        let keys = Set(tallies.keys).union(base.keys)
-        return keys.map { key in
-            let ratio = (tallies[key] ?? Tally()).ratio(prior: Self.artistPrior, needed: Self.artistNeeded)
-            let learned = ratio < Self.lowRatio ? -(1 + (Self.lowRatio - ratio) * 4) : max(-0.9, (ratio - Self.neutral) * 4)
-            return (key: key, total: learned + (base[key] ?? 0), learned: learned)
+        var result = TasteSummary()
+        var all: [String: TasteArtist] = [:]
+        var resting: [(song: TasteSong, at: Double)] = []
+        for (key, record) in records {
+            let occasions = record.skips.filter { now - $0 < Self.skipWindow }.count
+            let hearted = record.videoId.map { liked.contains($0) } ?? false
+            var justSkipped = false
+            if let skipped = record.skippedAt { justSkipped = skipped >= sessionStart && now - lastMusicAt < Self.sessionGap }
+            if justSkipped || occasions >= (hearted ? 3 : 2) {
+                let parts = key.components(separatedBy: "|")
+                let title = record.title ?? (parts.first ?? key).capitalized
+                let artist = record.artist ?? (record.artists.first ?? "").capitalized
+                resting.append((song: TasteSong(id: key, title: title, artist: artist, occasions: occasions), at: record.at))
+            }
+            let good = record.wholeAt != nil
+            guard good || !record.skips.isEmpty else { continue }
+            for name in record.artists {
+                var total = all[name] ?? TasteArtist(id: name)
+                if good { total.whole += 1 } else { total.skipped += 1 }
+                all[name] = total
+                if record.at >= limit {
+                    var recent = result.artists[name] ?? TasteArtist(id: name)
+                    if good { recent.whole += 1 } else { recent.skipped += 1 }
+                    result.artists[name] = recent
+                }
+            }
         }
+        result.resting = resting.sorted { $0.at > $1.at }.prefix(30).map { $0.song }
+        let tallies = artistTallies ?? [:]
+        result.lowered = all.values
+            .filter { (tallies[$0.id] ?? Tally()).ratio(prior: Self.artistPrior, needed: Self.artistNeeded) < Self.lowRatio }
+            .sorted { ($0.skipped, $1.id) > ($1.skipped, $0.id) }
+        return result
+    }
+
+    /// Saca una cancion del descanso: olvida sus saltos.
+    func restore(songKey: String) {
+        lock.lock()
+        records[songKey]?.skips = []
+        records[songKey]?.skippedAt = nil
+        artistTallies = nil
+        lock.unlock()
+        scheduleSave()
     }
 
     /// Olvida lo aprendido de un artista (sus saltos y sus enteras). Lo que ya escuchas de el, del historial, vuelve a contar solo.

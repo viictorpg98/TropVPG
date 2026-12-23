@@ -900,7 +900,7 @@ struct YearReviewScreen: View {
                             .font(.system(size: 20, weight: .semibold))
                             .frame(width: 44, height: 44)
                             .background(Color.primary.opacity(0.1), in: Circle())
-                        Text("What the Radio Knows About You")
+                        Text("Your Taste")
                             .font(.system(size: 17, weight: .semibold))
                             .multilineTextAlignment(.leading)
                         Spacer()
@@ -1017,75 +1017,5 @@ struct YearReviewScreen: View {
         .padding(.vertical, 10)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.black, lineWidth: 2))
-    }
-}
-
-// MARK: - Lo que sabe la radio de ti
-
-struct TasteProfileView: View {
-    private struct Row: Identifiable {
-        let id: String
-        let name: String
-        let total: Double
-        let learned: Double
-    }
-
-    @State private var likes: [Row] = []
-    @State private var avoids: [Row] = []
-
-    var body: some View {
-        List {
-            Section {
-                if likes.isEmpty {
-                    Text("Nothing learned yet.").foregroundStyle(.secondary)
-                }
-                ForEach(likes) { row in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(row.name)
-                        ProgressView(value: min(max(row.total / 2.6, 0), 1))
-                    }
-                    .swipeActions(edge: .trailing) { forgetButton(row) }
-                }
-            } header: {
-                Text("You Like")
-            }
-
-            if !avoids.isEmpty {
-                Section {
-                    ForEach(avoids) { row in
-                        Text(row.name).swipeActions(edge: .trailing) { forgetButton(row) }
-                    }
-                } header: {
-                    Text("It Avoids")
-                } footer: {
-                    Text("Artists you skip a lot. Swipe to make the radio forget what it learned about one.")
-                }
-            }
-        }
-        .sonarSettingsList()
-        .navigationTitle("What the Radio Knows About You")
-        .navigationBarTitleDisplayMode(.inline)
-        .miniPlayerTracksScroll()
-        .onAppear { reload() }
-    }
-
-    @ViewBuilder
-    private func forgetButton(_ row: Row) -> some View {
-        if abs(row.learned) > 0.05 {
-            Button("Forget") {
-                TasteMemory.shared.forget(artistKey: row.id)
-                reload()
-            }
-            .tint(.orange)
-        }
-    }
-
-    private func reload() {
-        let all = TasteMemory.shared.artistOverview()
-        func row(_ entry: (key: String, total: Double, learned: Double)) -> Row {
-            Row(id: entry.key, name: entry.key.capitalized, total: entry.total, learned: entry.learned)
-        }
-        likes = all.filter { $0.total > 0.3 }.sorted { $0.total > $1.total }.prefix(15).map(row)
-        avoids = all.filter { $0.learned <= -1.0 }.sorted { $0.learned < $1.learned }.prefix(15).map(row)
     }
 }
