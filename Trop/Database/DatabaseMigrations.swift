@@ -257,4 +257,28 @@ enum DatabaseMigrations {
             }
         }
     }
+
+    /// Repara el historial: cada escucha se apuntaba al llegar a los 30 s y no se actualizaba, asi que los minutos salian muy por debajo de la realidad.
+    static let v9: (Database) throws -> Void = logged("v9") { db in
+        // Registros imposibles (mas de 10 veces lo que dura la cancion: se quedo colgada): quedan en lo que dura, y su tiempo total tambien.
+        try db.execute(sql: """
+            UPDATE song SET total_play_time = MIN(total_play_time, duration * 1000 * (SELECT COUNT(*) FROM event e WHERE e.song_id = song.id))
+            WHERE duration > 0 AND id IN (SELECT e.song_id FROM event e WHERE e.song_id = song.id AND e.play_time > song.duration * 10000)
+            """)
+        try db.execute(sql: """
+            UPDATE event SET play_time = (SELECT s.duration * 1000 FROM song s WHERE s.id = event.song_id)
+            WHERE EXISTS (SELECT 1 FROM song s WHERE s.id = event.song_id AND s.duration > 0 AND event.play_time > s.duration * 10000)
+            """)
+        // Los de medio minuto: el tiempo total de la cancion (que si se guardaba bien) repartido entre sus escuchas, sin pasar de lo que dura.
+        try db.execute(sql: """
+            UPDATE event SET play_time = MAX(play_time, COALESCE((
+                SELECT MIN(
+                    s.total_play_time / (SELECT COUNT(*) FROM event e WHERE e.song_id = s.id),
+                    CASE WHEN s.duration > 0 THEN s.duration * 1000 ELSE s.total_play_time END
+                )
+                FROM song s WHERE s.id = event.song_id
+            ), play_time))
+            WHERE play_time < 40000
+            """)
+    }
 }

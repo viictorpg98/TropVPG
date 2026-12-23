@@ -116,8 +116,12 @@ actor PlaybackStateService {
                 }
                 // Bank every 5s chunk so skipped tracks still count toward Top 100.
                 await self.bankPlayTime(videoId: current, elapsedMs: Int64(elapsed * 1000), minimumMs: 5_000)
-                if elapsed >= self.historyDurationThreshold, !(await self.hasRecordedPlayback) {
-                    await self.firePlayback(videoId: current, playTimeMs: Int64(elapsed * 1000))
+                if elapsed >= self.historyDurationThreshold {
+                    if await !self.hasRecordedPlayback {
+                        await self.firePlayback(videoId: current, playTimeMs: Int64(elapsed * 1000))
+                    } else {
+                        await self.stretchHistory(videoId: current, since: start, elapsed: elapsed)
+                    }
                 }
             }
         }
@@ -150,6 +154,19 @@ actor PlaybackStateService {
             Log.playbackState.debug(
                 "Elapsed \(String(format: "%.1f", elapsed))s below threshold \(self.historyDurationThreshold)s — skipping history recording"
             )
+        }
+        // Lo apuntado a los 30 s se queda con lo que ha sonado al final (si no habia apunte, no hace nada).
+        if elapsed >= historyDurationThreshold {
+            await stretchHistory(videoId: videoId, since: start, elapsed: elapsed)
+        }
+    }
+
+    private func stretchHistory(videoId: String, since: Date, elapsed: TimeInterval) async {
+        guard SettingsStore.shared.trackPlayHistory, !videoId.isEmpty else { return }
+        do {
+            try await db.stretchEvent(songId: videoId, since: since, playTimeMs: Int64(elapsed * 1000))
+        } catch {
+            Log.playbackState.error("Failed to update play time in history: \(error)")
         }
     }
 

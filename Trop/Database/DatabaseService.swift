@@ -78,6 +78,7 @@ actor DatabaseService {
         migrator.registerMigration("v6", migrate: DatabaseMigrations.v6)
         migrator.registerMigration("v7", migrate: DatabaseMigrations.v7)
         migrator.registerMigration("v8", migrate: DatabaseMigrations.v8)
+        migrator.registerMigration("v9", migrate: DatabaseMigrations.v9)
     }
 }
 
@@ -202,6 +203,15 @@ extension DatabaseService {
             try db.execute(
                 sql: "UPDATE song SET total_play_time = total_play_time + ? WHERE id = ?",
                 arguments: [playTimeMs, songId])
+        }
+    }
+
+    /// La escucha se apunta en el historial a los 30 s: esto la alarga hasta lo que de verdad ha sonado.
+    func stretchEvent(songId: String, since: Date, playTimeMs: Int64) async throws {
+        try await dbPool.write { db in
+            try db.execute(
+                sql: "UPDATE event SET play_time = MAX(play_time, ?) WHERE id = (SELECT id FROM event WHERE song_id = ? AND timestamp >= ? ORDER BY id DESC LIMIT 1)",
+                arguments: [playTimeMs, songId, since])
         }
     }
 
