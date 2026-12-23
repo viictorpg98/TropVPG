@@ -76,7 +76,7 @@ struct SongRowView: View {
     }
 
     private var subtitleText: String {
-        let duration = durations.effectiveDuration(known: song.duration)
+        let duration = durations.effectiveDuration(known: song.duration, videoId: song.videoId)
         guard detailed else { return song.subtitleLine(duration: duration) }
         var parts: [String] = []
         if !song.artistNamesDisplay.isEmpty { parts.append(song.artistNamesDisplay) }
@@ -138,7 +138,6 @@ struct SongRowView: View {
         .opacity(isUnavailableOffline || HiddenArtists.shared.isHidden(song) ? 0.4 : 1)
         .pressable(onTap: handleTap, onLongPress: nil, holdsForContextMenu: true)
         .songContextMenu(song) { showSongMenu = true }
-        .task { await durations.resolve(videoId: song.videoId, knownDuration: song.duration) }
         .task(id: song.videoId) {
             for await state in DownloadManager.shared.statePublisher(for: song.videoId).values {
                 downloadState = state

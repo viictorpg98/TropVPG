@@ -351,7 +351,35 @@ extension PlayerController {
         }
     }
 
+    /// Con el reproductor vacio no hay nada que reanudar (un toque en los auriculares lo dejaria "sonando" sin cancion).
+    private var isEmpty: Bool {
+        NowPlaying.shared.videoId == nil && currentVideoId == nil && pendingVideoId == nil
+    }
+
+    /// Suelta lo cargado y quita la cancion de la pantalla de bloqueo y del Centro de control.
+    func unload() {
+        desiredPlaying = false
+        wasPlayingBeforeInterruption = false
+        resetGaplessMix()
+        clearTimeline()
+        pendingSeek = nil
+        pendingResumeAt = 0
+        pendingURL = nil
+        pendingVideoId = nil
+        currentVideoId = nil
+        withMpv { mpv in
+            mpv_set_property_string(mpv, "end", "none")
+            _ = ["stop"].withUnsafeCArg { mpv_command(mpv, $0) }
+        }
+        if hasPresentedVideo { clearVideoLayer() }
+        playState.send(.stopped)
+        nowPlayingInfo.removeAll()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+    }
+
     func setPaused(_ paused: Bool, reason: String = #function) {
+        if !paused, isEmpty { return }
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
         guard currentlyPaused != paused else {
@@ -1242,6 +1270,7 @@ extension PlayerController {
 
 extension PlayerController {
     func setNowPlayingMetadata() {
+        if isEmpty { return }
         assertAudioSession()
         refreshRemoteCommandState()
         let np = NowPlaying.shared
@@ -1289,7 +1318,7 @@ extension PlayerController {
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        if !nowPlayingInfo.isEmpty { MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo }
     }
 
     func updateNowPlayingProgress(publishToSystem: Bool = true) {

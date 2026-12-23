@@ -86,6 +86,11 @@ enum LyricsMatching {
         return plain.range(of: speedPattern, options: .regularExpression) != nil
     }
 
+    /// "Musica instrumental, disfrutala": KuGou y Netease lo devuelven como si fuera la letra, a veces de otra cancion.
+    static func isInstrumentalNotice(_ lines: [LyricLine]) -> Bool {
+        lines.contains { $0.text.contains("纯音乐") && $0.text.contains("欣赏") }
+    }
+
     /// Los trozos "artista - cancion" (o al reves) de una subida asi, sin adornos ni "slowed": quien la sube no es el artista.
     static func titleParts(_ title: String) -> [String] {
         var text = title.precomposedStringWithCompatibilityMapping

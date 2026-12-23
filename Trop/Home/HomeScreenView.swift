@@ -48,6 +48,10 @@ struct HomeScreenView: View {
             .diagScreen("Inicio")
             // Al volver al Inicio con el chip Dormir elegido, se vuelve a armar el encendido de la sesion de dormir.
             .onAppear { SleepSession.shared.sleepChipOpen = viewModel.selectedChip.map(HomeViewModel.isSleepChip) ?? false }
+            // "Inicio" tocado estando ya en el: se quita el chip elegido y vuelve la portada normal.
+            .onChange(of: router.homeReselectToken) { _, _ in
+                if viewModel.selectedChip != nil { viewModel.toggleChip(nil) }
+            }
             .onChange(of: pendingRoute) { _, route in
                 if let route {
                     router.homePath.append(route)
@@ -193,7 +197,7 @@ struct HomeScreenView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("End") { sleepSession.stopFromButton() }
+            Button("End") { sleepSession.endAndClearPlayer(from: "chip Dormir") }
                 .font(.system(size: 14, weight: .semibold))
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)

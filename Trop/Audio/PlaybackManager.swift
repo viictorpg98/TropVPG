@@ -363,6 +363,17 @@ actor PlaybackManager {
         _ = try? await resolveAndPlay(videoId: videoId, onlyIfCurrent: true)
     }
 
+    /// Se vacia el reproductor: ninguna carga que estuviera en camino debe ponerse a sonar despues.
+    func abandonResolutions() {
+        for (key, task) in inflightResolutions {
+            restartGeneration[key, default: 0] += 1
+            guard playingResolutions.contains(key) else { continue }
+            task.cancel()
+            clearInflight(key: key)
+            playingResolutions.remove(key)
+        }
+    }
+
     /// Se volvio a la cancion que el reproductor todavia tenia cargada: las cargas de las otras que quedaron pendientes ya no hacen falta.
     func cancelPlayingResolutions() {
         for (key, task) in inflightResolutions where playingResolutions.contains(key) {

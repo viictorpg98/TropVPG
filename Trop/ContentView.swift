@@ -16,7 +16,7 @@ struct ContentView: View {
     @State private var scrollState = MiniPlayerScrollState()
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: tabSelection) {
             Tab("Home", systemImage: "music.note.house.fill", value: 0) {
                 withMiniPlayer(tab: 0) { HomeScreenView() }
             }
@@ -90,10 +90,32 @@ struct ContentView: View {
             }
         }
         .simultaneousGesture(backSwipeGesture)
+        // Si el reproductor se vacia (al terminar la sesion de dormir), el grande se cierra.
+        .onChange(of: nowPlaying.isBarPresented) { _, presented in
+            if !presented {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                    isExpanded = false
+                }
+            }
+        }
         // Deslizar por la app quita el aviso de valorar la mezcla del mini.
         .simultaneousGesture(
             DragGesture(minimumDistance: 12)
                 .onChanged { _ in MixFeedbackStore.shared.dismissForActivity() }
+        )
+    }
+
+    /// La pestaña elegida. Volver a tocar la que ya esta no cambia el valor, pero si pasa por aqui.
+    private var tabSelection: Binding<Int> {
+        Binding(
+            get: { selectedTab },
+            set: { newValue in
+                // Con una pantalla abierta encima, el primer toque solo vuelve a la portada (lo hace el sistema).
+                if newValue == 0, selectedTab == 0, AppRouter.shared.homePath.isEmpty {
+                    AppRouter.shared.homeReselectToken += 1
+                }
+                selectedTab = newValue
+            }
         )
     }
 

@@ -19,11 +19,22 @@ extension SleepSession {
         Task { [self] in await markIfFits(song) }
     }
 
-    /// Terminarla desde un boton a la vista (tarjeta del chip Dormir, luna del reproductor grande), con su aviso.
+    /// Terminarla a mano (tarjeta del chip Dormir, luna del reproductor grande, menu de la cancion, interruptor de la pantalla Dormir):
+    /// ademas se calla la musica y se vacia el reproductor. `origin` es solo para el informe.
     @MainActor
-    func stopFromButton() {
-        stop()
-        PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""), style: .sleep)
+    func endAndClearPlayer(from origin: String) {
+        SonarLog.action("terminar la sesion de dormir (\(origin))")
+        SleepTimer.shared.cancel()
+        RadioSession.shared.stop(reason: "se termino la sesion de dormir")
+        PlayerController.shared.setPaused(true, reason: "terminar la sesion de dormir")
+        Task { @MainActor [self] in
+            // Con la sesion todavia en marcha: lo que sonaba no entra en el historial.
+            await PlaybackStateService.shared.stopTracking()
+            await PlaybackManager.shared.abandonResolutions()
+            stop()
+            NowPlaying.shared.stopAndClear()
+            PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""), style: .sleep)
+        }
     }
 }
 
@@ -55,7 +66,7 @@ struct SleepView: View {
                 Toggle(isOn: Binding(
                     get: { session.isActive },
                     set: { turnOn in
-                        if turnOn { session.startFromButton() } else { session.stop() }
+                        if turnOn { session.startFromButton() } else { session.endAndClearPlayer(from: "pantalla Dormir") }
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {

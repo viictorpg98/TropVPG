@@ -189,23 +189,10 @@ final class PlaylistDetailViewModel {
             }
             var songs = entities.toSongItems()
 
-            // Resolve missing durations in background
-            let emptyDurationIds = songs.filter { $0.duration <= 0 }.map { $0.videoId }
-            if !emptyDurationIds.isEmpty {
-                await withTaskGroup(of: (String, Int).self) { group in
-                    for videoId in emptyDurationIds {
-                        guard !DurationCache.isPending(videoId) else { continue }
-                        if let cached = DurationCache.get(videoId), cached > 0 { continue }
-                        group.addTask {
-                            let duration = await InnerTubeClient.tropShared.resolveDuration(videoId: videoId) ?? 0
-                            return (videoId, duration)
-                        }
-                    }
-                }
-                for i in songs.indices where songs[i].duration <= 0 {
-                    if let cached = DurationCache.get(songs[i].videoId), cached > 0 {
-                        songs[i].duration = cached
-                    }
+            // Las que no traen duracion: solo la ya conocida (no se le pide a YouTube una por una).
+            for i in songs.indices where songs[i].duration <= 0 {
+                if let cached = DurationCache.get(songs[i].videoId), cached > 0 {
+                    songs[i].duration = cached
                 }
             }
 

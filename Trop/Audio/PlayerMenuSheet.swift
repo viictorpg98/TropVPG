@@ -81,8 +81,7 @@ struct PlayerMenuSheet: View {
                             : "Marks what plays for sleeping and teaches nothing"
                     ) {
                         if sleepSession.isActive {
-                            sleepSession.stop()
-                            PlaybackNotice.shared.show(NSLocalizedString("Sleep session off.", comment: ""), style: .sleep)
+                            sleepSession.endAndClearPlayer(from: "menu de la cancion")
                         } else {
                             sleepSession.startFromButton()
                             PlaybackNotice.shared.show(NSLocalizedString("Sleep session on. Good night!", comment: ""), style: .sleep)

@@ -36,9 +36,9 @@ struct YouTubeGridItemView: View {
             guard PlaylistDetailViewModel.isAutoMix(p.id), let artists = p.author, !artists.isEmpty else { return "" }
             return ServerText.localizeArtistList(artists)
         case .song(let s):
-            return s.subtitleLine(duration: durations.effectiveDuration(known: s.duration))
+            return s.subtitleLine(duration: durations.effectiveDuration(known: s.duration, videoId: videoId))
         case .episode(let e):
-            return e.toSongItem().subtitleLine(duration: durations.effectiveDuration(known: e.duration))
+            return e.toSongItem().subtitleLine(duration: durations.effectiveDuration(known: e.duration, videoId: videoId))
         case .album(let a):
             let names = a.artists.map(\.name)
             return names.isEmpty ? "" : names.joined(separator: ", ")
@@ -100,16 +100,6 @@ struct YouTubeGridItemView: View {
         .accessibilityAddTraits(.isButton)
         .opacity(unavailableOffline ? 0.4 : 1)
         .pressableItem(item, onTap: handleTap, onNavigate: onNavigate)
-        .task {
-            guard let vid = videoId else { return }
-            let known: Int
-            switch item {
-            case .song(let s): known = s.duration
-            case .episode(let e): known = e.duration
-            default: known = 0
-            }
-            await durations.resolve(videoId: vid, knownDuration: known)
-        }
         .onReceive(NotificationCenter.default.publisher(for: .durationDidUpdate)) { notification in
             durations.handleUpdate(notification, videoId: videoId)
         }

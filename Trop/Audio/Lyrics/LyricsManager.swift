@@ -100,7 +100,8 @@ actor LyricsManager {
         return await withTaskGroup(of: (Int, LyricSearchResult)?.self) { group in
             for (provider, index) in providers {
                 group.addTask {
-                    guard let lines = try? await provider.fetch(query: query), !lines.isEmpty else { return nil }
+                    guard let lines = try? await provider.fetch(query: query), !lines.isEmpty,
+                          !LyricsMatching.isInstrumentalNotice(lines) else { return nil }
                     return (index, LyricSearchResult(lines: lines, providerName: provider.name, sortOrder: index))
                 }
             }
@@ -200,7 +201,7 @@ actor LyricsManager {
                     let begin = Date()
                     var hit: Hit?
                     let found = try? await Self.withTimeout(seconds: 10) { try await provider.fetch(query: query) }
-                    if let found, !found.isEmpty {
+                    if let found, !found.isEmpty, !LyricsMatching.isInstrumentalNotice(found) {
                         let words = found.contains { !$0.words.isEmpty }
                         let keep = !speedChanged || Self.timingsHold(provider.id, words: words, duration: query.duration)
                         let lines = keep ? found : found.map(\.untimed)

@@ -46,6 +46,11 @@ actor LyricsService {
         if saved == nil, let data = try? Data(contentsOf: Self.file(videoId)) {
             saved = try? JSONDecoder().decode(LyricsDocument.self, from: data)
         }
+        // Un aviso de "instrumental" guardado como letra (antes no se descartaba): se borra y se busca de nuevo.
+        if let bad = saved, bad.manualText == nil, LyricsMatching.isInstrumentalNotice(bad.lines) {
+            forget(videoId)
+            saved = nil
+        }
         if let raw = UserDefaults.standard.string(forKey: Self.customKey(videoId)) {
             // Lo calculado en el telefono sobre esa misma letra sigue valiendo.
             if let saved, saved.manualText == raw {

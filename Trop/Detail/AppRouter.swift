@@ -21,6 +21,8 @@ final class AppRouter: ObservableObject {
     @Published var searchPath = NavigationPath()
     @Published var radioPath = NavigationPath()
     @Published var selectedTabIndex = 0
+    /// Sube cada vez que se toca "Inicio" estando ya en la portada (sin ninguna pantalla encima).
+    @Published var homeReselectToken = 0
 
     /// Pestana a la que debe cambiar ContentView (la consume y vuelve a nil).
     @Published var tabRequest: Int?

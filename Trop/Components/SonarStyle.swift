@@ -69,7 +69,7 @@ struct SleepMoonBadge: View {
         if session.isActive {
             if endsSessionOnTap {
                 Button {
-                    session.stopFromButton()
+                    session.endAndClearPlayer(from: "luna del reproductor")
                 } label: {
                     moon
                         .frame(minWidth: 44, minHeight: 44)

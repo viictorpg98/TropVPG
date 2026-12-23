@@ -208,6 +208,39 @@ final class NowPlaying {
         applyAudioVersions()
     }
 
+    /// Se calla y se vacia: sin cancion ni cola (tampoco al volver a abrir la app) y sin reproductor, ni en la app ni en la pantalla de bloqueo.
+    func stopAndClear() {
+        AutoMixEngine.shared.songChanged()
+        loadWatchToken += 1
+        videoId = nil
+        PlayerController.shared.unload()
+        setQueue([], startIndex: 0)
+        stopTimer()
+        loadingTrackId = nil
+        loadingSpinnerShown = false
+        isLoadingSlowly = false
+        pausedForLoadId = nil
+        streamLoadedId = nil
+        isPlaying = false
+        title = ""
+        artist = ""
+        albumTitle = ""
+        artists = []
+        currentTime = 0
+        duration = 0
+        // Sin esto, volver a poner la misma cancion no pediria su caratula.
+        lastLoadedVideoId = nil
+        highQualityCoverFor = nil
+        thumbnailImage = nil
+        thumbnailUIImage = nil
+        thumbnailVersion &+= 1
+        updateDominantColors(from: nil)
+        hasVideo = false
+        isVideoMode = false
+        isVideoReady = false
+        musicVideoType = nil
+    }
+
     /// En lo que queda por sonar, cambia los videos que tienen version de audio por esa version (como hace YouTube Music por
     /// defecto) y pide la de los que aun no se han mirado; cuando llegue, se vuelve a aplicar. La que suena no se toca.
     func applyAudioVersions() {
@@ -932,6 +965,8 @@ final class NowPlaying {
         Task {
             do {
                 let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
+                // Mientras llegaba se ha elegido otra cosa, o se ha vaciado el reproductor.
+                guard self.videoId == videoId else { return }
                 // La radio empieza por la propia cancion: sin quitarla, la que acaba de sonar se repetia.
                 let songs = radio.songs.filter { $0.videoId != videoId }
                 guard !songs.isEmpty else {
