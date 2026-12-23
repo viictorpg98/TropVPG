@@ -9,7 +9,9 @@
 
 import Accelerate
 import CoreML
+import Darwin
 import Foundation
+import os
 
 final class BeatModel: @unchecked Sendable {
     /// Frecuencia de muestreo del audio que espera (mono).
@@ -24,6 +26,20 @@ final class BeatModel: @unchecked Sendable {
 
     /// `nil` si el modelo no esta en la app o Core ML no lo abre.
     static let shared: BeatModel? = load()
+
+    /// Memoria del proceso en MB, para el informe: lo que ocupa, el maximo desde que se abrio la app y lo que queda antes de que iOS la cierre.
+    static func memory() -> (used: Int, peak: Int, free: Int) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        let free = Int(os_proc_available_memory()) / 1_048_576
+        guard result == KERN_SUCCESS else { return (0, 0, free) }
+        return (Int(info.phys_footprint / 1_048_576), Int(info.ledger_phys_footprint_peak / 1_048_576), free)
+    }
 
     private let model: MLModel
     private let window: [Float]
@@ -146,14 +162,19 @@ final class BeatModel: @unchecked Sendable {
                     (pointer + row * Self.mels).update(from: source.baseAddress! + frame * Self.mels, count: Self.mels)
                 }
             }
-            guard let features = try? MLDictionaryFeatureProvider(dictionary: ["spect": input]),
-                  let output = try? model.prediction(from: features),
-                  let beats = output.featureValue(for: "beat")?.multiArrayValue else { return nil }
-            for row in border..<(chunk - border) {
-                let target = start + row
-                guard target >= 0, target < frames else { continue }
-                beat[target] = beats[row].floatValue
+            // Lo que Core ML deja pendiente de liberar se suelta entre pasada y pasada, sin esperar a que acaben todas.
+            let done = autoreleasepool { () -> Bool in
+                guard let features = try? MLDictionaryFeatureProvider(dictionary: ["spect": input]),
+                      let output = try? model.prediction(from: features),
+                      let beats = output.featureValue(for: "beat")?.multiArrayValue else { return false }
+                for row in border..<(chunk - border) {
+                    let target = start + row
+                    guard target >= 0, target < frames else { continue }
+                    beat[target] = beats[row].floatValue
+                }
+                return true
             }
+            guard done else { return nil }
         }
         return beat
     }

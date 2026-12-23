@@ -461,12 +461,19 @@ final class TrackAnalysisStore {
     /// si esta en el telefono (descargada o la copia de AutoMix): no se gastan datos para esto.
     nonisolated private static func modelBeats(_ url: URL, seconds: Double) -> [Double]? {
         guard url.isFileURL, seconds >= 45, let model = BeatModel.shared else { return nil }
-        let length = min(60, seconds)
+        // 59 y no 60: con 60 el modelo necesitaba tres trozos de 30 s (el tercero casi repetia el segundo); con 59 le bastan dos.
+        let length = min(59, seconds)
         let start = max(0, min(seconds * 0.3, seconds - length))
         guard let pcm = decodePCM(url, isLocal: true, start: start, length: length, timeout: 30, rate: BeatModel.sampleRate) else { return nil }
+        let before = BeatModel.memory()
         let began = Date()
         let beats = model.beats(pcm.map { Float($0) / 32_768 })
-        PlaybackReport.record(String(format: "ritmo: el modelo escucho %.0f s en %.1f s", length, Date().timeIntervalSince(began)))
+        let after = BeatModel.memory()
+        // El maximo es el de toda la sesion: si sube respecto al de antes, lo ha subido este calculo.
+        PlaybackReport.record(String(
+            format: "ritmo: el modelo escucho %.0f s en %.1f s; memoria %ld MB, maximo %ld MB (antes %ld), quedan %ld MB libres",
+            length, Date().timeIntervalSince(began), after.used, after.peak, before.peak, after.free
+        ))
         return beats?.map { start + $0 }
     }
 
