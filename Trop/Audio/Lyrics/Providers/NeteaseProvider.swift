@@ -34,6 +34,14 @@ struct NeteaseProvider: LyricsProvider {
             throw LyricsError.notFound
         }
 
+        // Solo valen las que coinciden en titulo y artista (antes bastaba con el artista y salia la letra de otra cancion).
+        let matching = songs.filter { song in
+            let artists = (song["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+            return LyricsMatching.titleMatches(query.title, songName(song))
+                && artists.contains { LyricsMatching.artistMatches(query.artist, $0) }
+        }
+        guard !matching.isEmpty else { throw LyricsError.notFound }
+
         // Score every candidate and pick the best
         let expectedAlbum = normalize(query.album ?? "")
         let dur = Int(query.duration * 1000)
@@ -41,7 +49,7 @@ struct NeteaseProvider: LyricsProvider {
 
         var bestIndex = 0
         var bestScore = -Double.infinity
-        for (i, song) in songs.enumerated() {
+        for (i, song) in matching.enumerated() {
             let name = normalize(songName(song))
             let artists = (song["artists"] as? [[String: Any]] ?? [])
                 .compactMap { ($0["name"] as? String).map(normalize) }
@@ -77,7 +85,7 @@ struct NeteaseProvider: LyricsProvider {
         }
 
         // Reject weak matches
-        guard bestScore > 0, let songId = songs[bestIndex]["id"] else {
+        guard bestScore > 0, let songId = matching[bestIndex]["id"] else {
             throw LyricsError.notFound
         }
         return try await fetchLyrics(songId: "\(songId)")
@@ -90,17 +98,9 @@ struct NeteaseProvider: LyricsProvider {
 
         let json = try await LyricsHTTP.getJSON(URLRequest(url: url))
 
-        // Synced lyrics (LRC) take priority
+        // Solo `lrc`, la letra original: `tlyric` es la traduccion al chino.
         if let lrc = json["lrc"] as? [String: Any],
            let lyric = lrc["lyric"] as? String,
-           !lyric.isEmpty {
-            let lines = LyricsParsing.parseLrc(lyric)
-            if !lines.isEmpty { return lines }
-        }
-
-        // Plain lyrics fallback
-        if let tlyric = json["tlyric"] as? [String: Any],
-           let lyric = tlyric["lyric"] as? String,
            !lyric.isEmpty {
             let lines = LyricsParsing.parseLrc(lyric)
             if !lines.isEmpty { return lines }

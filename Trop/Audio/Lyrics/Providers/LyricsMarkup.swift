@@ -86,6 +86,18 @@ enum LyricsMatching {
         return plain.range(of: speedPattern, options: .regularExpression) != nil
     }
 
+    /// Las fuentes chinas ponen delante la cabecera "cancion (traduccion) - artista" y los creditos ("作词：", "曲：", "编曲："), y a veces
+    /// avisos de derechos: nada de eso es letra.
+    static func withoutChineseCredits(_ lines: [LyricLine]) -> [LyricLine] {
+        var sung = lines.filter { $0.text.range(of: chineseCreditPattern, options: .regularExpression) == nil }
+        if let first = sung.first?.text, first.contains(" - "), first.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
+            sung.removeFirst()
+        }
+        return sung
+    }
+
+    private static let chineseCreditPattern = #"^[^:：]{0,12}\p{Han}[^:：]{0,12}[:：]|著作权|版权|未经.{0,10}许可|翻译作品|歌词翻译"#
+
     /// "Musica instrumental, disfrutala": KuGou y Netease lo devuelven como si fuera la letra, a veces de otra cancion.
     static func isInstrumentalNotice(_ lines: [LyricLine]) -> Bool {
         lines.contains { $0.text.contains("纯音乐") && $0.text.contains("欣赏") }

@@ -100,8 +100,9 @@ actor LyricsManager {
         return await withTaskGroup(of: (Int, LyricSearchResult)?.self) { group in
             for (provider, index) in providers {
                 group.addTask {
-                    guard let lines = try? await provider.fetch(query: query), !lines.isEmpty,
-                          !LyricsMatching.isInstrumentalNotice(lines) else { return nil }
+                    guard let raw = try? await provider.fetch(query: query) else { return nil }
+                    let lines = LyricsMatching.withoutChineseCredits(raw)
+                    guard !lines.isEmpty, !LyricsMatching.isInstrumentalNotice(lines) else { return nil }
                     return (index, LyricSearchResult(lines: lines, providerName: provider.name, sortOrder: index))
                 }
             }
@@ -136,7 +137,7 @@ actor LyricsManager {
 
     private static let exactProviders: Set<String> = ["simpmusic", "unison"]
     /// Los que comprueban que lo encontrado es de ese titulo y ese artista (los demas cogen lo primero que sale).
-    private static let strictProviders: Set<String> = ["lrclib", "musixmatch", "lrc.red", "paxsenix", "lyricsplus"]
+    private static let strictProviders: Set<String> = ["lrclib", "musixmatch", "netease", "kugou", "lrc.red", "paxsenix", "lyricsplus"]
 
     /// Con la velocidad cambiada solo valen los tiempos de quien ha comprobado que es esta grabacion (el video, o la duracion).
     private static func timingsHold(_ id: String, words: Bool, duration: TimeInterval) -> Bool {
@@ -200,7 +201,8 @@ actor LyricsManager {
                 group.addTask {
                     let begin = Date()
                     var hit: Hit?
-                    let found = try? await Self.withTimeout(seconds: 10) { try await provider.fetch(query: query) }
+                    let raw = try? await Self.withTimeout(seconds: 10) { try await provider.fetch(query: query) }
+                    let found = raw.map { LyricsMatching.withoutChineseCredits($0) }
                     if let found, !found.isEmpty, !LyricsMatching.isInstrumentalNotice(found) {
                         let words = found.contains { !$0.words.isEmpty }
                         let keep = !speedChanged || Self.timingsHold(provider.id, words: words, duration: query.duration)
@@ -269,7 +271,9 @@ actor LyricsManager {
         let song = String(query.title.prefix(28))
         if let best {
             let kind = best.quality == 3 ? "palabra a palabra" : (best.quality == 2 ? "sincronizada" : "sin sincronizar")
-            DiagLog.event("letra", "[\(song)] de \(best.providerName), \(kind), \(best.lines.count) lineas, \(milliseconds) ms; probados: \(tried)\(pending > 0 ? "; sin esperar a \(pending)" : "")")
+            // Para saber que fuente fue si vuelve a salir una letra en chino que no toca.
+            let chinese = best.lines.contains { $0.text.range(of: #"\p{Han}"#, options: .regularExpression) != nil }
+            DiagLog.event("letra", "[\(song)] de \(best.providerName), \(kind), \(best.lines.count) lineas\(chinese ? " (con caracteres chinos)" : ""), \(milliseconds) ms; probados: \(tried)\(pending > 0 ? "; sin esperar a \(pending)" : "")")
         } else {
             DiagLog.event("letra", "[\(song)] sin letra en \(total) proveedores, \(milliseconds) ms; probados: \(tried)")
         }

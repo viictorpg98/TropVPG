@@ -46,10 +46,20 @@ actor LyricsService {
         if saved == nil, let data = try? Data(contentsOf: Self.file(videoId)) {
             saved = try? JSONDecoder().decode(LyricsDocument.self, from: data)
         }
-        // Un aviso de "instrumental" guardado como letra (antes no se descartaba): se borra y se busca de nuevo.
-        if let bad = saved, bad.manualText == nil, LyricsMatching.isInstrumentalNotice(bad.lines) {
+        // Un aviso de "instrumental" guardado como letra, o una de KuGou o Netease sin comprobar: se borra y se busca de nuevo.
+        if let bad = saved, bad.isUnverified || (bad.manualText == nil && LyricsMatching.isInstrumentalNotice(bad.lines)) {
             forget(videoId)
             saved = nil
+        }
+        // Lo guardado antes de quitar los creditos en chino.
+        if let old = saved, old.manualText == nil, (old.searchVersion ?? 1) < LyricsDocument.searchNow {
+            let lines = LyricsMatching.withoutChineseCredits(old.lines)
+            if lines.isEmpty {
+                forget(videoId)
+                saved = nil
+            } else {
+                saved?.lines = lines
+            }
         }
         if let raw = UserDefaults.standard.string(forKey: Self.customKey(videoId)) {
             // Lo calculado en el telefono sobre esa misma letra sigue valiendo.

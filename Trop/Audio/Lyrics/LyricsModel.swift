@@ -72,7 +72,13 @@ struct LyricsDocument: Equatable, Sendable, Codable {
     var searchVersion: Int?
 
     static let alignmentNow = 2
-    static let searchNow = 2
+    /// 3: KuGou y Netease comprueban titulo y artista.
+    static let searchNow = 3
+
+    /// Guardada de KuGou o Netease antes de que comprobaran que era esa cancion: puede ser la de otra (o estar en chino).
+    var isUnverified: Bool {
+        manualText == nil && (provider == "KuGou" || provider == "Netease") && (searchVersion ?? 1) < 3
+    }
 
     /// Una letra guardada de una version lenta o acelerada que no llego a ir bien se vuelve a buscar, una vez, con la busqueda nueva.
     /// Las puestas a mano no se tocan.

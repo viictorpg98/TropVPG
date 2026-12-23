@@ -17,9 +17,10 @@ struct KugouProvider: LyricsProvider {
 
     func fetch(query: LyricsQuery) async throws -> [LyricLine] {
         let keyword = generateKeyword(title: query.title, artist: query.artist, album: query.album)
-        let duration = query.durationSeconds
+        // La segunda busqueda de las versiones lentas va sin duracion (0): es "desconocida", como -1.
+        let duration = query.durationSeconds > 0 ? query.durationSeconds : -1
 
-        guard let candidate = try await getLyricsCandidate(keyword: keyword, duration: duration) else {
+        guard let candidate = try await getLyricsCandidate(query: query, keyword: keyword, duration: duration) else {
             throw LyricsError.notFound
         }
 
@@ -31,16 +32,21 @@ struct KugouProvider: LyricsProvider {
 
     // MARK: - Candidate resolution
 
-    private func getLyricsCandidate(keyword: Keyword, duration: Int) async throws -> SearchLyricsResponse.Candidate? {
+    private func getLyricsCandidate(query: LyricsQuery, keyword: Keyword, duration: Int) async throws -> SearchLyricsResponse.Candidate? {
+        // KuGou devuelve lo que sea que encuentre: solo vale si el titulo y el artista son los que se buscan.
+        func isTheSong(_ candidate: SearchLyricsResponse.Candidate) -> Bool {
+            guard let song = candidate.song, let singer = candidate.singer else { return false }
+            return LyricsMatching.titleMatches(query.title, song) && LyricsMatching.artistMatches(query.artist, singer)
+        }
         // Try matching by song hash first
         let songs = try await searchSongs(keyword: keyword)
-        for song in songs where duration == -1 || abs(song.duration - duration) <= durationTolerance {
-            if let candidate = try await searchLyricsByHash(hash: song.hash).candidates.first {
+        for song in songs.filter({ duration == -1 || abs($0.duration - duration) <= durationTolerance }).prefix(4) {
+            if let candidate = try await searchLyricsByHash(hash: song.hash).candidates.first(where: isTheSong) {
                 return candidate
             }
         }
         // Fallback to keyword search
-        return try await searchLyricsByKeyword(keyword: keyword, duration: duration).candidates.first
+        return try await searchLyricsByKeyword(keyword: keyword, duration: duration).candidates.first(where: isTheSong)
     }
 
     // MARK: - Requests
@@ -186,6 +192,8 @@ private struct SearchLyricsResponse: Decodable {
     struct Candidate: Decodable {
         let id: String
         let accesskey: String
+        let song: String?
+        let singer: String?
     }
 }
 
