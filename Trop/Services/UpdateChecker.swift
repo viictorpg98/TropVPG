@@ -109,13 +109,17 @@ final class UpdateChecker {
 
     /// La cola queda guardada; al volver a abrir, la cancion empieza desde el principio.
     private func quitForInstall() async {
-        try? await Task.sleep(for: .seconds(1.5))
+        // Sin musica, iOS la suspenderia enseguida y el cierre llegaria al volver a abrirla.
+        let task = UIApplication.shared.beginBackgroundTask(withName: "instalar", expirationHandler: nil)
+        // Deja terminar lo que arranca al pasar a segundo plano (registro, copia, gustos); SideStore mientras descarga.
+        try? await Task.sleep(for: .seconds(6))
         NowPlaying.shared.persistQueueState()
         PlaybackReport.record("actualizacion: se cierra Sonar para instalar")
         try? await Task.sleep(for: .seconds(0.5))
         // Si no se llego a salir de Sonar (o ya se ha vuelto), no se cierra.
         guard UIApplication.shared.applicationState == .background else {
             PlaybackReport.record("actualizacion: no se cierra, Sonar sigue delante")
+            UIApplication.shared.endBackgroundTask(task)
             return
         }
         PlaybackReport.flush()
