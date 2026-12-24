@@ -132,7 +132,7 @@ struct SleepReviewButton: View {
     }
 
     private func finish() {
-        // El cierre puede avisar dos veces; la segunda sin lista.
+        // Sin lista no hay nada que apuntar.
         guard !reviewing.isEmpty else { return }
         let removed = reviewing.filter { !SleepFilter.shared.isMarked($0.id) }.count
         PlaybackReport.record("dormir: revision de anoche: \(reviewing.count) en la lista, \(removed) quitadas")
