@@ -175,6 +175,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/publish-claim-${GITHUB_RUN_ID}"
 
+      # Aviso de que ya se puede instalar: un comentario mencionando al dueño (llega por correo y a la app de GitHub). Lo pone el
+      # Mac que publica, sin esperar a los demas. Si fallara, no toca la publicacion.
+      - name: Comment that the IPA is ready
+        if: steps.claim.outputs.won == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          gh api -X POST "repos/$REPO/commits/$GITHUB_SHA/comments" \
+            -f body="@$OWNER La compilación ${GITHUB_RUN_NUMBER} está lista para instalar: abre Sonar y toca el icono verde de Inicio."
+
       # Deja el final de los registros en la rama "run-logs-<rama>-<Mac>" (archivos de texto): asi se puede ver por que falla una
       # compilacion sin abrir GitHub.
       - name: Save the logs of this run
