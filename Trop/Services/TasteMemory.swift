@@ -10,7 +10,7 @@
 //  - ARTISTA y DISCO: proporcion de canciones DISTINTAS oidas enteras frente a saltadas sin haberlas oido nunca. Un artista baja tras unas 3 canciones asi y
 //    un disco tras 2; se recupera en cuanto oyes una entera. En las colaboraciones cuentan todos los artistas.
 //  - Cada VERSION (remix, slowed, directo...) tiene su nota: saltar el remix no castiga la original.
-//  "Entera" = llego al final o se oyo el 70 % (aunque la saltes o la mezcla la corte). Si no llego a sonar, no se aprende nada.
+//  "Entera" = llego al final o se oyo el 70 % (aunque la saltes, pongas otra o la mezcla la corte). Si no llego a sonar, no se aprende nada.
 //  Las canciones de una sesion de dormir (ver SleepSession) y las marcadas como de dormir NO enseñan nada: quien llama lo comprueba antes.
 //  Todo va en el movil.
 //
@@ -235,8 +235,8 @@ final class TasteMemory: @unchecked Sendable {
     func recordPlay(videoId: String, title: String, artists names: [String], album: String?, duration: Double, elapsed: Double, reason: String) {
         let first = names.first ?? ""
         RadioReactions.notePlay(title: title, artist: first, duration: duration, elapsed: elapsed, reason: reason)
-        // Cambiar de cancion o parar ("cortada") no es un juicio. Con el 70 % oido cuenta como entera, la saltes o la corte la mezcla.
-        let whole = reason == "entera" || ((reason == "automatica" || reason == "saltada") && duration > 0 && elapsed >= duration * 0.7)
+        // Cambiar de cancion o parar ("cortada") no es un rechazo. Con el 70 % oido cuenta como entera, acabe como acabe.
+        let whole = reason == "entera" || (duration > 0 && elapsed >= duration * 0.7)
         // Con menos de 1 s no llego a sonar: no se aprende nada.
         let early = !whole && reason == "saltada" && elapsed >= 1 && (duration > 0 ? elapsed < duration * 0.5 : elapsed < 60)
         guard whole || early else { return }

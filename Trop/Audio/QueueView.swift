@@ -440,7 +440,10 @@ struct QueueView<ProgressSlider: View>: View {
 
     private func playSong(at index: Int) {
         guard np.queueSongs.indices.contains(index) else { return }
-        np.lastManualSkipTime = Date()
+        // Elegir otra de la cola no es saltar la que sonaba (ver `lastChoiceSkip`).
+        let now = Date()
+        np.lastManualSkipTime = now
+        np.lastChoiceSkip = now
         // Como en YouTube Music, tocar una cancion de la cola no te saca de la cola.
         np.lastQueueTap = Date()
         np.queueIndex = index

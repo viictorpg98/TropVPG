@@ -70,7 +70,7 @@ enum RadioReactions {
     /// Una cancion acaba de dejar de sonar (mismos motivos que `TasteMemory.recordPlay`): solo cuentan las oidas enteras y las saltadas.
     static func notePlay(title: String, artist: String, duration: Double, elapsed: Double, reason: String) {
         let label = artist.isEmpty ? title : "\(artist) - \(title)"
-        let whole = reason == "entera" || ((reason == "automatica" || reason == "saltada") && duration > 0 && elapsed >= duration * 0.7)
+        let whole = reason == "entera" || (duration > 0 && elapsed >= duration * 0.7)
         if whole {
             append("ENTERA: \(label)")
         } else if reason == "saltada" {

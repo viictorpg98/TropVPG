@@ -256,7 +256,8 @@ enum PlayLog {
         }
         let elapsed = mixSkip.map { min(realElapsed, $0.position + 1) } ?? realElapsed
         let byRadio = np.lastRadioAdvance != nil && np.lastRadioAdvance == np.lastManualSkipTime
-        let manual = mixSkip != nil || (!byRadio && (np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false))
+        let byChoice = np.lastChoiceSkip != nil && np.lastChoiceSkip == np.lastManualSkipTime
+        let manual = mixSkip != nil || (!byRadio && !byChoice && (np.lastManualSkipTime.map { date.timeIntervalSince($0) < 3 } ?? false))
         let automatic = date.timeIntervalSince(np.lastAutomaticChange) < 3
         // La direccion fallo al cargar y se pide de nuevo: no es un salto del usuario y de ahi no se aprende nada.
         let failed = elapsed < 2 && (np.failedLoad.map { $0.videoId == videoId && abs(date.timeIntervalSince($0.at)) < 10 } ?? false)

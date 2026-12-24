@@ -113,6 +113,8 @@ final class NowPlaying {
     private var timerInterval: TimeInterval = 0.25
     private var tickCount = 0
     var lastManualSkipTime: Date?
+    /// Cuando se cambio eligiendo otra cancion (de la cola) o volviendo a la anterior: no es un rechazo de la que sonaba.
+    @ObservationIgnored var lastChoiceSkip: Date?
     /// Cuando la radio paso a la siguiente por su cuenta (relevo de una seccion): no es un salto tuyo.
     @ObservationIgnored var lastRadioAdvance: Date?
     /// La radio esta buscando todavia su cola: mientras tanto no se rellena con la radio de YouTube.
@@ -501,7 +503,10 @@ final class NowPlaying {
         }
         guard hasPrevious else { return }
         SonarLog.action("anterior desde «\(queueSongs.indices.contains(queueIndex) ? queueSongs[queueIndex].title : "?")» a los \(SonarLog.seconds(currentTime)) s")
-        lastManualSkipTime = Date()
+        // La misma hora en las dos marcas: asi `PlayLog` no lo cuenta como salto (un "siguiente" posterior cambia solo la primera).
+        let now = Date()
+        lastManualSkipTime = now
+        lastChoiceSkip = now
         queueIndex -= 1
         playCurrentSong(logContext: "playPrevious")
     }
