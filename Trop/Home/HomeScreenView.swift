@@ -137,6 +137,9 @@ struct HomeScreenView: View {
                     sleepSwitchCard
                 }
 
+                // La mañana despues de dormir con musica: repasar lo que se marco anoche.
+                SleepReviewCard(hidden: viewModel.selectedChip != nil)
+
                 if viewModel.isChipLoading {
                     chipLoadingPlaceholder
                 } else {

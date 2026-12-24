@@ -72,18 +72,26 @@ struct LyricsDocument: Equatable, Sendable, Codable {
     var searchVersion: Int?
 
     static let alignmentNow = 2
-    /// 3: KuGou y Netease comprueban titulo y artista.
-    static let searchNow = 3
+    /// 3: KuGou y Netease comprueban titulo y artista. 4: Genius tambien.
+    static let searchNow = 4
+    /// Lo anterior a esta version ademas se limpia de creditos en chino y, si es una version lenta que no fue bien, se vuelve a buscar.
+    static let checkedNow = 3
 
-    /// Guardada de KuGou o Netease antes de que comprobaran que era esa cancion: puede ser la de otra (o estar en chino).
+    /// Guardada de KuGou, Netease o Genius antes de que comprobaran que era esa cancion: puede ser la de otra.
     var isUnverified: Bool {
-        manualText == nil && (provider == "KuGou" || provider == "Netease") && (searchVersion ?? 1) < 3
+        guard manualText == nil else { return false }
+        let version = searchVersion ?? 1
+        switch provider {
+        case "KuGou", "Netease": return version < 3
+        case "Genius": return version < 4
+        default: return false
+        }
     }
 
     /// Una letra guardada de una version lenta o acelerada que no llego a ir bien se vuelve a buscar, una vez, con la busqueda nueva.
     /// Las puestas a mano no se tocan.
     func needsNewSearch(title: String) -> Bool {
-        guard manualText == nil, (searchVersion ?? 1) < Self.searchNow, LyricsMatching.changesSpeed(title) else { return false }
+        guard manualText == nil, (searchVersion ?? 1) < Self.checkedNow, LyricsMatching.changesSpeed(title) else { return false }
         let sung = lines.filter { !$0.isInstrumentalMarker }
         let timed = sung.filter { !$0.words.isEmpty }.count
         return timed == 0 || (alignedOnDevice && timed * 5 < sung.count * 3)

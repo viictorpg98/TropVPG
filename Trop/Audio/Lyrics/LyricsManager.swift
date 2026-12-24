@@ -137,7 +137,7 @@ actor LyricsManager {
 
     private static let exactProviders: Set<String> = ["simpmusic", "unison"]
     /// Los que comprueban que lo encontrado es de ese titulo y ese artista (los demas cogen lo primero que sale).
-    private static let strictProviders: Set<String> = ["lrclib", "musixmatch", "netease", "kugou", "lrc.red", "paxsenix", "lyricsplus"]
+    private static let strictProviders: Set<String> = ["lrclib", "musixmatch", "netease", "kugou", "genius", "lrc.red", "paxsenix", "lyricsplus"]
 
     /// Con la velocidad cambiada solo valen los tiempos de quien ha comprobado que es esta grabacion (el video, o la duracion).
     private static func timingsHold(_ id: String, words: Bool, duration: TimeInterval) -> Bool {

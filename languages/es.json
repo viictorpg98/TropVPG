@@ -1136,5 +1136,8 @@
   "Listeners": "Oyentes",
   "Call": "Llamada",
   "Tech": "Tecno",
-  "Story": "Historia"
+  "Story": "Historia",
+  "Marked for sleeping last night": "Anoche se marcaron para dormir",
+  "What you remove is not marked again on its own.": "Lo que quites no se volverá a marcar solo.",
+  "Review": "Revisar"
 }

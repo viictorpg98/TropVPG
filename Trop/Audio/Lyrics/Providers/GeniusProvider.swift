@@ -17,7 +17,7 @@ struct GeniusProvider: LyricsProvider {
 
     func fetch(query: LyricsQuery) async throws -> [LyricLine] {
         for title in titleVariants(query.title) {
-            if let lines = try? await fetchOnce(artist: query.artist, title: title), !lines.isEmpty {
+            if let lines = try? await fetchOnce(query: query, title: title), !lines.isEmpty {
                 return lines
             }
         }
@@ -26,8 +26,8 @@ struct GeniusProvider: LyricsProvider {
 
     // MARK: - Search + scrape
 
-    private func fetchOnce(artist: String, title: String) async throws -> [LyricLine] {
-        let url = try searchURL(artist: artist, title: title)
+    private func fetchOnce(query: LyricsQuery, title: String) async throws -> [LyricLine] {
+        let url = try searchURL(artist: query.artist, title: title)
         var request = URLRequest(url: url)
         applyHeaders(to: &request)
 
@@ -36,11 +36,19 @@ struct GeniusProvider: LyricsProvider {
         let hits = decoded.response.sections
             .compactMap { $0.hits }
             .flatMap { $0 }
-        guard let first = hits.first else {
+        // El primer resultado puede ser cualquier cosa: solo vale el que coincide en titulo y artista.
+        guard let match = hits.first(where: { isTheSong($0.result, query) }) else {
             throw LyricsError.notFound
         }
 
-        return try await fetchLyricsPage(urlString: first.result.url)
+        return try await fetchLyricsPage(urlString: match.result.url)
+    }
+
+    private func isTheSong(_ result: GeniusSearchResponse.Result, _ query: LyricsQuery) -> Bool {
+        guard let title = result.title, LyricsMatching.titleMatches(query.title, title) else { return false }
+        return [result.primaryArtist?.name, result.artistNames].contains { name in
+            name.map { LyricsMatching.artistMatches(query.artist, $0) } ?? false
+        }
     }
 
     private func fetchLyricsPage(urlString: String) async throws -> [LyricLine] {
@@ -176,5 +184,18 @@ private struct GeniusSearchResponse: Decodable {
 
     struct Result: Decodable {
         let url: String
+        let title: String?
+        let primaryArtist: Artist?
+        let artistNames: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case url, title
+            case primaryArtist = "primary_artist"
+            case artistNames = "artist_names"
+        }
+    }
+
+    struct Artist: Decodable {
+        let name: String?
     }
 }

@@ -23,6 +23,10 @@ actor LyricsService {
 
     private var cache: [String: LyricsDocument] = [:]
     private var inFlight: [String: Task<LyricsDocument?, Never>] = [:]
+    /// Canciones para las que no hubo letra, para no volver a preguntar a todas las fuentes en cada cambio de cancion (precarga y
+    /// AutoMix). La que se mira en pantalla (`load`) se busca siempre.
+    private var misses: [String: Date] = [:]
+    private static let missMemory: TimeInterval = 3600
 
     private init() {}
 
@@ -46,13 +50,13 @@ actor LyricsService {
         if saved == nil, let data = try? Data(contentsOf: Self.file(videoId)) {
             saved = try? JSONDecoder().decode(LyricsDocument.self, from: data)
         }
-        // Un aviso de "instrumental" guardado como letra, o una de KuGou o Netease sin comprobar: se borra y se busca de nuevo.
+        // Un aviso de "instrumental" guardado como letra, o una de KuGou, Netease o Genius sin comprobar: se borra y se busca de nuevo.
         if let bad = saved, bad.isUnverified || (bad.manualText == nil && LyricsMatching.isInstrumentalNotice(bad.lines)) {
             forget(videoId)
             saved = nil
         }
         // Lo guardado antes de quitar los creditos en chino.
-        if let old = saved, old.manualText == nil, (old.searchVersion ?? 1) < LyricsDocument.searchNow {
+        if let old = saved, old.manualText == nil, (old.searchVersion ?? 1) < LyricsDocument.checkedNow {
             let lines = LyricsMatching.withoutChineseCredits(old.lines)
             if lines.isEmpty {
                 forget(videoId)
@@ -84,6 +88,7 @@ actor LyricsService {
 
     private func remember(_ videoId: String, _ document: LyricsDocument) {
         cache[videoId] = document
+        misses.removeValue(forKey: videoId)
         if let data = try? JSONEncoder().encode(document) {
             try? data.write(to: Self.file(videoId), options: .atomic)
         }
@@ -91,6 +96,7 @@ actor LyricsService {
 
     private func forget(_ videoId: String) {
         cache.removeValue(forKey: videoId)
+        misses.removeValue(forKey: videoId)
         try? FileManager.default.removeItem(at: Self.file(videoId))
     }
 
@@ -106,12 +112,17 @@ actor LyricsService {
             if let document = await flight.value { return document.lines }
             throw LyricsError.notFound
         }
-        guard let query = await resolveQuery(videoId: videoId) else {
-            await updateAvailability(videoId: videoId, available: false)
+        if let missed = misses[videoId], Date().timeIntervalSince(missed) < Self.missMemory {
             throw LyricsError.notFound
         }
+        // La busqueda se apunta antes de esperar a nada: si no, dos precargas a la vez la hacian dos veces.
         let flight = Task<LyricsDocument?, Never> {
-            guard let hit = await LyricsManager.shared.find(query: query, wantsWords: false) else { return nil }
+            guard let query = await resolveQuery(videoId: videoId) else { return nil }
+            guard let hit = await LyricsManager.shared.find(query: query, wantsWords: false) else {
+                // Sin conexion no se ha llegado a buscar: no cuenta como "sin letra".
+                if await NetworkMonitor.shared.hasConnection { misses[videoId] = Date() }
+                return nil
+            }
             return LyricsDocument(lines: hit.lines, provider: hit.providerName, searchVersion: LyricsDocument.searchNow)
         }
         inFlight[videoId] = flight

@@ -2,12 +2,11 @@
 //  AnimatedArtworkService.swift
 //  Trop
 //
-//  Busca el video en bucle y la caratula de alta calidad de una cancion. La idea (y el orden de fuentes: Apple Music, luego
-//  TIDAL) viene de LastWave (github.com/Clash-Projects/LastWave-Native, GPL-3.0); el codigo es propio, reescrito en Swift.
+//  Busca el video en bucle y la caratula de alta calidad de una cancion. La idea viene de LastWave (github.com/Clash-Projects/LastWave-Native, GPL-3.0); el codigo es propio, reescrito en Swift.
 //
 //  - Apple Music: "motion artwork" (`editorialVideo` del catalogo), un video HLS, y su caratula grande. Usa el token de
 //    invitado de su web.
-//  - TIDAL: "video cover" cuadrado de 1280x1280 y la caratula del album en su buscador publico.
+//  - TIDAL se quito: su buscador publico respondia siempre 401.
 //
 //  Son accesos no oficiales y pueden dejar de funcionar sin aviso: si algo falla, no hay video y se ve la caratula de siempre.
 //
@@ -177,14 +176,6 @@ final class AnimatedArtworkService {
         info.video = apple.video
         info.cover = apple.cover
         if apple.video != nil || apple.cover != nil { info.source = "Apple Music" }
-        if info.video == nil {
-            let tidal = await TidalVideoCover.search(title: title, artist: artist, album: album, wanted: wanted, trace: trace)
-            if let video = tidal.video { info.video = video; info.source = "TIDAL" }
-            if info.cover == nil, let cover = tidal.cover {
-                info.cover = cover
-                if info.source.isEmpty { info.source = "TIDAL" }
-            }
-        }
         return (info.video == nil && info.cover == nil) ? nil : info
     }
 
@@ -551,102 +542,5 @@ private enum AppleMotionArtwork {
         var base64 = part.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while base64.count % 4 != 0 { base64 += "=" }
         return Data(base64Encoded: base64).flatMap { String(data: $0, encoding: .utf8) }
-    }
-}
-
-// MARK: - TIDAL
-
-private enum TidalVideoCover {
-    private static let search = "https://api.tidal.com/v1/search"
-    /// El token publico de su reproductor embebido (no hace falta cuenta).
-    private static let token = "vNVdglQOjFJJGG2U"
-
-    static func search(
-        title: String, artist: String, album: String?, wanted: AnimatedArtworkService.Wanted,
-        trace: AnimatedArtworkService.Trace
-    ) async -> (video: URL?, cover: URL?) {
-        let first = AnimatedArtworkService.Matching.artists(artist).first ?? artist
-        var query = "\(first) \(title)"
-        if let album, !album.isEmpty { query = "\(album) \(query)" }
-        var components = URLComponents(string: search)
-        components?.queryItems = [
-            .init(name: "query", value: query),
-            .init(name: "limit", value: "10"),
-            .init(name: "types", value: "TRACKS"),
-            .init(name: "countryCode", value: AnimatedArtworkService.region.uppercased())
-        ]
-        guard let url = components?.url, let json = await requestJSON(url, trace: trace),
-              let items = (json["tracks"] as? [String: Any])?["items"] as? [[String: Any]] else { return (nil, nil) }
-
-        var matched = 0
-        var albumTitle: String?
-        var matchedCover: URL?
-        for item in items {
-            guard let name = item["title"] as? String else { continue }
-            let credited = ((item["artists"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.joined(separator: ", ")
-            guard wanted.matches(title: name, artist: credited) else { continue }
-            matched += 1
-            let albumObject = item["album"] as? [String: Any]
-            if albumTitle == nil { albumTitle = albumObject?["title"] as? String }
-            if matchedCover == nil, let image = albumObject?["cover"] as? String { matchedCover = imageURL(image) }
-            if let cover = albumObject?["videoCover"] as? String, let video = coverURL(cover) { return (video, matchedCover) }
-        }
-        trace.add("tidal canciones: \(items.count) resultados, \(matched) coinciden, sin videoCover en su album")
-        // Segunda via: en la busqueda de albumes si aparece el video aunque la cancion no lo traiga.
-        guard let albumName = albumTitle ?? album else { return (nil, matchedCover) }
-        return (await searchAlbums(artist: first, album: albumName, wanted: wanted, trace: trace), matchedCover)
-    }
-
-    /// La caratula del album en el servidor de imagenes de TIDAL.
-    private static func imageURL(_ id: String) -> URL? {
-        let parts = id.split(separator: "-")
-        guard parts.count == 5 else { return nil }
-        return URL(string: "https://resources.tidal.com/images/\(parts.joined(separator: "/"))/1280x1280.jpg")
-    }
-
-    private static func searchAlbums(
-        artist: String, album: String, wanted: AnimatedArtworkService.Wanted, trace: AnimatedArtworkService.Trace
-    ) async -> URL? {
-        var components = URLComponents(string: search)
-        components?.queryItems = [
-            .init(name: "query", value: "\(album) \(artist)"),
-            .init(name: "limit", value: "10"),
-            .init(name: "types", value: "ALBUMS"),
-            .init(name: "countryCode", value: AnimatedArtworkService.region.uppercased())
-        ]
-        guard let url = components?.url, let json = await requestJSON(url, trace: trace),
-              let items = (json["albums"] as? [String: Any])?["items"] as? [[String: Any]] else { return nil }
-        let wantedAlbum = AnimatedArtworkService.Matching.normalize(album)
-        var matched = 0
-        for item in items {
-            guard let name = item["title"] as? String,
-                  AnimatedArtworkService.Matching.normalize(name) == wantedAlbum else { continue }
-            let credited = ((item["artists"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
-                .map(AnimatedArtworkService.Matching.normalize)
-            let firstWanted = wanted.artists.first ?? ""
-            guard credited.contains(where: { $0 == firstWanted || $0.contains(firstWanted) || firstWanted.contains($0) }) else { continue }
-            matched += 1
-            if let cover = item["videoCover"] as? String, let video = coverURL(cover) { return video }
-        }
-        trace.add("tidal albumes: \(items.count) resultados, \(matched) coinciden, sin videoCover")
-        return nil
-    }
-
-    private static func requestJSON(_ url: URL, trace: AnimatedArtworkService.Trace) async -> [String: Any]? {
-        guard let (data, status) = await AnimatedArtworkService.get(url, headers: ["X-Tidal-Token": token]) else {
-            trace.add("tidal: sin respuesta")
-            return nil
-        }
-        guard status == 200 else {
-            trace.add("tidal: HTTP \(status)")
-            return nil
-        }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-    }
-
-    private static func coverURL(_ id: String) -> URL? {
-        let parts = id.split(separator: "-")
-        guard parts.count == 5 else { return nil }
-        return URL(string: "https://resources.tidal.com/videos/\(parts.joined(separator: "/"))/1280x1280.mp4")
     }
 }
