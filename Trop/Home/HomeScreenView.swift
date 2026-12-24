@@ -26,8 +26,8 @@ struct HomeScreenView: View {
                     title: "Home",
                     accountIsLoggedIn: accountState.isLoggedIn,
                     accountImageUrl: accountState.accountImageUrl,
-                    // La mañana despues de dormir con musica: la luna para repasar lo marcado anoche.
-                    showsSleepReview: true,
+                    // Version nueva y, la mañana despues de dormir con musica, la luna para repasar lo marcado.
+                    showsHomeBadges: true,
                     // Historial y Ajustes no son el chip Dormir: lo que se elija ahi no enciende la sesion (al volver se rearma).
                     onHistory: {
                         SleepSession.shared.sleepChipOpen = false

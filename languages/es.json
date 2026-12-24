@@ -1139,5 +1139,13 @@
   "Story": "Historia",
   "Marked for sleeping last night": "Anoche se marcaron para dormir",
   "What you remove is not marked again on its own.": "Lo que quites no se volverá a marcar solo.",
-  "Review": "Revisar"
+  "Review": "Revisar",
+  "Sonar %d is ready": "Sonar %d está lista",
+  "Tap to install it": "Toca para instalarla",
+  "Could not open SideStore": "No se ha podido abrir SideStore",
+  "New version available": "Hay una versión nueva",
+  "Version %d is ready": "Versión %d lista",
+  "You have %d": "Tienes la %d",
+  "Install": "Instalar",
+  "SideStore needs its VPN on, as usual.": "SideStore necesita la VPN encendida, como siempre."
 }

@@ -206,3 +206,35 @@ jobs:
           git add .
           git commit -q -m "Registros de la ejecucion ${{ github.run_number }}"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "run-logs-$BRANCH-$LABEL"
+
+  # Los correos de "ha fallado" de GitHub no valen (los Mac que no arrancan dejan la ejecucion en rojo aunque el IPA este publicado):
+  # este trabajo, al terminar todos, comenta en el commit mencionando al dueño solo si de verdad no se ha publicado.
+  avisar-si-falla:
+    name: Avisar si no se publica
+    needs: build-ios
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Comentar si no se ha publicado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # Las notas de la release llevan el numero de la ultima compilacion publicada.
+          if gh release view nightly --repo "$REPO" --json body --jq .body | grep -qF "(#${GITHUB_RUN_NUMBER})"; then
+            echo "Publicada."
+            exit 0
+          fi
+          # Si ya hay una ejecucion mas nueva, esta se cancelo a proposito (o la nueva ya ha publicado la suya).
+          LATEST="$(gh api "repos/$REPO/actions/workflows/nightly.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].id')"
+          if [ "$LATEST" != "$GITHUB_RUN_ID" ]; then
+            echo "Sustituida por una mas nueva."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/commits/$GITHUB_SHA/comments" \
+            -f body="@$OWNER La compilación ${GITHUB_RUN_NUMBER} ha fallado: no se ha publicado el IPA."

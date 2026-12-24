@@ -13,8 +13,8 @@ struct TabHeaderView: View {
     let title: String
     var accountIsLoggedIn: Bool = false
     var accountImageUrl: String?
-    /// La luna de "lo marcado anoche" (solo en Inicio, y solo cuando hay algo que repasar).
-    var showsSleepReview = false
+    /// Los avisos del Inicio: version nueva y "lo marcado anoche". Cada uno solo sale cuando hay algo.
+    var showsHomeBadges = false
     var onHistory: () -> Void
     var onAccount: () -> Void
 
@@ -24,7 +24,8 @@ struct TabHeaderView: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
             Spacer()
-            if showsSleepReview {
+            if showsHomeBadges {
+                UpdateButton()
                 SleepReviewButton()
             }
             HStack(spacing: 10) {

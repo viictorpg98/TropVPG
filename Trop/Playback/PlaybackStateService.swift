@@ -120,6 +120,8 @@ actor PlaybackStateService {
                 if await !self.userPaused {
                     SleepSession.shared.touch()
                     TasteMemory.shared.touchMusic()
+                    // Con musica la app sigue viva en segundo plano: se aprovecha para mirar si hay version nueva.
+                    Task { @MainActor in UpdateChecker.shared.checkIfDue() }
                 }
                 // Bank every 5s chunk so skipped tracks still count toward Top 100.
                 await self.bankPlayTime(videoId: current, elapsedMs: Int64(elapsed * 1000), minimumMs: 5_000)

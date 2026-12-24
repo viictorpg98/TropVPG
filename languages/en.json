@@ -1139,5 +1139,13 @@
   "Story": "Story",
   "Marked for sleeping last night": "Marked for sleeping last night",
   "What you remove is not marked again on its own.": "What you remove is not marked again on its own.",
-  "Review": "Review"
+  "Review": "Review",
+  "Sonar %d is ready": "Sonar %d is ready",
+  "Tap to install it": "Tap to install it",
+  "Could not open SideStore": "Could not open SideStore",
+  "New version available": "New version available",
+  "Version %d is ready": "Version %d is ready",
+  "You have %d": "You have %d",
+  "Install": "Install",
+  "SideStore needs its VPN on, as usual.": "SideStore needs its VPN on, as usual."
 }

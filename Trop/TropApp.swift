@@ -7,6 +7,7 @@
 
 import Nuke
 import SwiftUI
+import UserNotifications
 
 @main
 struct TropApp: App {
@@ -29,6 +30,9 @@ struct TropApp: App {
         Task { @MainActor in DiagLog.shared.start() }
         Task { @MainActor in LogUploadScheduler.start() }
         Task { @MainActor in BackupScheduler.start() }
+        // El que recibe el toque de la notificacion tiene que estar puesto antes de que acabe el arranque.
+        UNUserNotificationCenter.current().delegate = UpdateNotificationDelegate.shared
+        Task { @MainActor in UpdateChecker.shared.start() }
         configureNuke()
         // El circulo del sistema al recargar tirando hacia abajo se deja transparente: lo sustituye el logo (`sonarRefreshable`).
         UIRefreshControl.appearance().tintColor = .clear
