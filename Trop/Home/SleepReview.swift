@@ -3,7 +3,7 @@
 //  Trop
 //
 //  La mañana despues de dormir con musica: una luna en la cabecera del Inicio para repasar lo que se marco "de dormir" anoche y quitar lo que no toque.
-//  Se quita al revisarlo y no vuelve hasta que haya otra noche con canciones marcadas.
+//  Se queda todo el dia (se puede abrir las veces que se quiera); se va a medianoche o al empezar otra sesion de dormir.
 //
 
 import Combine
@@ -11,35 +11,68 @@ import SwiftUI
 import UIKit
 
 enum SleepReview {
-    private static let reviewedKey = "sleepFilter.reviewedDay.v1"
+    /// El dia en que se abrio la lista: desde entonces la luna va sin numero.
+    private static let seenKey = "sleepFilter.reviewedDay.v1"
+    /// Lo quitado desde la lista, con su marca original: sigue en ella para poder recuperarlo.
+    private static let removedKey = "sleepFilter.reviewRemoved.v1"
 
-    /// Lo marcado anoche (de ayer a las 18:00 a hoy a las 12:00), lo ultimo primero. Vacio si ya se reviso hoy, si la sesion sigue en marcha
-    /// o si aun no son las 6:00.
-    static func pending() -> [SleepMark] {
-        let now = Date()
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        guard calendar.component(.hour, from: now) >= 6, !SleepSession.shared.isActive,
-              UserDefaults.standard.double(forKey: reviewedKey) < today.timeIntervalSince1970 else { return [] }
-        let from = today.addingTimeInterval(-6 * 3600).timeIntervalSince1970
-        let to = today.addingTimeInterval(12 * 3600).timeIntervalSince1970
-        let lastNight = SleepFilter.shared.allMarks.filter { mark in
-            let date = mark.date ?? 0
-            return date >= from && date < to
-        }
-        return Array(lastNight.reversed())
+    /// Anoche: de ayer a las 18:00 a hoy a las 12:00.
+    private static var lastNight: Range<Double> {
+        let today = Calendar.current.startOfDay(for: Date())
+        return today.addingTimeInterval(-6 * 3600).timeIntervalSince1970 ..< today.addingTimeInterval(12 * 3600).timeIntervalSince1970
     }
 
-    static func markReviewed() {
-        UserDefaults.standard.set(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970, forKey: reviewedKey)
+    /// Lo marcado anoche (tambien lo que ya se haya quitado desde la lista), lo ultimo primero. Se ve todo el dia: vacio antes de las 6:00,
+    /// con la sesion de dormir en marcha o si ya se ha empezado otra desde el mediodia.
+    static func songs() -> [SleepMark] {
+        let window = lastNight
+        guard Calendar.current.component(.hour, from: Date()) >= 6, !SleepSession.shared.isActive,
+              SleepSession.lastStart < window.upperBound else { return [] }
+        var byId: [String: SleepMark] = [:]
+        for mark in removed() + SleepFilter.shared.allMarks where window.contains(mark.date ?? 0) {
+            byId[mark.id] = mark
+        }
+        return byId.values.sorted { ($0.date ?? 0) > ($1.date ?? 0) }
+    }
+
+    static var isSeen: Bool {
+        UserDefaults.standard.double(forKey: seenKey) >= Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+    }
+
+    static func markSeen() {
+        UserDefaults.standard.set(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970, forKey: seenKey)
+    }
+
+    static func remove(_ mark: SleepMark) {
+        saveRemoved(removed().filter { $0.id != mark.id } + [mark])
+        SleepFilter.shared.unmark(mark.id)
+    }
+
+    /// Vuelve con la fecha que tenia: si no, deshacerlo por la tarde lo haria salir como marcado la noche siguiente.
+    static func restore(_ mark: SleepMark) {
+        SleepFilter.shared.mark(mark.song, date: mark.date)
+        saveRemoved(removed().filter { $0.id != mark.id })
+    }
+
+    private static func removed() -> [SleepMark] {
+        guard let data = UserDefaults.standard.data(forKey: removedKey) else { return [] }
+        return (try? JSONDecoder().decode([SleepMark].self, from: data)) ?? []
+    }
+
+    /// Solo se guarda lo de anoche.
+    private static func saveRemoved(_ marks: [SleepMark]) {
+        let window = lastNight
+        let recent = marks.filter { window.contains($0.date ?? 0) }
+        if let data = try? JSONEncoder().encode(recent) { UserDefaults.standard.set(data, forKey: removedKey) }
     }
 }
 
-/// La luna de la cabecera del Inicio, con el numero de canciones: solo sale cuando hay algo que repasar.
+/// La luna de la cabecera del Inicio: sale cuando anoche se marco algo, con el numero de canciones hasta que se abre la lista.
 struct SleepReviewButton: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var pending: [SleepMark] = []
-    /// Copia fija para la hoja: lo que se quite sigue en la lista, para poder deshacerlo.
+    @State private var songs: [SleepMark] = []
+    @State private var seen = false
+    /// Lo que se abrio, para apuntar al cerrar cuanto se quito.
     @State private var reviewing: [SleepMark] = []
     /// La hoja recibe la lista con su presentacion (con un interruptor aparte, la primera vez podia abrirse vacia).
     @State private var night: SleepReviewNight?
@@ -47,7 +80,7 @@ struct SleepReviewButton: View {
     var body: some View {
         // El contenedor esta siempre: de el cuelgan la hoja y el volver a mirar.
         HStack(spacing: 0) {
-            if !pending.isEmpty {
+            if !songs.isEmpty {
                 moon
             }
         }
@@ -63,40 +96,48 @@ struct SleepReviewButton: View {
     }
 
     private var moon: some View {
-        Button {
-            reviewing = pending
-            night = SleepReviewNight(songs: pending)
+        let marked = songs.filter { SleepFilter.shared.isMarked($0.id) }.count
+        return Button {
+            reviewing = songs
+            night = SleepReviewNight(songs: songs)
+            SleepReview.markSeen()
+            seen = true
         } label: {
             Image(systemName: "moon.stars.fill")
                 .font(.title3)
                 .foregroundStyle(SonarPalette.purple)
                 .overlay(alignment: .topTrailing) {
-                    Text(verbatim: "\(pending.count)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 16, minHeight: 16)
-                        .background(SonarPalette.purple, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 1.5))
-                        .fixedSize()
-                        .offset(x: 10, y: -8)
+                    if !seen, marked > 0 {
+                        Text(verbatim: "\(marked)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(SonarPalette.purple, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                            .fixedSize()
+                            .offset(x: 10, y: -8)
+                    }
                 }
                 .frame(minWidth: 40, minHeight: 32)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Marked for sleeping last night")
-        .accessibilityValue(CountText.songs(pending.count))
+        .accessibilityValue(CountText.songs(marked))
     }
 
     private func refresh() {
-        pending = SleepReview.pending()
+        songs = SleepReview.songs()
+        seen = SleepReview.isSeen
     }
 
     private func finish() {
+        // El cierre puede avisar dos veces; la segunda sin lista.
+        guard !reviewing.isEmpty else { return }
         let removed = reviewing.filter { !SleepFilter.shared.isMarked($0.id) }.count
-        PlaybackReport.record("dormir: revision de anoche: \(reviewing.count) marcadas, \(removed) quitadas")
-        SleepReview.markReviewed()
-        withAnimation { pending = [] }
+        PlaybackReport.record("dormir: revision de anoche: \(reviewing.count) en la lista, \(removed) quitadas")
+        reviewing = []
+        refresh()
     }
 }
 
@@ -109,9 +150,14 @@ private struct SleepReviewSheet: View {
     let songs: [SleepMark]
 
     @Environment(\.dismiss) private var dismiss
-    @State private var removed: Set<String> = []
+    @State private var removed: Set<String>
     /// Las que quiza se marcaron sin querer, con el motivo.
     @State private var doubtful: [String: String] = [:]
+
+    init(songs: [SleepMark]) {
+        self.songs = songs
+        _removed = State(initialValue: Set(songs.map(\.id).filter { !SleepFilter.shared.isMarked($0) }))
+    }
 
     var body: some View {
         NavigationStack {
@@ -167,10 +213,10 @@ private struct SleepReviewSheet: View {
             Spacer(minLength: 0)
             Button {
                 if isRemoved {
-                    SleepFilter.shared.mark(mark.song)
+                    SleepReview.restore(mark)
                     removed.remove(mark.id)
                 } else {
-                    SleepFilter.shared.unmark(mark.id)
+                    SleepReview.remove(mark)
                     removed.insert(mark.id)
                 }
             } label: {

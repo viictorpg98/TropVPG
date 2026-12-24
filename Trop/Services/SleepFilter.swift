@@ -112,11 +112,12 @@ final class SleepFilter: @unchecked Sendable {
     }
 
     /// Marcar manda sobre una excepcion anterior y la saca de la lista de "detectadas".
-    func mark(_ song: SongItem) {
+    /// `date`: para recuperar una marca con la fecha que tenia.
+    func mark(_ song: SongItem, date: Double? = nil) {
         guard !song.videoId.isEmpty else { return }
         lock.lock()
         if !marks.contains(where: { $0.id == song.videoId }) {
-            marks.append(SleepMark(id: song.videoId, title: song.title, artist: song.artistNamesDisplay, date: Date().timeIntervalSince1970))
+            marks.append(SleepMark(id: song.videoId, title: song.title, artist: song.artistNamesDisplay, date: date ?? Date().timeIntervalSince1970))
             markedIds.insert(song.videoId)
         }
         allowed.removeAll { $0.id == song.videoId }

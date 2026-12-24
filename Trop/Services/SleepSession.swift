@@ -20,6 +20,7 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
     static let shared = SleepSession()
 
     private static let startedKey = "sleepSession.startedAt.v1"
+    private static let lastStartKey = "sleepSession.lastStart.v1"
     private static let activityKey = "sleepSession.lastActivity.v1"
     private static let idleLimit: TimeInterval = 30 * 60
     private static let maxLength: TimeInterval = 10 * 3600
@@ -36,6 +37,9 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         startedAt = defaults.double(forKey: Self.startedKey)
         lastActivity = defaults.double(forKey: Self.activityKey)
     }
+
+    /// Cuando empezo la ultima sesion, aunque ya se haya acabado (0 si nunca).
+    static var lastStart: Double { UserDefaults.standard.double(forKey: lastStartKey) }
 
     /// ¿Hay una sesion en marcha? Si ya caduco, la cierra.
     var isActive: Bool {
@@ -69,6 +73,7 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         lock.unlock()
         let defaults = UserDefaults.standard
         defaults.set(now, forKey: Self.startedKey)
+        defaults.set(now, forKey: Self.lastStartKey)
         defaults.set(now, forKey: Self.activityKey)
         PlaybackReport.record("dormir: empieza la sesion de dormir")
         notifyChange()
