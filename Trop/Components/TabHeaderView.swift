@@ -13,6 +13,8 @@ struct TabHeaderView: View {
     let title: String
     var accountIsLoggedIn: Bool = false
     var accountImageUrl: String?
+    /// La luna de "lo marcado anoche" (solo en Inicio, y solo cuando hay algo que repasar).
+    var showsSleepReview = false
     var onHistory: () -> Void
     var onAccount: () -> Void
 
@@ -22,6 +24,9 @@ struct TabHeaderView: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
             Spacer()
+            if showsSleepReview {
+                SleepReviewButton()
+            }
             HStack(spacing: 10) {
                 Button(action: onHistory) {
                     Image(systemName: "clock.arrow.circlepath")

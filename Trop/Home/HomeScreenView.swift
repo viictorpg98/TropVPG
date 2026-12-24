@@ -26,6 +26,8 @@ struct HomeScreenView: View {
                     title: "Home",
                     accountIsLoggedIn: accountState.isLoggedIn,
                     accountImageUrl: accountState.accountImageUrl,
+                    // La mañana despues de dormir con musica: la luna para repasar lo marcado anoche.
+                    showsSleepReview: true,
                     // Historial y Ajustes no son el chip Dormir: lo que se elija ahi no enciende la sesion (al volver se rearma).
                     onHistory: {
                         SleepSession.shared.sleepChipOpen = false
@@ -136,9 +138,6 @@ struct HomeScreenView: View {
                 if viewModel.selectedChip.map(HomeViewModel.isSleepChip) == true {
                     sleepSwitchCard
                 }
-
-                // La mañana despues de dormir con musica: repasar lo que se marco anoche.
-                SleepReviewCard(hidden: viewModel.selectedChip != nil)
 
                 if viewModel.isChipLoading {
                     chipLoadingPlaceholder

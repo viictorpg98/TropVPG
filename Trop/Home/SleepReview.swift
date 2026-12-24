@@ -1,13 +1,14 @@
 //
-//  SleepReviewCard.swift
+//  SleepReview.swift
 //  Trop
 //
-//  La mañana despues de dormir con musica: una tarjeta en Inicio para repasar lo que se marco "de dormir" anoche y quitar lo que no toque.
-//  Se quita al revisarlo o con la X, y no vuelve hasta que haya otra noche con canciones marcadas.
+//  La mañana despues de dormir con musica: una luna en la cabecera del Inicio para repasar lo que se marco "de dormir" anoche y quitar lo que no toque.
+//  Se quita al revisarlo y no vuelve hasta que haya otra noche con canciones marcadas.
 //
 
 import Combine
 import SwiftUI
+import UIKit
 
 enum SleepReview {
     private static let reviewedKey = "sleepFilter.reviewedDay.v1"
@@ -34,10 +35,8 @@ enum SleepReview {
     }
 }
 
-struct SleepReviewCard: View {
-    /// Con un chip elegido la tarjeta no sale.
-    let hidden: Bool
-
+/// La luna de la cabecera del Inicio, con el numero de canciones: solo sale cuando hay algo que repasar.
+struct SleepReviewButton: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var pending: [SleepMark] = []
     /// Copia fija para la hoja: lo que se quite sigue en la lista, para poder deshacerlo.
@@ -46,9 +45,9 @@ struct SleepReviewCard: View {
 
     var body: some View {
         // El contenedor esta siempre: de el cuelgan la hoja y el volver a mirar.
-        VStack(spacing: 0) {
-            if !hidden, !pending.isEmpty {
-                card
+        HStack(spacing: 0) {
+            if !pending.isEmpty {
+                moon
             }
         }
         .onAppear { refresh() }
@@ -62,55 +61,30 @@ struct SleepReviewCard: View {
         }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                IconTile(symbol: "moon.stars.fill", color: SonarPalette.purple, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Marked for sleeping last night")
-                        .font(.headline)
-                        .lineLimit(2)
-                    Text(CountText.songs(pending.count))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+    private var moon: some View {
+        Button {
+            reviewing = pending
+            showReview = true
+        } label: {
+            Image(systemName: "moon.stars.fill")
+                .font(.title3)
+                .foregroundStyle(SonarPalette.purple)
+                .overlay(alignment: .topTrailing) {
+                    Text(verbatim: "\(pending.count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(SonarPalette.purple, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                        .fixedSize()
+                        .offset(x: 10, y: -8)
                 }
-                Spacer(minLength: 0)
-                Button {
-                    SleepReview.markReviewed()
-                    withAnimation { pending = [] }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-            }
-            HStack(spacing: -10) {
-                ForEach(Array(pending.prefix(6))) { mark in
-                    AsyncImageView(url: ArtworkURLs.fallback(for: mark.id))
-                        .frame(width: 40, height: 40)
-                        .clipShape(Circle())
-                        .overlay(Circle().strokeBorder(SonarPalette.purple.opacity(0.7), lineWidth: 2))
-                }
-                Spacer(minLength: 16)
-                Button {
-                    reviewing = pending
-                    showReview = true
-                } label: {
-                    Text("Review")
-                        .fontWeight(.semibold)
-                        .padding(.horizontal, 8)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(SonarPalette.purple)
-            }
+                .frame(minWidth: 40, minHeight: 32)
         }
-        .padding(14)
-        .background(SonarPalette.purple.opacity(0.18), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Marked for sleeping last night")
+        .accessibilityValue(CountText.songs(pending.count))
     }
 
     private func refresh() {
