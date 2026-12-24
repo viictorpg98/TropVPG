@@ -66,7 +66,8 @@ final class UpdateChecker {
             PlaybackReport.record("actualizacion: publicada la \(newer), instalada la \(installedBuild)")
         }
         newBuild = newer
-        if let newer, UIApplication.shared.applicationState != .active { await notify(newer) }
+        // Solo en segundo plano de verdad: con la app "inactiva" (centro de control) iOS no la enseñaria y se daria por avisada.
+        if let newer, UIApplication.shared.applicationState == .background { await notify(newer) }
     }
 
     /// Las notas de la release empiezan por "Latest main build (#316)".
