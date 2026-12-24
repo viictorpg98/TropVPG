@@ -1147,5 +1147,5 @@
   "Version %d is ready": "Version %d is ready",
   "You have %d": "You have %d",
   "Install": "Install",
-  "SideStore needs its VPN on, as usual.": "SideStore needs its VPN on, as usual."
+  "Sonar closes itself to install it. SideStore needs its VPN on, as usual.": "Sonar closes itself to install it. SideStore needs its VPN on, as usual."
 }

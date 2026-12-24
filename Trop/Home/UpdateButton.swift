@@ -67,11 +67,12 @@ private struct UpdateSheet: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .tint(SonarPalette.green)
-            Text("SideStore needs its VPN on, as usual.")
+            Text("Sonar closes itself to install it. SideStore needs its VPN on, as usual.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
         .padding(24)
-        .presentationDetents([.height(270)])
+        .presentationDetents([.height(290)])
     }
 }

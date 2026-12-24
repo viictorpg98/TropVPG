@@ -92,16 +92,36 @@ final class UpdateChecker {
         }
     }
 
-    /// Abre SideStore con el IPA publicado.
+    /// Abre SideStore con el IPA publicado y, ya delante, cierra Sonar: con la app viva la instalacion parece no terminar.
     func install() {
         guard let link = URL(string: "sidestore://install?url=\(Self.ipa)") else { return }
         PlaybackReport.record("actualizacion: se abre SideStore")
         UIApplication.shared.open(link, options: [:]) { opened in
-            guard !opened else { return }
             Task { @MainActor in
-                PlaybackNotice.shared.show(NSLocalizedString("Could not open SideStore", comment: ""), style: .error)
+                if opened {
+                    await UpdateChecker.shared.quitForInstall()
+                } else {
+                    PlaybackNotice.shared.show(NSLocalizedString("Could not open SideStore", comment: ""), style: .error)
+                }
             }
         }
+    }
+
+    /// La cola queda guardada; al volver a abrir, la cancion empieza desde el principio.
+    private func quitForInstall() async {
+        try? await Task.sleep(for: .seconds(1.5))
+        NowPlaying.shared.persistQueueState()
+        PlaybackReport.record("actualizacion: se cierra Sonar para instalar")
+        try? await Task.sleep(for: .seconds(0.5))
+        // Si no se llego a salir de Sonar (o ya se ha vuelto), no se cierra.
+        guard UIApplication.shared.applicationState == .background else {
+            PlaybackReport.record("actualizacion: no se cierra, Sonar sigue delante")
+            return
+        }
+        PlaybackReport.flush()
+        LogSpool.shared.flushNow()
+        // Como al cerrarla desde el selector de apps: sin pasar por los destructores con el reproductor en marcha.
+        _exit(0)
     }
 }
 

@@ -68,6 +68,11 @@ final class LogSpool: @unchecked Sendable {
         }
     }
 
+    /// Escribe ya lo pendiente (antes de cerrar la app).
+    func flushNow() {
+        queue.sync { flushBuffer() }
+    }
+
     private func flushBuffer() {
         flushScheduled = false
         guard !buffer.isEmpty else { return }
