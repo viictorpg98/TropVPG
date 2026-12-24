@@ -41,7 +41,8 @@ struct SleepReviewButton: View {
     @State private var pending: [SleepMark] = []
     /// Copia fija para la hoja: lo que se quite sigue en la lista, para poder deshacerlo.
     @State private var reviewing: [SleepMark] = []
-    @State private var showReview = false
+    /// La hoja recibe la lista con su presentacion (con un interruptor aparte, la primera vez podia abrirse vacia).
+    @State private var night: SleepReviewNight?
 
     var body: some View {
         // El contenedor esta siempre: de el cuelgan la hoja y el volver a mirar.
@@ -56,15 +57,15 @@ struct SleepReviewButton: View {
             if phase == .active { refresh() }
         }
         .onReceive(SleepSession.shared.objectWillChange) { _ in refresh() }
-        .sheet(isPresented: $showReview, onDismiss: finish) {
-            SleepReviewSheet(songs: reviewing)
+        .sheet(item: $night, onDismiss: finish) { night in
+            SleepReviewSheet(songs: night.songs)
         }
     }
 
     private var moon: some View {
         Button {
             reviewing = pending
-            showReview = true
+            night = SleepReviewNight(songs: pending)
         } label: {
             Image(systemName: "moon.stars.fill")
                 .font(.title3)
@@ -97,6 +98,11 @@ struct SleepReviewButton: View {
         SleepReview.markReviewed()
         withAnimation { pending = [] }
     }
+}
+
+private struct SleepReviewNight: Identifiable {
+    let id = UUID()
+    let songs: [SleepMark]
 }
 
 private struct SleepReviewSheet: View {
