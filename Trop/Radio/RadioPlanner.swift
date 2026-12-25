@@ -382,7 +382,7 @@ enum RadioPlanner {
         // Dicho como se diria en la radio (lo leian tal cual); "otras veces", "favorita" y "novedad" sirven ademas para el registro (`SonarLog.originTag`).
         note(known, "ya la has escuchado otras veces, por eso suena.", history: true)
         note(forgotten, "es una favorita tuya (le diste me gusta) y llevas mas de dos meses sin ponerla.", history: true)
-        note(fresh, "es una novedad que sale en YouTube Music.", history: false)
+        note(fresh, "es una novedad, ha salido hace poco.", history: false)
 
         // Tres de tus conocidas, dos olvidadas y una novedad por vuelta (sin repetir artista en tres seguidas).
         let songs = compose(search: known, radio: forgotten, familiar: fresh)
@@ -1019,13 +1019,10 @@ enum RadioPlanner {
             PlaybackReport.record("radio: novedades: \(artist.name): \(recent.count) lanzamientos desde \(minimumYear) de \(all.count) (años vistos \(years))")
             var songs: [SongItem] = []
             for album in recent.prefix(2) {
-                guard let playlistId = album.playlistId else { continue }
+                // Las tarjetas de la pagina del artista tampoco traen la lista del disco: se abre su pagina.
                 requests += 1
-                if let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId, maxPages: 1),
-                   let renderer = rows.first?["musicResponsiveListItemRenderer"] as? [String: Any],
-                   let first = SongItem.from(renderer) {
-                    var song = first
-                    if song.artists.isEmpty { song.artists = album.artists }
+                if var song = await firstSong(of: album) {
+                    if song.artists.isEmpty { song.artists = [YTArtist(name: artist.name, id: artist.browseId)] }
                     if song.year == nil { song.year = album.year }
                     songs.append(song)
                 }

@@ -790,7 +790,7 @@ struct AddSongToPlaylistView: View {
                                         .fontWeight(.medium)
                                         .lineLimit(1)
                                     if let artist = song.artistName {
-                                        SubtitleWithDownloadMark(videoId: song.id, text: artist)
+                                        SubtitleWithDownloadMark(videoId: song.id, text: artist, showsPlays: true)
                                             .font(.caption)
                                             .foregroundColor(.secondary)
                                             .lineLimit(1)

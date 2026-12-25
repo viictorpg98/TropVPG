@@ -488,6 +488,7 @@ struct SongDetailsView: View {
     @State private var stream: PlaybackResult?
     @State private var formatEntity: FormatEntity?
     @State private var viewCountText: String?
+    @State private var ownPlays: Int?
     @State private var resolvedDuration: Int = 0
 
     private var effectiveDuration: Int {
@@ -551,6 +552,9 @@ struct SongDetailsView: View {
     private var statsSection: some View {
         section("Stats") {
             row("Views", viewCountText ?? "Loading…")
+            if let ownPlays {
+                row("Your plays", "\(ownPlays)")
+            }
         }
     }
 
@@ -598,10 +602,14 @@ struct SongDetailsView: View {
         }
         stream = await StreamCache.shared.get(videoId: song.videoId)
         formatEntity = try? await DatabaseService.shared.fetchOne(FormatEntity.self, key: song.videoId)
+        ownPlays = try? await DatabaseService.shared.playCount(songId: song.videoId)
         if let response: PlayerResponse = try? await InnerTubeClient.tropShared.playerResponse(videoId: song.videoId),
            let raw = response.videoDetails?.viewCount,
            let count = Int(raw) {
             viewCountText = count.formattedViews()
+            PlayCountStore.note(Int64(count), for: song.videoId, onlyIfMissing: true)
+        } else if let saved = PlayCountStore.count(for: song.videoId) {
+            viewCountText = Int(saved).formattedViews()
         } else {
             viewCountText = "Unavailable"
         }

@@ -281,6 +281,7 @@ actor PersonalizationService {
         guard let videoDetails = json["videoDetails"] as? [String: Any] else { return nil }
         let title = videoDetails["title"] as? String ?? ""
         let author = videoDetails["author"] as? String
+        if let views = (videoDetails["viewCount"] as? String).flatMap({ Int64($0) }) { PlayCountStore.note(views, for: videoId, onlyIfMissing: true) }
         let lengthSeconds = videoDetails["lengthSeconds"] as? String
         let duration = lengthSeconds.flatMap { Int($0) } ?? 0
         var thumbnailUrl: String?

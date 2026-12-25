@@ -35,7 +35,7 @@ struct SongRowView: View {
     var artRadius: CGFloat = DesignTokens.thumbRadius
     var onTap: () -> Void
     var onNavigate: ((DetailRoute) -> Void)?
-    /// Fila ancha: anade reproducciones y la marca de descargada.
+    /// Fila ancha: letra mayor y marca de explicita.
     var detailed: Bool = false
 
     @State private var durations = DurationResolver()
@@ -75,15 +75,10 @@ struct SongRowView: View {
         _downloadState = State(initialValue: DownloadManager.shared.state(for: song.videoId))
     }
 
-    private var subtitleText: String {
+    /// Artista, reproducciones (si se saben) y duracion.
+    private var subtitleText: AttributedString {
         let duration = durations.effectiveDuration(known: song.duration, videoId: song.videoId)
-        guard detailed else { return song.subtitleLine(duration: duration) }
-        var parts: [String] = []
-        if !song.artistNamesDisplay.isEmpty { parts.append(song.artistNamesDisplay) }
-        if let views = song.viewCount, views > 0 { parts.append(CountText.plays(views)) }
-        let length = duration.formattedDuration
-        if !length.isEmpty { parts.append(length) }
-        return parts.joined(separator: " • ")
+        return PlayCountStore.line(song.artistNamesDisplay, videoId: song.videoId, known: song.viewCount, after: duration.formattedDuration)
     }
 
     var body: some View {

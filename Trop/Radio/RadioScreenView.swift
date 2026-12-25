@@ -33,10 +33,6 @@ enum RadioRecents {
 }
 
 struct RadioScreenView: View {
-    private enum ProgramSize {
-        case full, compact, hidden
-    }
-
     @Environment(SettingsStore.self) private var settings
     @Environment(MiniPlayerScrollState.self) private var miniScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,6 +43,7 @@ struct RadioScreenView: View {
     @State private var recents = RadioRecents.all
     @State private var voiceBlocked = RadioVoice.exhaustedForDay
     @State private var showSettings = false
+    @State private var showProgram = false
     @State private var visible = false
     @ScaledMetric(relativeTo: .title3) private var subtitleHeight: CGFloat = 96
     @AppStorage(RadioSettings.sectionsKey) private var sectionsOn = true
@@ -101,6 +98,7 @@ struct RadioScreenView: View {
             .onChange(of: radio.isActive) { refresh() }
             .onChange(of: radio.isStarting) { refresh() }
             .sheet(isPresented: $showSettings, onDismiss: { refresh() }, content: { RadioQuickSettingsSheet() })
+            .sheet(isPresented: $showProgram) { RadioProgramSheet() }
             .alert("What vibe do you want?", isPresented: $showVibeAlert) {
                 TextField("For example: chill reggaeton", text: $vibeText)
                 Button("Change") {
@@ -126,11 +124,13 @@ struct RadioScreenView: View {
                 activeExtras(next: 3, songs: 2, chips: true, program: true)
                 activeExtras(next: 3, songs: 1, chips: true, program: true)
                 activeExtras(next: 3, songs: 0, chips: true, program: true)
+                // Antes de quitar "Tu programa" se ve una cancion menos.
+                activeExtras(next: 2, songs: 0, chips: true, program: true)
                 activeExtras(next: 3, songs: 0, chips: true, program: false)
-                // (el programa en el aire va en su version compacta: una fila de iconos)
                 activeExtras(next: 3, songs: 0, chips: false, program: false)
                 activeExtras(next: 2, songs: 0, chips: false, program: false)
                 activeExtras(next: 1, songs: 0, chips: false, program: false)
+                activeExtras(next: 0, songs: 0, chips: false, program: false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         )
@@ -139,13 +139,11 @@ struct RadioScreenView: View {
     private var idleBottom: AnyView {
         AnyView(
             ViewThatFits(in: .vertical) {
-                idleExtras(recentsOn: true, program: .full, suggestionCount: 3)
-                idleExtras(recentsOn: true, program: .full, suggestionCount: 2)
-                idleExtras(recentsOn: true, program: .compact, suggestionCount: 3)
-                idleExtras(recentsOn: true, program: .compact, suggestionCount: 2)
-                idleExtras(recentsOn: false, program: .compact, suggestionCount: 2)
-                idleExtras(recentsOn: false, program: .hidden, suggestionCount: 2)
-                idleExtras(recentsOn: false, program: .hidden, suggestionCount: 1)
+                idleExtras(recentsOn: true, program: true, suggestionCount: 3)
+                idleExtras(recentsOn: true, program: true, suggestionCount: 2)
+                idleExtras(recentsOn: false, program: true, suggestionCount: 2)
+                idleExtras(recentsOn: false, program: false, suggestionCount: 2)
+                idleExtras(recentsOn: false, program: false, suggestionCount: 1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         )
@@ -245,16 +243,9 @@ struct RadioScreenView: View {
         }
     }
 
-    /// El artista y, si hay secciones, la proxima ("Luego: Rincon deportivo").
+    /// El artista (la proxima seccion va en "A continuacion", en su sitio).
     private var nowSubline: String {
-        var parts: [String] = []
-        if radio.airingSection == nil, !np.artist.isEmpty { parts.append(np.artist) }
-        if sectionsOn, !RadioSettings.enabledSections.isEmpty {
-            let name = NSLocalizedString(radio.nextSectionKind.displayKey, comment: "")
-            parts.append(String(format: NSLocalizedString("Next: %@", comment: ""), name))
-        }
-        if parts.isEmpty { parts.append("Sónar FM") }
-        return parts.joined(separator: " · ")
+        radio.airingSection == nil && !np.artist.isEmpty ? np.artist : "Sónar FM"
     }
 
     /// Los subtitulos: quien habla (o la seccion) y lo que dice, grande y con altura fija para que lo de abajo no se mueva con cada frase. Sin voz, la ultima frase
@@ -347,7 +338,8 @@ struct RadioScreenView: View {
     private func activeExtras(next: Int, songs: Int, chips: Bool, program: Bool) -> AnyView {
         AnyView(VStack(alignment: .leading, spacing: 12) {
             let coming = Array(upcoming.prefix(next))
-            if !coming.isEmpty {
+            let section = radio.sectionForecast
+            if !coming.isEmpty || section != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         sectionLabel("Up Next")
@@ -358,9 +350,13 @@ struct RadioScreenView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(Array(coming.enumerated()), id: \.offset) { _, song in
+                    // La seccion va detras de las canciones que faltan para ella; si cae mas alla de las que se ven, al final con la cuenta.
+                    if let section, section.songs == 0 { sectionRow(section) }
+                    ForEach(Array(coming.enumerated()), id: \.offset) { index, song in
                         upcomingRow(song)
+                        if let section, section.songs == index + 1 { sectionRow(section) }
                     }
+                    if let section, section.songs > coming.count { sectionRow(section) }
                 }
             }
             let played = Array(radio.recentSongs.prefix(songs))
@@ -378,7 +374,7 @@ struct RadioScreenView: View {
                     vibeChips
                 }
             }
-            if program { programCard(compact: true) }
+            if program { programCard() }
         }
         .frame(maxWidth: .infinity, alignment: .leading))
     }
@@ -387,6 +383,38 @@ struct RadioScreenView: View {
         Text(key)
             .font(.footnote)
             .foregroundStyle(.secondary)
+    }
+
+    /// La seccion que viene, en su sitio entre las canciones (con el tipo borrado, como el resto de las zonas de abajo).
+    private func sectionRow(_ section: RadioSectionForecast) -> AnyView {
+        AnyView(HStack(spacing: 10) {
+            Image(systemName: section.kind.icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(SonarPalette.pink)
+                .frame(width: 28, height: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(LocalizedStringKey(section.kind.displayKey))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text(verbatim: sectionWhen(section))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SonarPalette.pink.opacity(0.14)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(SonarPalette.pink, lineWidth: 1))
+        .accessibilityElement(children: .combine))
+    }
+
+    private func sectionWhen(_ section: RadioSectionForecast) -> String {
+        if section.songs == 0 { return NSLocalizedString("Section · after this song", comment: "") }
+        if section.songs == 1 { return NSLocalizedString("Section · after the next song", comment: "") }
+        let format = section.exact ? "Section · after %d songs" : "Section · after about %d songs"
+        return String(format: NSLocalizedString(format, comment: ""), section.songs)
     }
 
     /// La portada pequeña con el titulo y el artista de una cancion.
@@ -611,7 +639,7 @@ struct RadioScreenView: View {
     }
 
     /// Lo que se recorta si no cabe: las sugerencias (3, 2 o 1), las peticiones recientes y "Tu programa".
-    private func idleExtras(recentsOn: Bool, program: ProgramSize, suggestionCount: Int) -> AnyView {
+    private func idleExtras(recentsOn: Bool, program: Bool, suggestionCount: Int) -> AnyView {
         AnyView(VStack(alignment: .leading, spacing: 12) {
             let ideas = Array(suggestions.prefix(suggestionCount))
             if !ideas.isEmpty {
@@ -634,7 +662,7 @@ struct RadioScreenView: View {
                     }
                 }
             }
-            if program != .hidden { programCard(compact: program == .compact) }
+            if program { programCard() }
         }
         .frame(maxWidth: .infinity, alignment: .leading))
     }
@@ -660,11 +688,11 @@ struct RadioScreenView: View {
         .disabled(radio.isStarting)
     }
 
-    /// "Tu programa": como va la radio (completa, sin secciones o solo musica) y las secciones, que se encienden y apagan de un toque.
-    /// `compact`: una sola fila de iconos, para cuando no hay sitio para la cuadricula con nombres.
-    private func programCard(compact: Bool) -> AnyView {
+    /// "Tu programa": como va la radio (completa, sin secciones o solo musica) y la lista de secciones, con lo que es cada una.
+    private func programCard() -> AnyView {
         let full = !musicOnly && sectionsOn
-        let columns = Array(repeating: GridItem(.flexible(), spacing: compact ? 3 : 6), count: compact ? 10 : 5)
+        let total = RadioSectionKind.allCases.count
+        let on = RadioSectionKind.allCases.filter { sectionIsOn($0) }.count
         return AnyView(VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("Your Program")
@@ -682,11 +710,29 @@ struct RadioScreenView: View {
                 }
                 modeButton("Music Only", on: musicOnly) { musicOnly = true }
             }
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(RadioSectionKind.allCases, id: \.self) { kind in
-                    sectionCell(kind, compact: compact, full: full)
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showProgram = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "list.bullet")
+                        .foregroundStyle(SonarPalette.pink)
+                    Text("Choose Sections")
+                        .foregroundStyle(Color.primary)
+                    Spacer(minLength: 4)
+                    Text(verbatim: full ? String(format: NSLocalizedString("%1$d of %2$d on", comment: ""), on, total) : NSLocalizedString("Sections Off", comment: ""))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 10)
+                .frame(minHeight: 38)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.08)))
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -709,55 +755,6 @@ struct RadioScreenView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// Encendida: color pleno y marca; apagada: solo el contorno a rayas. Con la radio sin secciones se ven atenuadas y un toque vuelve a "Completo".
-    private func sectionCell(_ kind: RadioSectionKind, compact: Bool, full: Bool) -> some View {
-        let on = sectionIsOn(kind)
-        let shape = RoundedRectangle(cornerRadius: compact ? 8 : 11, style: .continuous)
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            if full {
-                toggleSection(kind)
-            } else {
-                musicOnly = false
-                sectionsOn = true
-            }
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: kind.icon)
-                    .font(.system(size: compact ? 13 : 15, weight: .semibold))
-                    .frame(height: 17)
-                if !compact {
-                    Text(LocalizedStringKey(kind.shortKey))
-                        .font(.system(size: 10, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-            }
-            .foregroundColor(on ? Color.white : Color.secondary)
-            .frame(maxWidth: .infinity)
-            .frame(height: compact ? 30 : 40)
-            .background(shape.fill(on ? SonarPalette.pink : Color.clear))
-            .overlay {
-                if !on {
-                    shape.strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if on, !compact {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 8, weight: .black))
-                        .foregroundStyle(.white)
-                        .padding(4)
-                }
-            }
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .opacity(full ? 1 : 0.4)
-        .accessibilityLabel(Text(LocalizedStringKey(kind.displayKey)))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -791,12 +788,6 @@ struct RadioScreenView: View {
 
     private func sectionIsOn(_ kind: RadioSectionKind) -> Bool {
         !RadioSettings.disabledSections(from: sectionsOff).contains(kind.name)
-    }
-
-    private func toggleSection(_ kind: RadioSectionKind) {
-        var names = RadioSettings.disabledSections(from: sectionsOff)
-        if names.contains(kind.name) { names.remove(kind.name) } else { names.insert(kind.name) }
-        sectionsOff = names.sorted().joined(separator: ",")
     }
 
     // MARK: - Chips

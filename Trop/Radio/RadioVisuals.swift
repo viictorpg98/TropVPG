@@ -30,6 +30,76 @@ struct RadioSectionToggles: View {
     }
 }
 
+// MARK: - Tu programa: cada seccion, con lo que es y su interruptor
+
+struct RadioProgramList: View {
+    @AppStorage(RadioSettings.sectionsKey) private var sections = true
+    @AppStorage(RadioSettings.sectionsOffKey) private var sectionsOff = ""
+    @AppStorage(RadioSettings.musicOnlyKey) private var musicOnly = false
+
+    private var full: Bool { sections && !musicOnly }
+
+    var body: some View {
+        List {
+            if !full {
+                Section {
+                    Text("Sections are off.")
+                        .foregroundStyle(.secondary)
+                    Button("Turn Sections On") {
+                        musicOnly = false
+                        sections = true
+                    }
+                }
+            }
+            Section {
+                ForEach(RadioSectionKind.allCases, id: \.self) { kind in
+                    Toggle(isOn: isOn(kind)) {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: kind.icon, color: SonarPalette.pink, size: 30)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(LocalizedStringKey(kind.displayKey))
+                                Text(LocalizedStringKey(kind.descriptionKey))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .disabled(!full)
+                }
+            }
+        }
+        .sonarSettingsList()
+        .navigationTitle("Your Program")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func isOn(_ kind: RadioSectionKind) -> Binding<Bool> {
+        Binding(
+            get: { !RadioSettings.disabledSections(from: sectionsOff).contains(kind.name) },
+            set: { on in
+                var names = RadioSettings.disabledSections(from: sectionsOff)
+                if on { names.remove(kind.name) } else { names.insert(kind.name) }
+                sectionsOff = names.sorted().joined(separator: ",")
+            }
+        )
+    }
+}
+
+struct RadioProgramSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            RadioProgramList()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
 // MARK: - Ajustes rapidos
 
 struct RadioQuickSettingsSheet: View {
@@ -81,6 +151,9 @@ struct RadioQuickSettingsSheet: View {
                         .foregroundStyle(.secondary)
                     Text(spendText)
                         .foregroundStyle(.secondary)
+                    SettingsNavigationRow("Your Program", icon: "list.bullet") {
+                        RadioProgramList()
+                    }
                     SettingsNavigationRow("All Radio Settings", icon: "dot.radiowaves.left.and.right") {
                         RadioSettingsView()
                     }

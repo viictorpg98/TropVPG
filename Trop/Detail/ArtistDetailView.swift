@@ -592,7 +592,8 @@ struct ArtistDetailView: View {
 
                             SubtitleWithDownloadMark(
                                 videoId: song.videoId,
-                                text: song.artists.map(\.name).joined(separator: ", ")
+                                text: song.artists.map(\.name).joined(separator: ", "),
+                                showsPlays: true
                             )
                                 .font(.caption)
                                 .foregroundColor(.secondary)

@@ -20,10 +20,9 @@ enum CountText {
         format(count == 1 ? "%lld offline track" : "%lld offline tracks", count)
     }
 
-    /// "8,3 M reproducciones"
-    static func plays(_ count: Int64) -> String {
-        let compact = Double(count).formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
-        return String(format: NSLocalizedString("%@ plays", comment: "View count"), compact)
+    /// "8,3 M"
+    static func compact(_ count: Int64) -> String {
+        Double(count).formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
     }
 
     private static func format(_ key: String, _ count: Int) -> String {

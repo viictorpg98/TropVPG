@@ -9,6 +9,13 @@
 import Foundation
 import UIKit
 
+/// La proxima seccion para la pantalla: cual es y detras de cuantas canciones sale (0: al acabar la que suena). `exact`: `false` si el ritmo de la radio aun puede moverla.
+struct RadioSectionForecast: Equatable {
+    let kind: RadioSectionKind
+    let songs: Int
+    let exact: Bool
+}
+
 enum RadioSectionKind: CaseIterable {
     case noticiero, tiempo, anuncios, top5, hoy, whatsapp, deportes, llamada, tecnologia, medianoche
 
@@ -59,6 +66,25 @@ enum RadioSectionKind: CaseIterable {
         case .llamada: return "Live Call"
         case .tecnologia: return "Tech Corner"
         case .medianoche: return "Midnight Story"
+        }
+    }
+
+    /// La llamada y los mensajes presentan la cancion que viene: grabadas, solo valen delante de esa.
+    var namesNextSong: Bool { self == .llamada || self == .whatsapp }
+
+    /// Una frase de lo que es, para "Tu programa" (clave de traduccion).
+    var descriptionKey: String {
+        switch self {
+        case .noticiero: return "They talk about today's headlines"
+        case .tiempo: return "The weather in your city"
+        case .anuncios: return "Spoof ads of well-known brands"
+        case .top5: return "What you have played most this week"
+        case .hoy: return "What happened on a day like today"
+        case .whatsapp: return "Messages and voice notes from made-up listeners"
+        case .deportes: return "Today's sports headlines"
+        case .llamada: return "A made-up listener calls to ask for a song"
+        case .tecnologia: return "Tech and video game news"
+        case .medianoche: return "A short scary story, only from 8 pm to 6 am"
         }
     }
 

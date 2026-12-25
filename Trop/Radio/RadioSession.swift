@@ -63,8 +63,9 @@ final class RadioSession {
     private(set) var lastHost: String?
     private(set) var airingSection: RadioSectionKind?
     private(set) var frequency = 98.7
-    private(set) var commentsUntilSection = 4
-    private(set) var nextSectionKind = RadioSectionKind.noticiero
+    /// Que seccion viene y cuando (para "A continuacion"); `nil` si no va a haber (solo musica, sin secciones o una en el aire).
+    private(set) var sectionForecast: RadioSectionForecast?
+    @ObservationIgnored private var nextSectionKind = RadioSectionKind.noticiero
     /// Las ultimas canciones que ya han sonado en esta emision (la mas reciente primero), para "Ha sonado" en la pestaña Radio.
     private(set) var recentSongs: [SongItem] = []
 
@@ -77,6 +78,19 @@ final class RadioSession {
         let turns: [RadioTurn]
         /// El golpe musical de Lyria que suena bajo el grito de entrada de una charla.
         var golpe: URL? = nil
+    }
+
+    /// La seccion que toca y aun no ha sonado. Se queda aunque saltes la cancion donde iba: sale al final de la siguiente.
+    private struct PendingSection {
+        /// Para que una respuesta que llega tarde (seccion anulada, otra radio) no se cuele.
+        let token: Int
+        /// La ya grabada (`nil`: sin preparar).
+        var piece: ReadyPiece?
+        /// La cancion siguiente para la que se escribio (solo la llamada y los mensajes la nombran).
+        var nextKey = ""
+        var generating = false
+        /// Se salto la cancion donde iba, o no llegaba a tiempo.
+        var carried = false
     }
 
     /// `true` mientras hay un corte previsto (o en marcha): AutoMix no mezcla en ese paso (ver `MixTransition.mixingEnabled`).
@@ -131,6 +145,10 @@ final class RadioSession {
     @ObservationIgnored private var handingOver = false
     @ObservationIgnored private var handoverSongId: String?
     @ObservationIgnored private var sectionCount = 0
+    @ObservationIgnored private var pendingSection: PendingSection?
+    @ObservationIgnored private var sectionToken = 0
+    /// Cuando entro la cancion que suena: recien cambiada, el reproductor aun puede dar los tiempos de la anterior.
+    @ObservationIgnored private var songChangedAt = Date.distantPast
     @ObservationIgnored private var toppingUp = false
     @ObservationIgnored private var topUps = 0
     /// Si una tanda nueva no llego, no se vuelve a pedir hasta esta hora (el bucle mira la cola cada segundo).
@@ -671,7 +689,6 @@ final class RadioSession {
             report("cambio de ambiente: la siguiente se queda (mezcla o seccion en marcha)")
         } else {
             AutoMixEngine.shared.replan()
-            if ready.contains(where: { $0.value.kind == .section && !played.contains($0.key) }) { advanceNextSection() }
             ready = [:]
         }
         for queued in built.songs {
@@ -817,6 +834,8 @@ final class RadioSession {
         generating = []
         played = []
         plannedKind = [:]
+        pendingSection = nil
+        sectionForecast = nil
         currentId = nil
         currentSong = nil
         recentSongs = []
@@ -834,7 +853,6 @@ final class RadioSession {
         shortStreak = 0
         // El primer comentario nunca tarda mas de lo que pides (el sorteo solo reparte los siguientes).
         nextTalkAt = min(randomGap(), RadioSettings.talkEvery)
-        commentsUntilSection = sectionInterval
         sectionQueue = []
         refillSections()
         nextSectionKind = sectionQueue.first ?? .noticiero
@@ -877,6 +895,8 @@ final class RadioSession {
         ready = [:]
         plannedKind = [:]
         generating = []
+        pendingSection = nil
+        sectionForecast = nil
         report("termina (\(reason))")
         Task { await LogUploader.shared.upload() }
     }
@@ -935,8 +955,10 @@ final class RadioSession {
         if id != currentId { songChanged(to: id, song: song) }
         // Sin mezcla en el paso donde toca seccion. Solo se pide con AutoMix libre: si aun esta terminando la mezcla que trae esta cancion, apagarla
         // la cancelaria y recargaria la cancion en ese punto.
+        cancelPendingSectionIfSwitchedOff()
         if RadioSettings.musicOnly, holdsMixFlag, !breakActive { setHold(false) }
         if plannedKind[id] == RadioPieceKind.section, !RadioSettings.musicOnly, !holdsMixFlag, !breakActive, !AutoMixEngine.shared.isActive { setHold(true) }
+        updateSectionForecast()
         if breakActive {
             // Un corte en marcha: la cancion esta pausada por la radio. Si pasan 90 s o pulsas reproducir, se acaba y sigue la musica.
             if Date().timeIntervalSince(breakStartedAt) > breakLimit {
@@ -966,40 +988,13 @@ final class RadioSession {
 
         // Si el DJ reordeno y la siguiente ya no es la que tenia el comentario, ese comentario ya no vale.
         if let stale = ready.keys.first(where: { $0.hasPrefix(id + ">") && $0 != key }) {
-            if ready[stale]?.kind == .section, !played.contains(stale) { advanceNextSection() }
             ready[stale] = nil
             report("comentario descartado: cambio la cancion siguiente")
         }
 
         // Una seccion: se prepara con la cancion sonando y se emite como un corte justo al final de esta (no se come ninguna cancion).
         if kind == .section {
-            if ready[key] == nil, !generating.contains(key), !played.contains(key) {
-                if np.currentTime >= 8 {
-                    // No se prepara nada hasta que falta poco para la voz: si saltas de cancion antes, no se ha gastado ninguna peticion (informe 2026-12-10: ~1 de cada 4 piezas se tiraba).
-                    let sectionClock = PlayerController.shared
-                    let sectionTotal = sectionClock.duration > 0 ? sectionClock.duration : np.duration
-                    let budget = generationBudget(for: .section)
-                    if sectionTotal > 0 {
-                        let until = sectionEntryTime(for: id, total: sectionTotal) - sectionClock.currentTime
-                        if until > budget { return }
-                        if tooLate(until, kind: .section, key: key) { return }
-                        report("preparando seccion a los \(Int(sectionClock.currentTime)) s de la cancion (faltan \(Int(until)) s para el corte; margen \(Int(budget)) s)")
-                    }
-                    generateSection(key: key, next: next)
-                }
-                return
-            }
-            let clock = PlayerController.shared
-            let total = clock.duration > 0 ? clock.duration : np.duration
-            guard let piece = ready[key], !played.contains(key), total > 0 else { return }
-            let remaining = total - clock.currentTime
-            // Como AutoMix, la seccion no espera al ultimo segundo: con la cancion analizada entra cuando acaba su ultimo estribillo (o, como mucho, lo que permite el ajuste
-            // "Momento de la mezcla" antes del final), con el fundido cayendo sobre la salida natural de la cancion.
-            let entry = sectionEntryTime(for: id, total: total)
-            if remaining <= 7.5 || clock.currentTime >= entry {
-                if entry < total - 8.5 { report("seccion: entra en el segundo \(Int(clock.currentTime)) (la cancion dura \(Int(total)) s): su ultimo estribillo acaba antes del final") }
-                startBreak(piece, key: key, outId: id, nextKey: RadioBlocklist.key(for: next))
-            }
+            tickSection(id: id, key: key, next: next)
             return
         }
 
@@ -1039,6 +1034,127 @@ final class RadioSession {
                 report("comentario descartado: llego tarde (faltaban \(Int(remaining)) s)")
             }
         }
+    }
+
+    private func tickSection(id: String, key: String, next: SongItem) {
+        guard var pending = pendingSection else {
+            plannedKind[id] = nil
+            releaseMix()
+            return
+        }
+        // La llamada y los mensajes presentan la cancion que viene: con otra siguiente hay que escribirlas otra vez.
+        if let kind = pending.piece?.section?.kind, kind.namesNextSong, pending.nextKey != RadioBlocklist.key(for: next) {
+            report("\(kind.title): la siguiente cancion es otra, se escribe de nuevo")
+            sectionQueue.removeAll { $0 == kind }
+            sectionQueue.insert(kind, at: 0)
+            pending.piece = nil
+            pendingSection = pending
+        }
+        // Una pendiente llega ya grabada: sin esperar a que la cancion este puesta de verdad, el corte entraba al principio con los tiempos de la anterior.
+        guard Date().timeIntervalSince(songChangedAt) >= 5, NowPlaying.shared.loadingTrackId == nil else { return }
+        let clock = PlayerController.shared
+        let total = clock.duration > 0 ? clock.duration : NowPlaying.shared.duration
+        // Como AutoMix, la seccion no espera al ultimo segundo: con la cancion analizada entra cuando acaba su ultimo estribillo (o, como mucho, lo que permite el ajuste
+        // "Momento de la mezcla" antes del final), con el fundido cayendo sobre la salida natural de la cancion.
+        let entry = total > 0 ? sectionEntryTime(for: id, total: total) : 0
+        let until = entry - clock.currentTime
+        guard let piece = pending.piece else {
+            if pending.generating {
+                // Ya no llega a esta cancion: que mezcle, y sale al final de la siguiente.
+                if total > 0, until < 10 { postponeSection(on: id) }
+                return
+            }
+            guard NowPlaying.shared.currentTime >= 8 else { return }
+            // No se prepara nada hasta que falta poco para la voz (si saltas antes, no se ha gastado nada), salvo una que quedo pendiente: con saltos al final no llegaria
+            // nunca, y mientras esta pendiente no hay otros comentarios.
+            let independent = upcomingSectionKind()?.namesNextSong == false
+            if total > 0 {
+                let budget = generationBudget(for: .section)
+                if until > budget, !pending.carried { return }
+                if tooLate(until, kind: .section, key: key) {
+                    postponeSection(on: id)
+                    if independent {
+                        report("seccion: se prepara ya para tenerla lista")
+                        generateSection(next: next)
+                    }
+                    return
+                }
+                report("preparando seccion a los \(Int(clock.currentTime)) s de la cancion (faltan \(Int(until)) s para el corte; margen \(Int(budget)) s)")
+            }
+            generateSection(next: next)
+            return
+        }
+        // El corte se corto antes de oirse (pulsaste reproducir durante el fundido): vuelve la mezcla y sale al final de la siguiente.
+        if played.contains(key) {
+            postponeSection(on: id)
+            return
+        }
+        guard total > 0 else { return }
+        if total - clock.currentTime <= 7.5 || clock.currentTime >= entry {
+            if entry < total - 8.5 { report("seccion: entra en el segundo \(Int(clock.currentTime)) (la cancion dura \(Int(total)) s): su ultimo estribillo acaba antes del final") }
+            startBreak(piece, key: key, outId: id, nextKey: RadioBlocklist.key(for: next))
+        }
+    }
+
+    /// La mezcla vuelve cuando ya no va a haber corte en esta cancion (si se quedaba bloqueada, la siguiente entraba sin seccion y sin mezcla).
+    private func releaseMix() {
+        guard holdsMixFlag, !breakActive else { return }
+        setHold(false)
+        AutoMixEngine.shared.replan()
+    }
+
+    /// No llega a esta cancion: vuelve la mezcla y la seccion queda para la siguiente.
+    private func postponeSection(on id: String) {
+        report("seccion: a esta cancion no llega, queda para el final de la siguiente")
+        plannedKind[id] = nil
+        pendingSection?.carried = true
+        releaseMix()
+    }
+
+    private func cancelPendingSection(_ reason: String) {
+        guard pendingSection != nil else { return }
+        pendingSection = nil
+        report("seccion pendiente anulada: \(reason)")
+        if let id = currentId, plannedKind[id] == RadioPieceKind.section { plannedKind[id] = nil }
+        releaseMix()
+    }
+
+    /// Lo que se apaga anula la pendiente: "Solo musica", "Sin secciones", su interruptor (o la Historia de medianoche fuera de su horario).
+    private func cancelPendingSectionIfSwitchedOff() {
+        guard let pending = pendingSection, !breakActive else { return }
+        if RadioSettings.musicOnly {
+            cancelPendingSection("solo musica")
+        } else if !RadioSettings.sectionsEnabled || RadioSettings.enabledSections.isEmpty {
+            cancelPendingSection("secciones apagadas")
+        } else if let kind = pending.piece?.section?.kind, !RadioSettings.enabledSections.contains(kind) {
+            cancelPendingSection("\(kind.name) apagada o fuera de su horario")
+        }
+    }
+
+    /// La que va a salir: la ya grabada, la que se esta preparando o la primera encendida del mazo.
+    private func upcomingSectionKind() -> RadioSectionKind? {
+        if let kind = pendingSection?.piece?.section?.kind { return kind }
+        if pendingSection?.generating == true { return nextSectionKind }
+        let enabled = RadioSettings.enabledSections
+        return sectionQueue.first { enabled.contains($0) } ?? enabled.first
+    }
+
+    private func updateSectionForecast() {
+        let forecast = makeSectionForecast()
+        if forecast != sectionForecast { sectionForecast = forecast }
+    }
+
+    private func makeSectionForecast() -> RadioSectionForecast? {
+        guard isActive, !breakActive, !RadioSettings.musicOnly, RadioSettings.sectionsEnabled, let kind = upcomingSectionKind() else { return nil }
+        if pendingSection != nil {
+            // Pendiente: al final de esta, o de la siguiente si a esta ya no llega.
+            let here = currentId.map { plannedKind[$0] == RadioPieceKind.section } ?? false
+            return RadioSectionForecast(kind: kind, songs: here ? 0 : 1, exact: true)
+        }
+        // Sin planear aun: cuantos comentarios faltan para que toque, y cuantas canciones hasta ese. Mas alla del proximo comentario solo es exacto con el ritmo "Exacto".
+        let talks = max(1, lastSectionTalk + sectionInterval - talkCount)
+        let songs = max(1, nextTalkAt - transitionCount) + (talks - 1) * RadioSettings.talkEvery
+        return RadioSectionForecast(kind: kind, songs: songs, exact: talks == 1 || RadioSettings.rhythm == 0)
     }
 
     /// Lo que tardo en prepararse la ultima pieza de cada tipo (texto + voz), para saber con cuanta antelacion pedir la siguiente.
@@ -1110,6 +1226,7 @@ final class RadioSession {
 
     private func songChanged(to id: String, song: SongItem) {
         currentId = id
+        songChangedAt = Date()
         // La que acaba de dejar de sonar pasa a "Ha sonado" (no si es la misma con otra version de audio).
         if let previous = currentSong, RadioBlocklist.key(for: previous) != RadioBlocklist.key(for: song) {
             recentSongs.removeAll { RadioBlocklist.key(for: $0) == RadioBlocklist.key(for: previous) }
@@ -1149,11 +1266,16 @@ final class RadioSession {
         }
         // La voz sigue si la que suena ahora es la que esperaba (se compara por titulo y artista: el id puede cambiar a la version de audio).
         if speaking, speakingToKey != RadioBlocklist.key(for: song) { cancelSpeech(reason: "cambio la cancion (suena \"\(song.title)\" y se esperaba otra)") }
-        // Una seccion ya preparada que se descarta por el cambio de cancion: "Luego" no puede quedarse en ella.
-        if ready.contains(where: { !$0.key.hasPrefix(id + ">") && $0.value.kind == .section && !played.contains($0.key) }) { advanceNextSection() }
         ready = ready.filter { $0.key.hasPrefix(id + ">") }
         transitionCount += 1
-        if !RadioSettings.musicOnly, transitionCount >= nextTalkAt {
+        if !RadioSettings.musicOnly, !breakActive, pendingSection != nil {
+            // La seccion que aun no ha sonado ocupa este paso (y el siguiente comentario se sortea desde aqui, para que no salga pegado).
+            pendingSection?.carried = true
+            plannedKind[id] = RadioPieceKind.section
+            played = played.filter { !$0.hasPrefix(id + ">") }
+            lastTalkWasCharla = false
+            nextTalkAt = transitionCount + randomGap()
+        } else if !RadioSettings.musicOnly, pendingSection == nil, transitionCount >= nextTalkAt {
             talkCount += 1
             nextTalkAt = transitionCount + randomGap()
             // Una seccion cada 3 o 4 comentarios (si estan activadas); entre medias, sobre todo minis y, antes de la seccion, una charla.
@@ -1163,6 +1285,8 @@ final class RadioSession {
                 sectionInterval = Int.random(in: 3...4)
                 if RadioSettings.sectionsEnabled, !RadioSettings.enabledSections.isEmpty {
                     plannedKind[id] = RadioPieceKind.section
+                    sectionToken += 1
+                    pendingSection = PendingSection(token: sectionToken)
                     lastTalkWasCharla = false
                 } else {
                     plannedKind[id] = RadioPieceKind.charla
@@ -1174,7 +1298,6 @@ final class RadioSession {
                 lastTalkWasCharla = wantsCharla
             }
         }
-        commentsUntilSection = plannedKind[id] == RadioPieceKind.section ? 0 : max(0, lastSectionTalk + sectionInterval - talkCount)
         // El bloqueo del paso anterior se quita aqui; el de este (si toca seccion) se pone en `tick` cuando AutoMix esta libre.
         setHold(false)
     }
@@ -1301,24 +1424,27 @@ final class RadioSession {
     // MARK: - Secciones y cortes
 
     /// Prepara una seccion para el paso actual (noticiero, tiempo, anuncios o tendencias, rotando; si una no tiene datos, prueba la siguiente).
-    private func generateSection(key: String, next: SongItem) {
+    private func generateSection(next: SongItem) {
+        guard var pending = pendingSection, !pending.generating else { return }
         // Las secciones apagadas en Ajustes no salen (aunque estuvieran ya en el mazo); si no queda ninguna, este paso va sin seccion.
         let enabled = RadioSettings.enabledSections
         sectionQueue.removeAll { !enabled.contains($0) }
         refillSections()
         guard !sectionQueue.isEmpty else {
-            played.insert(key)
-            setHold(false)
+            cancelPendingSection("no queda ninguna seccion encendida")
             return
         }
-        generating.insert(key)
+        pending.generating = true
+        pending.nextKey = RadioBlocklist.key(for: next)
+        pendingSection = pending
+        let token = pending.token
         let started = Date()
         // El mazo barajado: la primera es la que tocaba; si no tiene datos o no sale, se prueban las demas por orden.
         let first = sectionQueue.removeFirst()
         let order = [first] + sectionQueue + enabled.filter { $0 != first && !sectionQueue.contains($0) }
         sectionCount += 1
         refillSections(avoiding: first)
-        // "Luego" sigue mostrando la seccion que esta a punto de sonar (la que se prepara ahora) hasta que sale al aire; antes saltaba ya a la siguiente.
+        // La pantalla sigue mostrando la que se prepara ahora hasta que sale al aire.
         nextSectionKind = first
         // Lo que suena ahora, por si la seccion de oyentes lo usa de gancho ("acaba de sonar...").
         var playingNow: String?
@@ -1341,23 +1467,19 @@ final class RadioSession {
                 self.nextSectionKind = made.kind
             }
             guard let self else { return }
-            self.generating.remove(key)
-            guard self.isActive else { return }
+            // Anulada mientras se preparaba (o ya es otra radio): no vale.
+            guard self.isActive, self.pendingSection?.token == token else { return }
+            self.pendingSection?.generating = false
             let elapsed = String(format: "%.1f", Date().timeIntervalSince(started))
             guard let assets else {
                 self.report("seccion: sin datos o no salio (\(elapsed) s)")
-                self.played.insert(key)
-                self.setHold(false)
+                self.cancelPendingSection("no salio")
                 self.advanceNextSection()
                 return
             }
             self.noteGeneration(.section, seconds: Date().timeIntervalSince(started))
-            guard key.hasPrefix((self.currentId ?? "") + ">") else {
-                self.report("\(assets.kind.title): llego con la cancion ya cambiada")
-                self.advanceNextSection()
-                return
-            }
-            self.ready[key] = ReadyPiece(kind: .section, clip: assets.voice, entry: nil, outro: nil, section: assets, turns: assets.turns)
+            // Se guarda aunque la cancion ya sea otra: es la pendiente.
+            self.pendingSection?.piece = ReadyPiece(kind: .section, clip: assets.voice, entry: nil, outro: nil, section: assets, turns: assets.turns)
             let text = assets.turns.map { turn in "\(turn.speaker)\(turn.tone.map { "[\($0)]" } ?? ""): \(turn.text)" }.joined(separator: " / ")
             let noteText = assets.note.map { "; nota de voz de \(String(format: "%.0f", $0.seconds)) s" } ?? ""
             let noteLines = assets.noteTurns.isEmpty ? "" : " / NOTA: " + assets.noteTurns.map { "\($0.speaker): \($0.text)" }.joined(separator: " ")
@@ -1367,7 +1489,7 @@ final class RadioSession {
         }
     }
 
-    /// La seccion que tocaba ya no va a sonar en este paso (salio al aire, no salio o llego tarde): "Luego" pasa a la siguiente del mazo.
+    /// La seccion ya ha salido al aire (o no hay datos para ella): la pantalla pasa a la siguiente del mazo.
     private func advanceNextSection() {
         nextSectionKind = sectionQueue.first ?? nextSectionKind
     }
@@ -1451,6 +1573,8 @@ final class RadioSession {
             }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
+        // Desde aqui ya se oye: se da por emitida (saltar antes, durante el fundido, no la pierde).
+        if !Task.isCancelled { pendingSection = nil }
         // El grito (nuevo cada vez) entra cuando la cancion ya se ha apagado, con la musiquita arriba; en cuanto habla, la musiquita baja bajo la voz.
         if !Task.isCancelled, let shout = section.shout { _ = await playClipOverBed(shout) }
         guard !Task.isCancelled else { return }

@@ -175,6 +175,9 @@ enum SonarHLS {
               let streaming = json["streamingData"] as? [String: Any],
               let manifest = streaming["hlsManifestUrl"] as? String, !manifest.isEmpty else { return nil }
         let details = json["videoDetails"] as? [String: Any]
+        if let id = details?["videoId"] as? String, let views = (details?["viewCount"] as? String).flatMap({ Int64($0) }) {
+            PlayCountStore.note(views, for: id, onlyIfMissing: true)
+        }
         return Info(
             manifest: manifest,
             title: details?["title"] as? String,

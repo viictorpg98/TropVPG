@@ -516,14 +516,11 @@ struct QueueSongRow: View {
                 )
 
                 let artistStr = song.artists.map(\.name).joined(separator: ", ")
-                let baseSubtitle = song.duration > 0
-                    ? (artistStr.isEmpty ? "" : artistStr + " · ") + DurationFormat.playbackTime(TimeInterval(song.duration))
-                    : artistStr
-                let subtitle = baseSubtitle
-                if !subtitle.isEmpty {
+                let length = song.duration > 0 ? DurationFormat.playbackTime(TimeInterval(song.duration)) : ""
+                if !artistStr.isEmpty || !length.isEmpty {
                     HStack(spacing: 4) {
                         if song.isExplicit { ExplicitBadge() }
-                        SubtitleWithDownloadMark(videoId: song.videoId, text: subtitle)
+                        SubtitleWithDownloadMark(videoId: song.videoId, text: artistStr, showsPlays: true, trailing: length, separator: " · ")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(isPlayed ? 0.35 : 0.6))
                             .lineLimit(1)

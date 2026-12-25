@@ -14,12 +14,19 @@ import SwiftUI
 struct SubtitleWithDownloadMark: View {
     let videoId: String?
     let text: String
+    /// En las listas de canciones: las reproducciones detras del texto, y lo que vaya al final (la duracion).
+    let showsPlays: Bool
+    let trailing: String
+    let separator: String
 
     @State private var isDownloaded: Bool
 
-    init(videoId: String?, text: String) {
+    init(videoId: String?, text: String, showsPlays: Bool = false, trailing: String = "", separator: String = " • ") {
         self.videoId = videoId
         self.text = text
+        self.showsPlays = showsPlays
+        self.trailing = trailing
+        self.separator = separator
         _isDownloaded = State(initialValue: videoId.map { DownloadManager.shared.isDownloaded(videoId: $0) } ?? false)
     }
 
@@ -30,7 +37,11 @@ struct SubtitleWithDownloadMark: View {
                     .imageScale(.small)
                     .accessibilityLabel("Downloaded")
             }
-            Text(text)
+            if showsPlays {
+                Text(PlayCountStore.line(text, videoId: videoId, after: trailing, separator: separator))
+            } else {
+                Text(text)
+            }
         }
         .task(id: videoId) {
             guard let videoId else {

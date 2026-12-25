@@ -303,10 +303,18 @@ struct SongItem: Codable, Hashable {
         let duration = DurationFormat.parseRendererDuration(renderer)
         let playlistId = extractPlaylistId(renderer)
 
+        var song: SongItem?
         if let flexColumns = renderer["flexColumns"] as? [[String: Any]] {
-            return fromResponsiveListItem(renderer: renderer, flexColumns: flexColumns, videoId: videoId, duration: duration, playlistId: playlistId)
+            song = fromResponsiveListItem(renderer: renderer, flexColumns: flexColumns, videoId: videoId, duration: duration, playlistId: playlistId)
+        } else {
+            song = fromTwoRowItem(renderer: renderer, videoId: videoId, duration: duration, playlistId: playlistId)
         }
-        return fromTwoRowItem(renderer: renderer, videoId: videoId, duration: duration, playlistId: playlistId)
+        // Las reproducciones, si la fila las trae, se guardan para enseñarlas despues en cualquier lista (ver `PlayCountStore`).
+        if let plays = PlayCountStore.count(in: renderer) ?? song?.viewCount {
+            PlayCountStore.note(plays, for: videoId)
+            song?.viewCount = plays
+        }
+        return song
     }
 
     private static func fromResponsiveListItem(
@@ -445,10 +453,14 @@ struct AlbumItem {
         guard let browseId = extractTwoRowBrowseId(renderer) else { return nil }
         let title = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? "Unknown"
         let thumbnailUrl = extractTwoRowThumbnail(renderer)
+        // El año viene al final del subtitulo ("2026", "Single • 2026"); sin el, "novedades" de un artista no encontraba nada.
+        let year = InnerTubeJSON.runsTexts(renderer["subtitle"] as? [String: Any])
+            .flatMap { $0.components(separatedBy: "•") }.compactMap(parseYear).last
         return AlbumItem(
             browseId: browseId,
             title: title,
             artists: [],
+            year: year,
             thumbnailUrl: thumbnailUrl,
             playlistId: extractPlaylistId(renderer),
             isExplicit: false

@@ -317,10 +317,10 @@ enum RadioContent {
         "por", "para", "ya", "mas", "si", "pero", "como", "cuando", "donde", "al", "un", "una", "o", "ni", "me", "te", "le", "les", "nos", "tambien", "tampoco", "solo", "ese", "este", "ultimo", "primer"
     ]
 
-    /// ¿Nombra un disco o album que no viene en los datos reales (`realText`)? Los locutores se lo inventan ("de su disco X") cuando no se les da; con el disco en los datos vale.
+    /// La frase que nombra un disco o album que no viene en los datos reales (`realText`), o `nil`. Los locutores se lo inventan ("de su disco X") cuando no se les da; con el disco en los datos vale.
     /// `titles`: los titulos de las canciones; si uno lleva la palabra dentro ("La Canción Feliz Del Disco"), decirlo no es inventarse un disco.
-    static func hasInventedAlbum(_ turns: [RadioTurn], realText: String, titles: [String] = []) -> Bool {
-        guard let albumNamePattern else { return false }
+    static func inventedAlbum(_ turns: [RadioTurn], realText: String, titles: [String] = []) -> String? {
+        guard let albumNamePattern else { return nil }
         func fold(_ text: String) -> String { text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES")) }
         // Solo cuentan los discos que se le dieron ("disco: X"), no el resto de los datos: el titulo de la cancion tambien sale ahi y el invento suele repetirlo.
         var given = ""
@@ -330,7 +330,7 @@ enum RadioContent {
             }
         }
         // Los locutores escriben los discos en fonetico («Miusic Tu Bi Morderd Bay»): con algun disco en los datos no se puede comparar nombre a nombre y no se marca nada.
-        if !given.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+        if !given.trimmingCharacters(in: .whitespaces).isEmpty { return nil }
         let real = fold(given)
         let albumTitles = titles.filter { fold($0).contains("disco") || fold($0).contains("album") }
         for turn in turns {
@@ -350,10 +350,10 @@ enum RadioContent {
                 if spokenTitles.contains(where: { $0.contains(whole.lowerBound) }) { continue }
                 let word = fold(String(text[wordRange]))
                 if albumStopWords.contains(word) { continue }
-                if !real.contains(word) { return true }
+                if !real.contains(word) { return text }
             }
         }
-        return false
+        return nil
     }
 
     private static func regexHit(_ regex: NSRegularExpression?, _ text: String) -> Bool {
@@ -602,13 +602,15 @@ enum RadioContent {
             guard !turns.isEmpty else { continue }
             let all = turns.map(\.text).joined(separator: " ")
             let realText = (extras + [facts]).joined(separator: " ")
-            let albumHit = hasInventedAlbum(turns, realText: realText, titles: songTitles)
+            let albumPhrase = inventedAlbum(turns, realText: realText, titles: songTitles)
+            let albumHit = albumPhrase != nil
             let inventedHit = hasInventedCounts(turns, realText: realText)
             if attempt < 2, albumHit || inventedHit {
                 var motives: [String] = []
                 if inventedHit { motives.append("inventa escuchas") }
                 if albumHit { motives.append("inventa el nombre de un disco") }
-                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + motives.joined(separator: ", "))
+                let quoted = albumPhrase.map { " (frase: «\($0)»)" } ?? ""
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") se reescribe: " + motives.joined(separator: ", ") + quoted)
                 best = turns
                 bestTopic = parseTopic(json)
                 notice = styleProblem(all, allowHour: true, allowStation: true, invented: inventedHit, album: albumHit) ?? ""
@@ -629,8 +631,8 @@ enum RadioContent {
                 PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando cuantas veces has escuchado algo")
                 return []
             }
-            if hasInventedAlbum(best, realText: realText, titles: songTitles) {
-                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando el nombre de un disco")
+            if let phrase = inventedAlbum(best, realText: realText, titles: songTitles) {
+                PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando el nombre de un disco (frase: «\(phrase)»)")
                 return []
             }
         }
