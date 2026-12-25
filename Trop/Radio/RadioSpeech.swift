@@ -95,10 +95,39 @@ enum RadioSpeech {
         title(song.title, artists: song.artists.map(\.name))
     }
 
-    /// " de Artista"; vacio en las sesiones de Bizarrap (el titulo ya dice quien es).
+    private static let featuringPattern = try? NSRegularExpression(pattern: "\\b(?:feat|ft|featuring)\\b\\.?\\s+([^\\(\\)\\[\\]|]+)", options: [.caseInsensitive])
+
+    /// Los invitados que solo vienen en el titulo ("(feat. Alizzz)") y que, al limpiarlo, ya no se nombrarian.
+    private static func guests(_ raw: String, artists: String) -> [String] {
+        guard let featuringPattern else { return [] }
+        // Palabras sueltas entre espacios, para comparar nombres enteros ("Arca" no es "Arcángel").
+        func fold(_ text: String) -> String {
+            let plain = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+            return " " + plain.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ") + " "
+        }
+        let text = raw.precomposedStringWithCompatibilityMapping
+        let known = fold(artists + " " + title(raw))
+        var found: [String] = []
+        for match in featuringPattern.matches(in: text, options: [], range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range(at: 1), in: text) else { continue }
+            var names = String(text[range])
+            if let dash = names.range(of: "\\s+[-–—/]", options: .regularExpression) { names = String(names[..<dash.lowerBound]) }
+            for part in names.components(separatedBy: ", ").flatMap({ $0.components(separatedBy: " & ") }) {
+                let name = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty, !known.contains(fold(name)), !found.contains(where: { fold($0) == fold(name) }) { found.append(name) }
+            }
+        }
+        return found
+    }
+
+    /// " de Artista con Invitado"; vacio en las sesiones de Bizarrap (el titulo ya dice quien es).
     static func byArtist(_ song: SongItem) -> String {
-        if isSession(song.title) || song.artistNamesDisplay.isEmpty { return "" }
-        return " de \(song.artistNamesDisplay)"
+        if isSession(song.title) { return "" }
+        let main = song.artistNamesDisplay
+        var text = main.isEmpty ? "" : " de \(main)"
+        let featured = guests(song.title, artists: main)
+        if !featured.isEmpty { text += " con " + featured.joined(separator: " y ") }
+        return text
     }
 
     // MARK: - La hora y el dia

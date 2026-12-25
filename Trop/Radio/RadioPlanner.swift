@@ -557,7 +557,7 @@ enum RadioPlanner {
             }
             if let note { prompt += note + "\n" }
             prompt += "CONFIRMACION: \(who)\nFORMATO: \(confirmationFormats[format] ?? "")"
-            if let day = RadioSpeech.specialDay(Date()) { prompt += "\n\(day) (pueden comentarlo si viene a cuento)." }
+            if Int.random(in: 0..<3) == 0, let day = RadioSpeech.specialDay(Date()) { prompt += "\n\(day) (pueden comentarlo si viene a cuento)." }
             prompt += RadioNotebook.promptBlock() + notice
             let json: String
             do {

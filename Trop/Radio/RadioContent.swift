@@ -74,7 +74,7 @@ enum RadioContent {
     - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Su speaker es "Pitirre".
     - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, espabilada, se rie con ganas y dice las cosas claras. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Su speaker es "Chuleta".
     RELACION: son amigos de hace años, se llevan bien y trabajan a gusto juntos: unas veces se pican, otras se dan la razon, se entusiasman con lo mismo o se cuentan algo sin mas. No hace falta chiste ni pulla cada vez. Cualquiera de los dos abre y presenta. Se llaman por el mote.
-    A QUIEN ESCUCHA se le habla directamente, como a alguien que esta ahi al otro lado.
+    A QUIEN ESCUCHA se le habla directamente.
     PRONUNCIACION: lo que escribes lo lee una voz en voz alta, asi que escribe los nombres de artistas y los titulos como se DICEN, no como se escriben: una "x" que en el titulo significa "por" se escribe "por" ("lo que hay x aqui" → "lo que hay por aqui"), y una letra suelta o unas siglas se escriben con su sonido ("Rels B" → "Rels Bi"). Si el nombre ya se dice tal cual, se deja igual.
     """
 

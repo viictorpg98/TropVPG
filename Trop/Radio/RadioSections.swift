@@ -328,6 +328,8 @@ enum RadioSections {
         var topic: String?
         var usedNews: [Int] = []
         let starter = Bool.random() ? "Pitirre" : "Chuleta"
+        // Un dia señalado se cuenta solo en una de cada tres (si no, lo comentan en todo).
+        let specialDay = Int.random(in: 0..<3) == 0 ? RadioSpeech.specialDay(Date()) : nil
         // Con "nota" (la del oyente o el relato del Narrador), las lineas de los locutores son una menos.
         let expectsNote = spec.guest != nil || spec.story
         // Tres bloques seguidos: locutores, nota (oyente o Narrador) y locutores.
@@ -356,7 +358,7 @@ enum RadioSections {
             prompt += dataHeader + spec.data
             if !spec.story {
                 prompt += "\nEMPIEZA: \(starter)."
-                if let day = RadioSpeech.specialDay(Date()) { prompt += "\n\(day) (pueden comentarlo si viene a cuento)." }
+                if let specialDay { prompt += "\n\(specialDay) (pueden comentarlo si viene a cuento)." }
             }
             prompt += RadioNotebook.promptBlock() + notice
             let json: String
