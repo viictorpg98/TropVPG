@@ -1,0 +1,150 @@
+
+Validate /Volumes/TropBuild/DerivedDataApp/Build/Products/Release-iphoneos/Trop.app (in target 'Trop' from project 'Trop')
+    cd /Users/runner/work/TropVPG/TropVPG
+    builtin-validationUtility /Volumes/TropBuild/DerivedDataApp/Build/Products/Release-iphoneos/Trop.app -validate-for-store -shallow-bundle -infoplist-subpath Info.plist
+
+Touch /Volumes/TropBuild/DerivedDataApp/Build/Products/Release-iphoneos/Trop.app (in target 'Trop' from project 'Trop')
+    cd /Users/runner/work/TropVPG/TropVPG
+    /usr/bin/touch -c /Volumes/TropBuild/DerivedDataApp/Build/Products/Release-iphoneos/Trop.app
+
+GenerateClangModulesReport
+
+Full report written to '/Volumes/TropBuild/DerivedDataApp/Build/Intermediates.noindex/XCBuildData/clangmodulesreport'
+GenerateSwiftModulesReport
+AVFAudio (Clang): 1 variant
+AVFoundation (Clang): 1 variant
+AVKit (Clang): 1 variant
+AVRouting (Clang): 1 variant
+Accessibility (Clang): 2 variants
+AudioToolbox (Clang): 1 variant
+CFNetwork (Clang): 2 variants
+CSQLite (Clang): 1 variant
+CoreAudio (Clang): 1 variant
+CoreAudioTypes (Clang): 1 variant
+CoreData (Clang): 2 variants
+CoreFoundation (Clang): 2 variants
+CoreGraphics (Clang): 2 variants
+CoreImage (Clang): 2 variants
+CoreMIDI (Clang): 1 variant
+CoreMedia (Clang): 1 variant
+CoreText (Clang): 2 variants
+CoreTransferable (Clang): 2 variants
+CoreVideo (Clang): 2 variants
+Darwin (Clang): 2 variants
+DataDetection (Clang): 2 variants
+DeveloperToolsSupport (Clang): 2 variants
+Dispatch (Clang): 2 variants
+FileProvider (Clang): 2 variants
+Foundation (Clang): 2 variants
+IOSurface (Clang): 2 variants
+ImageIO (Clang): 2 variants
+JavaScriptCore (Clang): 1 variant
+LocalAuthentication (Clang): 2 variants
+MachO (Clang): 2 variants
+MediaAccessibility (Clang): 1 variant
+MediaToolbox (Clang): 1 variant
+Metal (Clang): 2 variants
+Network (Clang): 2 variants
+OSLog (Clang): 2 variants
+ObjectiveC (Clang): 2 variants
+OpenGLES (Clang): 2 variants
+QuartzCore (Clang): 2 variants
+SQLite3 (Clang): 1 variant
+Security (Clang): 2 variants
+Spatial (Clang): 2 variants
+SwiftShims (Clang): 2 variants
+SwiftUI (Clang): 2 variants
+SwiftUICore (Clang): 2 variants
+Symbols (Clang): 2 variants
+UIKit (Clang): 2 variants
+UIUtilities (Clang): 2 variants
+UniformTypeIdentifiers (Clang): 2 variants
+UserNotifications (Clang): 2 variants
+WebKit (Clang): 1 variant
+XPC (Clang): 2 variants
+_AvailabilityInternal (Clang): 2 variants
+_Builtin_float (Clang): 2 variants
+_Builtin_intrinsics (Clang): 2 variants
+_Builtin_inttypes (Clang): 2 variants
+_Builtin_limits (Clang): 2 variants
+_Builtin_stdarg (Clang): 2 variants
+_Builtin_stdatomic (Clang): 2 variants
+_Builtin_stdbool (Clang): 2 variants
+_Builtin_stddef (Clang): 2 variants
+_Builtin_stdint (Clang): 2 variants
+_Builtin_tgmath (Clang): 2 variants
+_DarwinFoundation1 (Clang): 2 variants
+_DarwinFoundation2 (Clang): 2 variants
+_DarwinFoundation3 (Clang): 2 variants
+_SwiftConcurrencyShims (Clang): 2 variants
+dnssd (Clang): 2 variants
+os (Clang): 2 variants
+os_object (Clang): 2 variants
+os_workgroup (Clang): 2 variants
+ptrauth (Clang): 2 variants
+ptrcheck (Clang): 2 variants
+simd (Clang): 2 variants
+string_h (Clang): 1 variant
+sys_types (Clang): 2 variants
+
+Full report written to '/Volumes/TropBuild/DerivedDataApp/Build/Intermediates.noindex/XCBuildData/swiftmodulesreport'
+Build Timing Summary
+
+SwiftCompile (7 tasks) | 1270.120 seconds
+
+Copy (73 tasks) | 397.653 seconds
+
+CompileAssetCatalogVariant (1 task) | 243.196 seconds
+
+Ld (9 tasks) | 205.334 seconds
+
+GenerateAssetSymbols (1 task) | 180.007 seconds
+
+CoreMLModelCompile (1 task) | 108.862 seconds
+
+SwiftDriver (7 tasks) | 98.624 seconds
+
+ExtractAppIntentsMetadata (7 tasks) | 34.754 seconds
+
+AppIntentsSSUTraining (2 tasks) | 10.064 seconds
+
+ValidateEmbeddedBinary (1 task) | 5.518 seconds
+
+SwiftMergeGeneratedHeaders (7 tasks) | 3.310 seconds
+
+CoreMLModelCodegen (1 task) | 2.354 seconds
+
+RegisterExecutionPolicyException (11 tasks) | 2.228 seconds
+
+CopySwiftLibs (1 task) | 1.196 seconds
+
+ScanDependencies (2 tasks) | 0.634 seconds
+
+CpResource (46 tasks) | 0.595 seconds
+
+ProcessInfoPlistFile (4 tasks) | 0.452 seconds
+
+CopyStringsFile (3 tasks) | 0.315 seconds
+
+Touch (4 tasks) | 0.286 seconds
+
+ValidateAppShortcutStringsMetadata (1 task) | 0.284 seconds
+
+CompileC (2 tasks) | 0.223 seconds
+
+WriteAuxiliaryFile (88 tasks) | 0.088 seconds
+
+PhaseScriptExecution (2 tasks) | 0.074 seconds
+
+Validate (1 task) | 0.062 seconds
+
+SwiftDriver Compilation (7 tasks) | 0.026 seconds
+
+SwiftDriver Compilation Requirements (7 tasks) | 0.022 seconds
+
+LinkAssetCatalog (1 task) | 0.006 seconds
+
+note: Run script build phase 'InjectUIFileSharingEnabled' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'Trop' from project 'Trop')
+note: Run script build phase 'SwiftLint' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'Trop' from project 'Trop')
+** BUILD SUCCEEDED **
+
