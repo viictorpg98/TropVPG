@@ -155,7 +155,11 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
     func markIfFits(_ song: SongItem) async {
         let id = song.videoId
         guard !id.isEmpty, isActive else { return }
-        if SleepFilter.shared.isMarked(id) { return }
+        if SleepFilter.shared.isMarked(id) {
+            // Para la luna de la mañana: las ya marcadas no tienen fecha nueva (las que se marquen ahora entran por ella).
+            await SleepReview.noteHeard(id)
+            return
+        }
         if SleepFilter.shared.isAllowed(id) {
             PlaybackReport.record("dormir: «\(song.title)» no se marca (dijiste que no es de dormir)")
             return
