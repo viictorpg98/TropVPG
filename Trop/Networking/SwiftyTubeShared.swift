@@ -20,6 +20,8 @@ enum SharedYouTubeClient {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var client = make()
     nonisolated(unsafe) private static var renewedAt = Date.distantPast
+    /// Desde cuando esta la app fuera de la pantalla (`nil`: delante).
+    @MainActor private static var leftAt: Date?
 
     /// 12 s sin respuesta por intento (la libreria trae 30 y reintenta 3 veces). Es tiempo sin recibir nada, asi que una respuesta
     /// grande que va llegando no se corta.
@@ -41,19 +43,43 @@ enum SharedYouTubeClient {
         return Date().timeIntervalSince(renewedAt) < 60
     }
 
+    @MainActor static func appLeftScreen() {
+        leftAt = Date()
+    }
+
+    @MainActor static func appCameBack() async {
+        await renewIfAway()
+        leftAt = nil
+    }
+
+    /// Tras un rato fuera y sin musica, iOS ha podido congelar la app y la conexion estar muerta sin que se note: se cambia antes de usarla
+    /// (25-12-2026: al volver, la radio se quedo sin novedades y la primera cancion espero 6 s con el wifi bien).
+    @MainActor static func renewIfAway() async {
+        guard let since = leftAt, Date().timeIntervalSince(since) > 20,
+              !NowPlaying.shared.isPlaying, NowPlaying.shared.loadingTrackId == nil else { return }
+        // Desde el widget o la voz la app sigue fuera: que la siguiente orden seguida no la cambie otra vez.
+        leftAt = Date()
+        let old = current
+        let fresh = InnerTubeClient(config: await old.config, auth: await old.currentAuth())
+        // No cuenta como corte: la red de seguridad de `YouTubeRead` sigue puesta.
+        if swap(old, for: fresh, afterStall: false) {
+            PlaybackReport.record("YouTube: conexion nueva tras \(Int(Date().timeIntervalSince(since))) s fuera sin musica")
+        }
+    }
+
     /// Cambia `stalled` por uno nuevo. Si otra peticion ya lo cambio, no hace nada. `true` si lo ha cambiado esta llamada.
     static func renew(replacing stalled: InnerTubeClient) async -> Bool {
         guard current === stalled else { return false }
         let fresh = InnerTubeClient(config: await stalled.config, auth: await stalled.currentAuth())
-        return swap(stalled, for: fresh)
+        return swap(stalled, for: fresh, afterStall: true)
     }
 
-    private static func swap(_ old: InnerTubeClient, for fresh: InnerTubeClient) -> Bool {
+    private static func swap(_ old: InnerTubeClient, for fresh: InnerTubeClient, afterStall: Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard client === old else { return false }
         client = fresh
-        renewedAt = Date()
+        if afterStall { renewedAt = Date() }
         return true
     }
 }

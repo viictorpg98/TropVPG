@@ -404,6 +404,8 @@ enum SonarMix {
     // MARK: - Sesion e inicio
 
     static func prepareSession() async {
+        // El widget y la voz despiertan la app sin traerla delante: la conexion puede llevar rato muerta.
+        await SharedYouTubeClient.renewIfAway()
         await InnerTubeClient.tropShared.syncTropLocale()
         let cookieStore = CookieStore()
         if await cookieStore.isLoggedIn() {

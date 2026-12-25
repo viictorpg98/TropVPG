@@ -45,13 +45,22 @@ struct TropApp: App {
         // El informe de reproduccion se guarda a disco cada segundo; al pasar a segundo plano, de inmediato.
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
-        ) { _ in PlaybackReport.flush() }
+        ) { _ in
+            PlaybackReport.flush()
+            Task { @MainActor in SharedYouTubeClient.appLeftScreen() }
+        }
         Task { await InnerTubeClient.tropShared.syncTropLocale() }
         // El widget de portadas: deja su marca en la carpeta compartida al abrir la app y al volver a ella.
         Task { @MainActor in WidgetDataStore.shared.start() }
         NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil
-        ) { _ in Task { @MainActor in WidgetDataStore.shared.appBecameActive() } }
+        ) { _ in
+            Task { @MainActor in
+                // Antes que nada: lo que se pida al volver ya sale por la conexion nueva.
+                await SharedYouTubeClient.appCameBack()
+                WidgetDataStore.shared.appBecameActive()
+            }
+        }
     }
 
     /// Re-applies mpv playback settings whenever the user changes the
