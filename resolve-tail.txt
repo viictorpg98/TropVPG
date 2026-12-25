@@ -1,0 +1,47 @@
+Command line invocation:
+    /Applications/Xcode_26.3.app/Contents/Developer/usr/bin/xcodebuild -resolvePackageDependencies -project /Users/runner/work/TropVPG/TropVPG/Trop.xcodeproj -scheme Trop -derivedDataPath /Volumes/TropBuild/DerivedDataApp -clonedSourcePackagesDirPath /Volumes/TropBuild/SourcePackages
+
+Resolve Package Graph
+
+Fetching from https://github.com/SwiftyMedia/SwiftyJS.git
+
+Fetching from https://github.com/kean/Nuke.git
+
+Fetching from https://github.com/SwiftUIKit/Marquee.git
+
+Fetching from https://github.com/groue/GRDB.swift.git
+
+Fetching from https://github.com/SwiftyMedia/SwiftyTube.git
+
+Fetching from https://github.com/mpvkit/MPVKit.git
+
+Creating working copy of package ‘SwiftyJS’
+
+Checking out 0.0.1 of package ‘SwiftyJS’
+
+Creating working copy of package ‘Marquee’
+
+Checking out 0.3.0 of package ‘Marquee’
+
+Creating working copy of package ‘GRDB.swift’
+
+Checking out 6.29.3 of package ‘GRDB.swift’
+
+Creating working copy of package ‘Nuke’
+
+Checking out 12.9.0 of package ‘Nuke’
+
+Creating working copy of package ‘SwiftyTube’
+
+Checking out 0.1.7 of package ‘SwiftyTube’
+
+Creating working copy of package ‘MPVKit’
+
+Checking out 1.0.0 of package ‘MPVKit’
+
+failed downloading 'https://github.com/mpvkit/MPVKit/releases/download/1.0.0/Libavformat-GPL.xcframework.zip' which is required by binary target 'Libavformat-GPL': downloadError("The request timed out.")failed downloading 'https://github.com/mpvkit/MPVKit/releases/download/1.0.0/Libmpv-GPL.xcframework.zip' which is required by binary target 'Libmpv-GPL': downloadError("The request timed out.")fatalError2026-12-25 20:37:20.097 xcodebuild[3064:12174] Writing error result bundle to /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/ResultBundle_2026-25-12_20-37-0020.xcresult
+xcodebuild: error: Could not resolve package dependencies:
+  failed downloading 'https://github.com/mpvkit/MPVKit/releases/download/1.0.0/Libavformat-GPL.xcframework.zip' which is required by binary target 'Libavformat-GPL': downloadError("The request timed out.")
+  failed downloading 'https://github.com/mpvkit/MPVKit/releases/download/1.0.0/Libmpv-GPL.xcframework.zip' which is required by binary target 'Libmpv-GPL': downloadError("The request timed out.")
+  fatalError
+

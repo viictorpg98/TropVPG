@@ -1,0 +1,28 @@
+preparacion (traducciones, ffmpeg-kit, volumen): 0 s
+paquetes (resolver y descargar): 123 s
+xcodebuild (compilar y enlazar): 781 s
+--- resumen de Xcode ---
+Build Timing Summary
+
+SwiftCompile (7 tasks) | 885.633 seconds
+
+CompileAssetCatalogVariant (1 task) | 35.890 seconds
+
+SwiftDriver (7 tasks) | 17.099 seconds
+
+Ld (9 tasks) | 11.866 seconds
+
+GenerateAssetSymbols (1 task) | 10.737 seconds
+
+Copy (73 tasks) | 10.305 seconds
+
+ValidateEmbeddedBinary (1 task) | 6.143 seconds
+
+ExtractAppIntentsMetadata (7 tasks) | 5.457 seconds
+
+AppIntentsSSUTraining (2 tasks) | 4.602 seconds
+
+CoreMLModelCompile (1 task) | 2.518 seconds
+
+empaquetar el IPA: 16 s
+total: 920 s
