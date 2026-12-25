@@ -26,16 +26,16 @@ enum RadioSongFacts {
                 .compactMap { (row: Row) -> Date? in row["timestamp"] }
         }) ?? []
         let now = Date()
-        let label = "«\(title)»"
+        let label = "«\(RadioSpeech.title(of: song))»"
         // Sin escuchas anteriores no hay nada que decir (esa linea solo daba "suena por primera vez" en todas las piezas).
         guard let last = dates.first else { return nil }
         let monthAgo = now.addingTimeInterval(-30 * 86_400)
         let month = dates.filter { $0 > monthAgo }.count
         let days = Int(now.timeIntervalSince(last) / 86_400)
         var options: [String] = []
-        if month >= 2 { options.append("\(label): segun el historial de la app, la has escuchado \(month) veces el ultimo mes.") }
-        if days >= 14 { options.append("\(label): segun el historial de la app, la ultima vez que la escuchaste fue hace \(describe(days: days)).") }
-        if dates.count >= 8 { options.append("\(label): segun el historial de la app, en total la has escuchado \(dates.count) veces.") }
+        if month >= 2 { options.append("\(label): la has escuchado \(month) veces el ultimo mes.") }
+        if days >= 14 { options.append("\(label): la ultima vez que la escuchaste fue hace \(describe(days: days)).") }
+        if dates.count >= 8 { options.append("\(label): en total la has escuchado \(dates.count) veces.") }
         return options.randomElement()
     }
 
@@ -65,8 +65,9 @@ enum RadioSongFacts {
         }
         guard usable.count >= 3 else { return nil }
         return usable.prefix(limit).enumerated().map { index, entry in
-            let artist = (entry.entity.artistName ?? "").isEmpty ? "" : " - \(entry.entity.artistName ?? "")"
-            return "\(index + 1). \(entry.entity.title)\(artist) (\(entry.count) veces)"
+            let name = entry.entity.artistName ?? ""
+            let artist = name.isEmpty || RadioSpeech.isSession(entry.entity.title) ? "" : " - \(name)"
+            return "\(index + 1). \(RadioSpeech.title(entry.entity.title, artists: [name]))\(artist) (\(entry.count) veces)"
         }
     }
 }

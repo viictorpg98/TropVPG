@@ -104,26 +104,21 @@ enum RadioDiary {
     static func factsBlock(tasteText: String, at spoken: Date = Date(), includeClock: Bool = true) -> String {
         guard RadioSettings.memoryEnabled else { return "" }
         let now = Date()
-        let weekday = DateFormatter()
-        weekday.locale = Locale(identifier: "es_ES")
-        weekday.dateFormat = "EEEE"
-        let clock = DateFormatter()
-        clock.dateFormat = "HH:mm"
         var lines: [String] = []
         // La hora y el dia solo se dan de vez en cuando (si no, los locutores la dicen en cada comentario).
         if includeClock {
-            lines.append("Ahora es \(weekday.string(from: spoken)) y son, mas o menos, las \(clock.string(from: spoken)) (hora aproximada: di \"sobre las...\" o \"casi las...\", nunca minutos exactos).")
+            lines.append(RadioSpeech.timeLine(spoken))
         }
 
         let sessions = load([Session].self, sessionsKey) ?? []
         let today = dayString(now)
         let todays = sessions.filter { $0.day == today }
         if !todays.isEmpty {
-            lines.append("Hoy ha pedido a la radio: " + todays.map { includeClock ? "\"\($0.request)\" (a las \($0.hour) h)" : "\"\($0.request)\"" }.joined(separator: "; ") + ".")
+            lines.append("Hoy has pedido a la radio: " + todays.map { includeClock ? "\"\($0.request)\" (a las \($0.hour) h)" : "\"\($0.request)\"" }.joined(separator: "; ") + ".")
         }
         let yesterdays = sessions.filter { $0.day == day(daysAgo: 1) }
         if !yesterdays.isEmpty {
-            lines.append("Ayer pidio: " + yesterdays.map { "\"\($0.request)\"" }.joined(separator: "; ") + ".")
+            lines.append("Ayer pediste: " + yesterdays.map { "\"\($0.request)\"" }.joined(separator: "; ") + ".")
         }
         // Dias seguidos con la radio (contando desde hoy, o desde ayer si hoy aun no ha pedido nada).
         var streak = 0
@@ -132,7 +127,7 @@ enum RadioDiary {
             streak += 1
             offset += 1
         }
-        if streak >= 2 { lines.append("Lleva \(streak) dias seguidos usando la radio.") }
+        if streak >= 2 { lines.append("Llevas \(streak) dias seguidos usando la radio.") }
 
         let plays = load([String: [String: Int]].self, playsKey) ?? [:]
         var totals: [String: Int] = [:]
@@ -145,7 +140,7 @@ enum RadioDiary {
         }
         let skips = load([String: Int].self, skipsKey) ?? [:]
         if let count = skips[today], count >= 1 {
-            lines.append("Hoy ha dicho \"Esto no, en la radio\" \(times(count)).")
+            lines.append("Hoy has dicho \"Esto no, en la radio\" \(times(count)).")
         }
         if !tasteText.isEmpty {
             lines.append(tasteText.replacingOccurrences(of: "GUSTOS DE LA PERSONA: ", with: ""))
@@ -154,7 +149,7 @@ enum RadioDiary {
         let notes = (load([Note].self, notesKey) ?? []).suffix(6)
         // Sin ningun dato (sin hora, sin gustos, sin recuerdos) no se manda nada: asi no se pide "vacilar con sus datos" sin tenerlos.
         if lines.isEmpty, notes.isEmpty { return "" }
-        var text = "LO QUE LA RADIO SABE DE LA PERSONA (datos reales; usalos a veces para vacilarle con cariño, como si la radio fuese ella; NO inventes ningun dato mas sobre ella):\n"
+        var text = "LO QUE LA RADIO SABE DE QUIEN ESCUCHA (datos reales, escritos como si se le hablara; usalos a veces para vacilarle con cariño, hablandole directamente; NO inventes ningun dato mas):\n"
         text += lines.map { "- " + $0 }.joined(separator: "\n")
         if !notes.isEmpty {
             text += "\nRECUERDOS DE LOS LOCUTORES (de dias anteriores; puedes retomarlos, por ejemplo 'como ayer...'):\n"

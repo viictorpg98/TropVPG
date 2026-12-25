@@ -1325,7 +1325,7 @@ final class RadioSession {
         let nowPlaying = NowPlaying.shared
         if nowPlaying.queueSongs.indices.contains(nowPlaying.queueIndex), nowPlaying.queueSongs[nowPlaying.queueIndex].videoId != next.videoId {
             let current = nowPlaying.queueSongs[nowPlaying.queueIndex]
-            playingNow = "«\(current.title)» de \(current.artistNamesDisplay)"
+            playingNow = "«\(RadioSpeech.title(of: current))»\(RadioSpeech.byArtist(current))"
         }
         let playingText = playingNow
         Task { [weak self] in

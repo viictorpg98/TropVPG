@@ -21,10 +21,10 @@ enum RadioNotebook {
         "Pitirre tiene un primo, Junior, que presume de saber de todo y casi nunca acierta.",
         "Chuleta tiene una comadre, Nilda, que exagera todo lo que cuenta.",
         "A Pitirre le cuesta madrugar y siempre llega justo al estudio.",
-        "Chuleta apunta en una libreta las tonterias de Pitirre.",
+        "Chuleta lleva una libreta donde apunta canciones que quiere poner.",
         "En el estudio hay un ventilador que hace ruido y nadie arregla.",
         "Pitirre dice ser de otro equipo de futbol solo para picar a Chuleta.",
-        "Chuleta es muy puntual y se lo echa en cara a Pitirre.",
+        "Chuleta es muy puntual y suele tener el estudio ya abierto.",
         "Pitirre pierde el movil cada dos por tres."
     ]
 
@@ -45,7 +45,7 @@ enum RadioNotebook {
         let clean = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         var saved = load()
-        saved.append(Entry(day: today(), topic: String(clean.prefix(80))))
+        saved.append(Entry(day: today(), topic: String(clean.prefix(160))))
         if saved.count > 30 { saved.removeFirst(saved.count - 30) }
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: key) }
     }

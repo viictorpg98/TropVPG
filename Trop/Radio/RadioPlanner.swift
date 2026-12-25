@@ -378,11 +378,12 @@ enum RadioPlanner {
 
         var origins: [String: (text: String, history: Bool)] = [:]
         func note(_ songs: [SongItem], _ reason: String, history: Bool) {
-            for song in songs { origins[RadioBlocklist.key(for: song)] = (text: "«\(song.title)»: " + reason, history: history) }
+            for song in songs { origins[RadioBlocklist.key(for: song)] = (text: "«\(RadioSpeech.title(of: song))»: " + reason, history: history) }
         }
-        note(known, "la radio la ha elegido para ti porque es de tus conocidas, segun el historial de la app.", history: true)
-        note(forgotten, "la radio la ha elegido para ti porque es una favorita tuya (le diste me gusta) y llevas mas de dos meses sin ponerla.", history: true)
-        note(fresh, "la radio la ha elegido para ti como novedad: sale en las novedades del inicio de YouTube Music.", history: false)
+        // Dicho como se diria en la radio (lo leian tal cual); "otras veces", "favorita" y "novedad" sirven ademas para el registro (`SonarLog.originTag`).
+        note(known, "ya la has escuchado otras veces, por eso suena.", history: true)
+        note(forgotten, "es una favorita tuya (le diste me gusta) y llevas mas de dos meses sin ponerla.", history: true)
+        note(fresh, "es una novedad que sale en YouTube Music.", history: false)
 
         // Tres de tus conocidas, dos olvidadas y una novedad por vuelta (sin repetir artista en tres seguidas).
         let songs = compose(search: known, radio: forgotten, familiar: fresh)
@@ -556,7 +557,8 @@ enum RadioPlanner {
             }
             if let note { prompt += note + "\n" }
             prompt += "CONFIRMACION: \(who)\nFORMATO: \(confirmationFormats[format] ?? "")"
-            prompt += RadioHistory.promptBlock(count: 6) + notice
+            if let day = RadioSpeech.specialDay(Date()) { prompt += "\n\(day) (pueden comentarlo si viene a cuento)." }
+            prompt += RadioNotebook.promptBlock() + notice
             let json: String
             do {
                 json = try await Gemini.text(

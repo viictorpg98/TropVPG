@@ -30,7 +30,7 @@ enum RadioHumor {
     }
 
     private static let spicy = """
-    HUMOR (al estilo de las radios de Grand Theft Auto): humor JUVENIL, gamberro y cinico, de colegas de bar y para adultos, con tacos y con dobles sentidos e insinuaciones picantes. Los locutores son dos personajes con la moral por los suelos (vanidosos, vagos, mezquinos, fanfarrones) que se pican sin piedad y desprecian un poco al oyente, con cariño roto. Hay satira cinica del consumismo, la publicidad, los influencers, los gurus, los politicos (todos por igual) y la vida moderna. Los tacos (carajo, coño, joder, mierda, cabron, pendejo, cojones...) son sazon y salen como salen en una conversacion de verdad.
+    HUMOR (al estilo de las radios de Grand Theft Auto): humor JUVENIL, gamberro y cinico, de colegas de bar y para adultos, con tacos y con dobles sentidos e insinuaciones picantes. Los locutores son dos personajes golfos (vanidosos, vagos, fanfarrones) que se quieren como colegas: se pican cuando sale, y tambien se rien juntos, se dan la razon y se entusiasman. Hay satira cinica del consumismo, la publicidad, los influencers, los gurus, los politicos (todos por igual) y la vida moderna. Los tacos (carajo, coño, joder, mierda, cabron, pendejo, cojones...) son sazon y salen como salen en una conversacion de verdad.
     """
 
     private static let dark = """
@@ -64,7 +64,7 @@ enum RadioHumor {
     - Si un locutor interrumpe al otro, la linea del interrumpido acaba en "—" (se corta ahi) y el que interrumpe sigue justo en ese punto: completa la frase, corrige o se adelanta, y lo que dice tiene sentido leido detras de la linea cortada.
     - No pongas indicaciones escenicas entre parentesis (lo lee una voz). Para una risa usa la etiqueta <laugh>.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que ha ido, en pocas palabras y con los nombres propios que salgan", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
     """
 
     /// Reglas de las secciones con datos reales (noticiero, tiempo, anuncios, top 5, un dia como hoy, deportes) con picante o negro.
@@ -76,7 +76,7 @@ enum RadioHumor {
     - Los locutores (Pitirre y Chuleta, boricuas) hablan de USTEDES. Si nombras la emisora, escribe su nombre como "Sónar efe eme". No pongas indicaciones escenicas entre parentesis (lo lee una voz); para una risa usa la etiqueta <laugh>.
     - Si un locutor interrumpe al otro, la linea del interrumpido acaba en "—" (se corta ahi) y el que interrumpe sigue justo en ese punto: completa la frase, corrige o se adelanta, y lo que dice tiene sentido leido detras de la linea cortada.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": ["...", "...", "..."], "tema": "de que ha ido, en pocas palabras y con los nombres propios que salgan", "usados": [los numeros de los DATOS que comentan], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
     """
 
     /// Reglas de los mensajes de oyentes (WhatsApp) con picante o negro: todo es ficcion evidente.
@@ -87,7 +87,7 @@ enum RadioHumor {
     - La nota de voz del oyente suena a AUDIO DE WHATSAPP (o a llamada en directo) real, con la forma de hablar que dice la TARJETA de la sección (edad, carácter, con o sin catalán), muletillas y frases a medias si le encajan; empieza y acaba como dice la tarjeta.
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Sin descripciones entre parentesis (lo lee una voz); para una risa usa <laugh>.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names) (el oyente de la nota de voz, sin tono: habla como un oyente normal).
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que ha ido, en pocas palabras y con los nombres propios y el detalle que se pueda retomar", "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
     """
 
     /// Lo que se pide en una mini (entre canciones, sin charla) con picante o negro: que suene a locutor de verdad, no a un chiste forzado.
@@ -103,7 +103,7 @@ enum RadioHumor {
     - Los locutores (Pitirre y Chuleta, boricuas) hablan de USTEDES.
     - No pongas indicaciones escenicas entre parentesis (lo lee una voz). Para una risa usa la etiqueta <laugh>.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"ideas": [], "tema": "de que ha ido, en pocas palabras y con los nombres propios que salgan", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}. "ideas" va siempre vacio.
     """
 
     /// Las reglas de una mini para este nivel (`nil` en suave).
@@ -168,7 +168,7 @@ enum RadioHumor {
         case .anuncios:
             text = "TONO: anuncio al estilo de las radios de GTA: producto absurdo y turbio ligado a un dato, promesas ridiculas y una LETRA PEQUEÑA SINIESTRA INVENTADA leida a toda prisa por el Narrador (la voz grave de la radio, que la dice seria y calmada). Humor cinico sobre el consumismo."
         case .top5:
-            text = "TONO: se cachondean sin piedad de los gustos del oyente y de las veces que ha puesto cada cosa, con cariño sucio y algun taco."
+            text = "TONO: se cachondean de los gustos de quien escucha y de las veces que ha puesto cada cosa, hablandole directamente, con cariño sucio y algun taco."
         case .hoy:
             text = "TONO: comentan cada hecho como dos colegas en un bar: una frase clara de lo que paso (sin clase de historia) y una pulla o un chiste de lo mas cotidiano conectandolo con hoy (el trabajo, las citas, el dinero, la familia)."
         case .deportes:

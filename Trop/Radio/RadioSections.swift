@@ -33,7 +33,7 @@ enum RadioSections {
     - No atribuyas frases ni acciones inventadas a personas con nombre ni las insultes. Si toca politica, se pica a todos por igual. Nada de bromas con muertes, accidentes, violencia ni victimas: si un dato es asi, usa otro.
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". No pongas indicaciones escenicas entre parentesis (lo lee una voz); para una risa usa la etiqueta <laugh>.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
-    - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que ha ido, en pocas palabras y con los nombres propios que salgan", "usados": [los numeros de los DATOS que comentan], "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
     """
 
     /// Reglas de los mensajes de oyentes: aqui TODO es ficcion evidente, asi que no rige "solo datos reales", pero si no inventar nada de la cancion.
@@ -45,7 +45,7 @@ enum RadioSections {
     - De la cancion SOLO conoces el titulo y el artista que se te dan: no inventes nada mas sobre ellos.
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Sin descripciones entre parentesis (lo lee una voz); para una risa usa <laugh>.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names) (el oyente de la nota de voz, sin tono: habla como un oyente normal).
-    - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que ha ido, en pocas palabras y con los nombres propios y el detalle que se pueda retomar", "lineas": [{"speaker": "Pitirre" o "Chuleta" o el nombre del oyente, "text": "...", "tono": "..." (opcional)}]}.
     """
 
     /// Reglas de la Historia de medianoche (el relato de terror lo cuenta el Narrador; los locutores lo presentan y reaccionan). Valen igual para cualquier nivel de humor:
@@ -57,7 +57,7 @@ enum RadioSections {
     - Los locutores (Pitirre y Chuleta) PRESENTAN la historia antes (nombran la Historia de medianoche y le dan paso al Narrador, sin contar nada de ella) y REACCIONAN despues a algo CONCRETO de lo que ha contado el Narrador, como dos colegas a los que se les ha puesto la piel de gallina; si algo les hace gracia, que salga solo. Los dos hablan como boricuas, de USTEDES.
     - Si nombras la emisora, escribe su nombre como "Sónar efe eme". Para una risa de un locutor usa la etiqueta <laugh>.
     - Cada linea de un locutor puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names). Si el de siempre encaja, omite el campo. El Narrador nunca lleva tono.
-    - Responde SOLO con un JSON, sin texto antes ni despues: una lista de objetos {"speaker": "Pitirre" o "Chuleta" o "Narrador", "text": "...", "tono": "..." (opcional)}.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que ha ido la historia, en pocas palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta" o "Narrador", "text": "...", "tono": "..." (opcional)}]}.
     """
 
     /// Sitios cotidianos de los que puede partir una historia (solo inspiracion: el modelo puede cambiarlos; sin ellos todas las historias acaban en el mismo ascensor o el mismo faro).
@@ -97,6 +97,8 @@ enum RadioSections {
         var story = false
         /// El Narrador puede cerrar la seccion con UNA linea suelta (la letra pequeña de los anuncios): es un extra, sin ella la seccion sale igual.
         var narrator = false
+        /// Los titulares tal como van numerados en los datos, para apuntar los que se cuenten (ver `RadioToldNews`).
+        var news: [String] = []
     }
 
     /// Quita de una instruccion las duraciones y los numeros de palabras ("de unos 55 a 70 segundos", "de 15 a 45 palabras en total"): sin limites, cada seccion dura lo que le salga.
@@ -159,7 +161,14 @@ enum RadioSections {
     }
 
     private static func byArtist(_ song: SongItem) -> String {
-        song.artistNamesDisplay.isEmpty ? "" : " de \(song.artistNamesDisplay)"
+        RadioSpeech.byArtist(song)
+    }
+
+    /// Lo que aun no se ha contado de `pool` (si quedan menos de `minimum`, se completa con lo contado hace mas tiempo), con una linea en el informe.
+    private static func untold(_ pool: [String], minimum: Int) -> [String] {
+        let result = RadioToldNews.fresh(pool, minimum: minimum)
+        if result.dropped > 0 { PlaybackReport.record("radio: \(result.dropped) titulares ya contados se quedan fuera (de \(pool.count))") }
+        return result.lines
     }
 
     /// Lo que pide cada seccion y con que datos; `nil` si no hay datos suficientes para esa seccion.
@@ -173,10 +182,11 @@ enum RadioSections {
             let allNational = world.headlines.filter { !$0.hasPrefix("[Local") }
             let nonTech = allNational.filter { !$0.hasPrefix("[Xataka]") }
             let national = RadioSettings.enabledSections.contains(.tecnologia) && nonTech.count >= 8 ? nonTech : allNational
-            let pool = Array(local.shuffled().prefix(3)) + Array(national.shuffled().prefix(14))
+            let pool = Array(untold(local, minimum: 1).shuffled().prefix(3)) + Array(untold(national, minimum: 8).shuffled().prefix(14))
+            let list = pool.shuffled()
             return Spec(
                 instruction: "Haz un NOTICIERO LOCO de unos 55 a 70 segundos: los dos locutores comentan 5 de estos titulares (los mas graciosos o absurdos), dando a cada uno su momento y su reaccion, con humor y picandose entre si. Si hay titulares marcados [Local: ciudad], comenta al menos uno como vecinos de esa ciudad (pueden venir en catalan: cuentalos en español con naturalidad, sin inventar nada). Cita cada titular de forma natural, sin leerlo entero. Cierra devolviendo a la musica.",
-                data: numbered(pool.shuffled()), minWords: 120, maxWords: 190, minTurns: 9
+                data: numbered(list), minWords: 120, maxWords: 190, minTurns: 9, news: list
             )
         case .tiempo:
             guard let weather = world?.weather else { return nil }
@@ -187,16 +197,16 @@ enum RadioSections {
             )
         case .anuncios:
             guard let world else { return nil }
-            let base = Array(world.headlines.shuffled().prefix(6)) + world.trends.shuffled().prefix(6).map { "[Tendencia] \($0)" }
+            let base = Array(untold(world.headlines, minimum: 6).shuffled().prefix(6)) + untold(world.trends.map { "[Tendencia] \($0)" }, minimum: 4).shuffled().prefix(6)
             guard base.count >= 4 else { return nil }
             return Spec(
                 instruction: "Haz un ANUNCIO PARODIA de radio de unos 25 a 30 segundos: una marca o cadena REAL muy conocida en España pero con el NOMBRE ALTERADO (cambia letras o juega con el nombre) de modo que se reconozca claramente a quien parodia; un producto o servicio absurdo ligado a una de estas noticias o tendencias de hoy. No afirmes nada real malo de la empresa (nada de fraudes, defectos ni escandalos): es absurdo evidente. Acaba con un eslogan y devuelve a la musica. Si el anuncio lleva LETRA PEQUEÑA (el remate clasico: una condicion absurda o siniestra, leida a toda prisa), NO la dicen los locutores: la lee un tercer personaje, el NARRADOR (speaker \"Narrador\", una voz grave y serena), en UNA sola linea de 12 a 40 palabras que va SIEMPRE la ultima, despues del eslogan; los locutores no hablan despues de ella ni la comentan. No hace falta que todos los anuncios la lleven.",
-                data: numbered(base), minWords: 45, maxWords: 100, minTurns: 4, narrator: true
+                data: numbered(base), minWords: 45, maxWords: 100, minTurns: 4, narrator: true, news: base
             )
         case .top5:
             guard let top, top.count >= 3 else { return nil }
             return Spec(
-                instruction: "Haz MIS 5 DE LA SEMANA de unos 25 a 35 segundos: una cuenta atras de lo que esta persona MAS ha escuchado esta semana en su movil (los DATOS de abajo, ya ordenados del puesto 1 al \(top.count): empieza por el ultimo y acaba en el puesto 1). Comenta cada puesto en una frase, diciendo titulo y artista, y vacilala con cariño por las veces que la ha puesto. No inventes nada mas sobre las canciones ni sobre la persona. Cierra devolviendo a la musica.",
+                instruction: "Haz MIS 5 DE LA SEMANA de unos 25 a 35 segundos: una cuenta atras de lo que esta persona MAS ha escuchado esta semana en su movil (los DATOS de abajo, ya ordenados del puesto 1 al \(top.count): empieza por el ultimo y acaba en el puesto 1). Comenta cada puesto en una frase, diciendo titulo y artista, y vacilale con cariño, hablandole directamente, por las veces que la ha puesto. No inventes nada mas sobre las canciones ni sobre la persona. Cierra devolviendo a la musica.",
                 data: top.joined(separator: "\n"), minWords: 55, maxWords: 115, minTurns: 5
             )
         case .hoy:
@@ -216,15 +226,17 @@ enum RadioSections {
             let sports = (world?.sports ?? []).filter { !RadioWorld.isSportsNoise($0) }
             guard sports.count >= 6 else { return nil }
             let favorites = RadioSettings.sportsTopics.joined(separator: ", ")
+            let list = untold(sports, minimum: 6).shuffled()
             return Spec(
-                instruction: "Haz EL RINCON DEPORTIVO de unos 55 a 70 segundos: los locutores comentan 5 de estos titulares de deporte de hoy (los mas importantes o graciosos), con humor de vestuario y picandose entre si. Mezcla deporte y LaLiga en general con, como mucho, DOS titulares de los temas favoritos del oyente (los marcados 'Tu tema'; sus temas son: \(favorites)) y solo si de verdad son destacados (un resultado, un partido importante, una polemica); si no lo son, no los metas. La Chuleta comparte los gustos del oyente (si entre sus temas hay un equipo, es de ese equipo) y El Pitirre la pica con cariño siendo de un equipo rival cualquiera. Las lineas marcadas 'Dato LaLiga' son datos exactos (clasificacion y, del equipo del oyente, su posicion, su ultimo partido y el proximo): usalos con naturalidad si encajan (por ejemplo, su posicion o con quien juega a continuacion), tal cual. Cita marcadores y datos solo tal cual vienen; un resultado se cuenta con el GANADOR primero (\"el Barça ganó 4-0 al Betis\", \"empataron 1-1\"), nunca al reves, y sin decidir tu quien gano si el dato no lo dice. Nada de burlas personales a jugadores ni arbitros con nombre, nada de lesiones (ni reales ni hipoteticas, y menos de alguien con nombre), desgracias ni apuestas. Cierra devolviendo a la musica.",
-                data: numbered(sports.shuffled()), minWords: 120, maxWords: 190, minTurns: 8
+                instruction: "Haz EL RINCON DEPORTIVO de unos 55 a 70 segundos: los locutores comentan 5 de estos titulares de deporte de hoy (los mas importantes o graciosos), con humor de vestuario y picandose entre si. Mezcla deporte y LaLiga en general con, como mucho, DOS titulares de los temas favoritos de quien escucha (los marcados 'Tu tema'; sus temas son: \(favorites)) y solo si de verdad son destacados (un resultado, un partido importante, una polemica); si no lo son, no los metas. La Chuleta comparte los gustos de quien escucha (si entre sus temas hay un equipo, es de ese equipo) y El Pitirre la pica con cariño siendo de un equipo rival cualquiera. Las lineas marcadas 'Dato LaLiga' son datos exactos (clasificacion y, del equipo de quien escucha, su posicion, su ultimo partido y el proximo): usalos con naturalidad si encajan (por ejemplo, su posicion o con quien juega a continuacion), tal cual. Cita marcadores y datos solo tal cual vienen; un resultado se cuenta con el GANADOR primero (\"el Barça ganó 4-0 al Betis\", \"empataron 1-1\"), nunca al reves, y sin decidir tu quien gano si el dato no lo dice. Nada de burlas personales a jugadores ni arbitros con nombre, nada de lesiones (ni reales ni hipoteticas, y menos de alguien con nombre), desgracias ni apuestas. Cierra devolviendo a la musica.",
+                data: numbered(list), minWords: 120, maxWords: 190, minTurns: 8, news: list
             )
         case .tecnologia:
             guard let tech = world?.tech, tech.count >= 5 else { return nil }
+            let list = Array(untold(tech, minimum: 5).shuffled().prefix(10))
             return Spec(
                 instruction: "Haz la seccion de TECNOLOGIA Y VIDEOJUEGOS de unos 40 a 50 segundos: los locutores comentan 4 de estos titulares (los mas llamativos o absurdos; mezcla tecnologia y videojuegos), como dos frikis en el estudio picandose entre si. Cuenta cada titular de forma clara, sin leerlo entero, y no inventes nada mas sobre productos, empresas, juegos ni precios. Cierra devolviendo a la musica.",
-                data: numbered(Array(tech.shuffled().prefix(10))), minWords: 90, maxWords: 150, minTurns: 7
+                data: numbered(list), minWords: 90, maxWords: 150, minTurns: 7, news: list
             )
         case .medianoche:
             let setting = storySettings.randomElement() ?? storySettings[0]
@@ -238,13 +250,13 @@ enum RadioSections {
             let short = card.format == .short
             return Spec(
                 instruction: card.instruction(guest: guest),
-                data: "La cancion que suena a continuacion (la que pide el oyente): «\(next.title)»\(byArtist(next)).",
+                data: "La cancion que suena a continuacion (la que pide el oyente): «\(RadioSpeech.title(of: next))»\(byArtist(next)).",
                 minWords: short ? 45 : 55, maxWords: short ? 120 : 130, minTurns: 6, guest: guest, rules: listenerRules,
                 noteWords: short ? 14...60 : 30...100, noteAsk: short ? 20...40 : 40...80, isCall: true, listeners: true
             )
         case .whatsapp:
             guard let next, let card else { return nil }
-            let data = "La cancion que suena a continuacion (\(card.format == .messages ? "la que presentan los locutores al final" : "la de la nota de voz")): «\(next.title)»\(byArtist(next))."
+            let data = "La cancion que suena a continuacion (\(card.format == .messages ? "la que presentan los locutores al final" : "la de la nota de voz")): «\(RadioSpeech.title(of: next))»\(byArtist(next))."
             switch card.format {
             case .messages:
                 return Spec(
@@ -312,6 +324,10 @@ enum RadioSections {
         var fallbackNote: [RadioTurn] = []
         var reactionTurns: [RadioTurn] = []
         var fallbackReaction: [RadioTurn] = []
+        // Lo que dice el propio modelo de la seccion: de que ha ido (para retomarlo) y que datos ha usado (para no volver a contarlos).
+        var topic: String?
+        var usedNews: [Int] = []
+        let starter = Bool.random() ? "Pitirre" : "Chuleta"
         // Con "nota" (la del oyente o el relato del Narrador), las lineas de los locutores son una menos.
         let expectsNote = spec.guest != nil || spec.story
         // Tres bloques seguidos: locutores, nota (oyente o Narrador) y locutores.
@@ -338,7 +354,11 @@ enum RadioSections {
         for attempt in 0..<2 {
             var prompt = unlimited(spec.instruction) + RadioHumor.sectionTone(kind, level: level)
             prompt += dataHeader + spec.data
-            prompt += RadioHistory.promptBlock(count: 3) + notice
+            if !spec.story {
+                prompt += "\nEMPIEZA: \(starter)."
+                if let day = RadioSpeech.specialDay(Date()) { prompt += "\n\(day) (pueden comentarlo si viene a cuento)." }
+            }
+            prompt += RadioNotebook.promptBlock() + notice
             let json: String
             do {
                 json = try await RadioContent.humorText(
@@ -372,6 +392,8 @@ enum RadioSections {
                 hostTurns = call?.intro ?? hosts
                 noteTurns = note
                 reactionTurns = call?.reaction ?? []
+                topic = RadioContent.parseTopic(json)
+                usedNews = RadioContent.parseUsed(json)
                 break
             }
             PlaybackReport.record("radio: seccion \(kind.name) se reescribe (intento \(attempt + 1)): estructura (\(words) palabras en \(hosts.count) lineas; nota \(noteWords))")
@@ -434,7 +456,8 @@ enum RadioSections {
         if let card { RadioListenerCards.record(kind: kind, card: card, note: noteTurns) }
         // Con la seccion ya lista, se crea (en segundo plano) una voz nueva para el banco de oyentes.
         Task { await RadioGuestPool.replenish() }
-        RadioNotebook.add("la seccion de \(kind.name)")
+        RadioNotebook.add("la seccion de \(kind.name)" + (topic.map { ": " + $0 } ?? ""))
+        if !spec.news.isEmpty { RadioToldNews.mark(spec.news, used: usedNews, script: hostTurns.map(\.text).joined(separator: " ")) }
         var assets = RadioSectionAssets(
             kind: kind, turns: hostTurns, voice: voice, shout: await shoutTask.value, bed: RadioSounds.bed(for: kind), outro: nil
         )
@@ -445,5 +468,75 @@ enum RadioSections {
             assets.reactionTurns = reactionTurns
         }
         return assets
+    }
+}
+
+/// Los titulares que las secciones ya contaron en los ultimos dias, para que no vuelvan: ni el mismo ni la misma noticia contada por otro medio (el fichaje de
+/// Nike salio tres veces en tres horas). Todo local en el movil.
+enum RadioToldNews {
+    private struct Told: Codable {
+        let line: String
+        let date: Date
+    }
+
+    private static let key = "radio.toldNews.v1"
+    private static let keepSeconds: TimeInterval = 4 * 86_400
+    private static let common: Set<String> = [
+        "para", "como", "pero", "este", "esta", "estos", "estas", "tras", "sobre", "desde", "hasta", "entre", "contra", "despues", "antes", "cuando", "donde",
+        "porque", "nuevo", "nueva", "anos", "tiene", "sera", "segun", "todo", "toda", "todos", "todas", "tema", "local", "dato"
+    ]
+
+    private static func load() -> [Told] {
+        guard let data = UserDefaults.standard.data(forKey: key), let saved = try? JSONDecoder().decode([Told].self, from: data) else { return [] }
+        let limit = Date().addingTimeInterval(-keepSeconds)
+        return saved.filter { $0.date > limit }
+    }
+
+    /// Las palabras con peso de un titular (sin la etiqueta "[Xataka]" del principio).
+    private static func words(_ line: String) -> Set<String> {
+        let body = line.replacingOccurrences(of: "^\\[[^\\]]*\\]\\s*", with: "", options: .regularExpression)
+        let folded = body.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+        return Set(folded.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 4 && !common.contains($0) })
+    }
+
+    private static func sameStory(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        // Los datos de LaLiga se parecen mucho de una jornada a otra: solo cuentan como contados si son identicos.
+        if a.hasPrefix("[Dato") || b.hasPrefix("[Dato") { return false }
+        let first = words(a)
+        let second = words(b)
+        let shared = first.intersection(second).count
+        return shared >= 3 && shared * 2 >= min(first.count, second.count)
+    }
+
+    /// Los de `pool` sin contar; si quedan menos de `minimum`, se completa con los contados hace mas tiempo (una seccion no se queda sin datos).
+    static func fresh(_ pool: [String], minimum: Int) -> (lines: [String], dropped: Int) {
+        let told = load()
+        var lines: [String] = []
+        var old: [(line: String, date: Date)] = []
+        for line in pool {
+            if let found = told.last(where: { sameStory($0.line, line) }) {
+                old.append((line: line, date: found.date))
+            } else {
+                lines.append(line)
+            }
+        }
+        let missing = minimum - lines.count
+        if missing > 0 { lines += old.sorted { $0.date < $1.date }.prefix(missing).map { $0.line } }
+        return (lines: lines, dropped: pool.count - lines.count)
+    }
+
+    /// Apunta lo contado: los numeros que da el modelo en "usados" y, si no los da, los titulares cuyas palabras salen en el guion.
+    static func mark(_ shown: [String], used: [Int], script: String) {
+        var lines = used.compactMap { shown.indices.contains($0 - 1) ? shown[$0 - 1] : nil }
+        if lines.isEmpty {
+            let spoken = words(script)
+            lines = shown.filter { words($0).intersection(spoken).count >= 2 }
+        }
+        guard !lines.isEmpty else { return }
+        let now = Date()
+        let saved = load() + lines.map { Told(line: $0, date: now) }
+        if let data = try? JSONEncoder().encode(Array(saved.suffix(200))) { UserDefaults.standard.set(data, forKey: key) }
+        PlaybackReport.record("radio: apuntados como contados \(lines.count) titulares")
     }
 }

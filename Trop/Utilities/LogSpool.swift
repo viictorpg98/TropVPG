@@ -328,7 +328,7 @@ enum SonarLog {
     static func originTag(_ text: String) -> String {
         if text.contains("favorita") { return "olvidada" }
         if text.contains("novedad") { return "novedad" }
-        if text.contains("conocidas") { return "conocida" }
+        if text.contains("otras veces") { return "conocida" }
         return "radio"
     }
 }

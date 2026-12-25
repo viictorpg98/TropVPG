@@ -17,15 +17,15 @@ enum RadioShape: CaseIterable {
     var instruction: String {
         switch self {
         case .dry:
-            return "UN solo locutor, UNA frase: presenta la cancion; si el DE QUE VA trae un chiste o una pulla, esa frase ES el chiste (corto y con remate); si no, con naturalidad, como una radio normal."
+            return "Habla UN solo locutor, en una frase: presenta la cancion o suelta lo que venga a cuento, como en una radio normal."
         case .solo:
-            return "UN solo locutor habla (todas las lineas son suyas; cuantas, segun la LONGITUD) y el otro NO interviene."
+            return "Habla UN solo locutor (el otro no interviene), como cuando en la radio uno coge el micro y ya."
         case .listens:
-            return "Uno cuenta algo (1 o 2 lineas con sustancia) y el otro solo reacciona con frases de MAXIMO 6 palabras, cortas y naturales, lo que diria alguien que escucha de verdad (prohibido \"aja\", \"¿en serio?\" y \"no me digas\")."
+            return "Uno cuenta algo y el otro solo acompaña con alguna reaccion corta, como alguien que esta escuchando de verdad."
         case .interrupt:
-            return "Una de las lineas se corta a mitad de frase (acaba en \"—\") porque el otro entra a corregir o a completar; la linea cortada no se termina."
+            return "Una de las lineas se corta a mitad de frase (acaba en \"—\") porque el otro entra a completar o a corregir, y sigue justo ahi."
         case .agree:
-            return "Los dos coinciden y se suman el uno al otro, sin pincharse ni burlarse."
+            return "Los dos estan de buenas: coinciden y se suman el uno al otro."
         case .duo:
             return "Conversacion de ida y vuelta (se alternan), como dos colegas hablando."
         }
@@ -65,10 +65,10 @@ enum RadioLength {
 
     var instruction: String {
         switch self {
-        case .tiny: return "UNA sola linea de UN locutor, de 4 a 12 palabras (3 a 5 segundos): una pulla o un chiste de una frase (con remate) o, si el DE QUE VA no es de chiste, un saludo, un aviso o presentar la cancion."
-        case .short: return "De 1 a 3 lineas y de 14 a 32 palabras en total (8 a 12 segundos)."
-        case .medium: return "De 3 a 6 lineas y de 50 a 90 palabras en total (20 a 30 segundos)."
-        case .long: return "De 5 a 8 lineas y de 100 a 140 palabras en total (40 a 55 segundos)."
+        case .tiny: return "UNA sola frase, unas 10 a 15 palabras (unos 5 segundos)."
+        case .short: return "Dos o tres frases en total, unas 30 a 40 palabras (10 a 15 segundos)."
+        case .medium: return "Unas 60 a 90 palabras en total (20 a 30 segundos), en 3 a 6 lineas."
+        case .long: return "Unas 120 a 140 palabras en total (40 a 45 segundos), en 5 a 8 lineas."
         }
     }
 
@@ -111,10 +111,10 @@ enum RadioLength {
         }
     }
 
-    /// Las formas que caben con picante o negro: una pieza corta lleva SIEMPRE los dos locutores (una sola frase no da para el giro y el puente hacia la cancion).
+    /// Las formas que caben con picante o negro: en una corta puede hablar uno solo o los dos.
     func shapes(for level: RadioHumorLevel) -> [RadioShape] {
         guard level != .mild, self == .short else { return shapes }
-        return [.listens, .agree, .duo]
+        return [.solo, .listens, .agree, .duo]
     }
 
     /// Si ningun intento cumple la longitud, se usa el mas cercano recortado (mejor eso que dejar el paso sin voz): el tiny se queda en su primera linea y los demas
@@ -152,9 +152,9 @@ enum RadioPurpose {
         case .local:
             return "comentan UNA cosa de la zona usando SOLO el dato de la zona de abajo, y presentan la siguiente."
         case .dedication:
-            return "dedican la cancion que viene al oyente usando SOLO uno de sus datos reales de la lista de abajo, con cariño y sin inventar nada."
+            return "dedican la cancion que viene a quien esta escuchando, hablandole directamente, con SOLO uno de sus datos reales de la lista de abajo, con cariño y sin inventar nada."
         case .question:
-            return "le hacen al oyente una pregunta cercana y concreta (sin esperar respuesta) y presentan la siguiente."
+            return "le hacen a quien esta escuchando una pregunta cercana y concreta, hablandole directamente (sin esperar respuesta), y presentan la siguiente."
         }
     }
 }
@@ -169,11 +169,10 @@ struct RadioBlueprint {
     nonisolated(unsafe) private static var lastPurpose: RadioPurpose?
 
     static func draw(kind: RadioPieceKind, hasPrevious: Bool, hasLocal: Bool, hasFacts: Bool, humor: RadioHumorLevel = .mild) -> RadioBlueprint {
-        // Longitud: el mini es una frase de 4 s o algo corto; la charla, mediana o (de vez en cuando) larga.
+        // Longitud: una de cada tres minis es una sola frase y el resto, algo corto; la charla, mediana o (de vez en cuando) larga.
         let length: RadioLength
         if kind == .mini {
-            // Las de una frase (tiny) son las mas planas: con picante o negro salen poco.
-            length = Int.random(in: 0..<100) < (humor == .mild ? 35 : 12) ? .tiny : .short
+            length = Int.random(in: 0..<100) < 33 ? .tiny : .short
         } else {
             length = Int.random(in: 0..<100) < 18 ? .long : .medium
         }

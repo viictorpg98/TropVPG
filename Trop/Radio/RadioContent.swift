@@ -55,14 +55,8 @@ enum RadioHistory {
         text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { $0.count >= 5 || watched.contains($0) }
     }
 
-    /// El bloque que se añade al prompt.
-    static func promptBlock(count: Int) -> String {
-        let recent = all().suffix(count)
-        guard !recent.isEmpty else { return "" }
-        var text = "\n\nLO QUE SE DIJO ANTES EN EL PROGRAMA (solo para que suene a una emisora que continua):\n"
-        text += recent.map { "- " + $0.map(\.text).joined(separator: " / ") }.joined(separator: "\n")
-        return text
-    }
+    // Lo literal se guarda para los oyentes y las muletillas, pero ya NO va al prompt de los locutores: lo copiaban (dos minis casi iguales en 13 minutos). Lo que
+    // se habla se les recuerda por temas y nombres (ver `RadioNotebook`).
 }
 
 enum RadioContent {
@@ -77,9 +71,10 @@ enum RadioContent {
     private static let fichaBase = """
     EMISORA: Sónar efe eme, una radio con humor gamberro y mucho cachondeo. Si nombras la emisora, escribe su nombre como "Sónar efe eme".
     LOCUTORES (personajes inventados, NO personas reales): dos amigos que viven en {CIUDAD} y hacen radio desde alli: Pitirre y Chuleta son puertorriqueños. Hablan español informal, como en su tierra, como cualquier persona normal: se les nota el acento y su jerga. Los dos hablan de ustedes. Han crecido con la musica urbana (reguetón, trap con melodia, R&B) y se les nota el oido. Miran la zona con ojos de fuera, siempre con cariño.
-    - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil de sus propios chistes. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Presenta. Su speaker es "Pitirre".
-    - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, picona, se burla de Pitirre sin piedad, interrumpe, se rie con ganas. Lo desmonta todo. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Su speaker es "Chuleta".
-    RELACION: se pican todo el rato con cariño y se llaman por el mote.
+    - El Pitirre (hombre puertorriqueño, 30 y pico): relajado, chulito, arrastra las palabras, se rie facil. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Su speaker es "Pitirre".
+    - La Chuleta (mujer puertorriqueña, 30 y pico): rapida, espabilada, se rie con ganas y dice las cosas claras. Su jerga es la puertorriqueña, con toda su variedad: cada vez sale una expresion distinta, como en la boca de alguien de verdad. Su speaker es "Chuleta".
+    RELACION: son amigos de hace años, se llevan bien y trabajan a gusto juntos: unas veces se pican, otras se dan la razon, se entusiasman con lo mismo o se cuentan algo sin mas. No hace falta chiste ni pulla cada vez. Cualquiera de los dos abre y presenta. Se llaman por el mote.
+    A QUIEN ESCUCHA se le habla directamente, como a alguien que esta ahi al otro lado.
     PRONUNCIACION: lo que escribes lo lee una voz en voz alta, asi que escribe los nombres de artistas y los titulos como se DICEN, no como se escriben: una "x" que en el titulo significa "por" se escribe "por" ("lo que hay x aqui" → "lo que hay por aqui"), y una letra suelta o unas siglas se escriben con su sonido ("Rels B" → "Rels Bi"). Si el nombre ya se dice tal cual, se deja igual.
     """
 
@@ -90,7 +85,7 @@ enum RadioContent {
     - No pongas indicaciones escenicas entre parentesis (lo lee una voz). Para una risa usa exactamente la etiqueta <laugh>.
     - NUNCA digas cuantas veces ha escuchado la persona algo ni "esta semana" o "este mes" con una cifra, salvo que ese numero venga tal cual en los DATOS REALES EXTRA. Sin dato, no hay cifra.
     - Cada linea puede llevar un campo opcional "tono" con UNO de estos valores: \(RadioTone.names).
-    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que va la pieza en 3 a 6 palabras", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
+    - Responde SOLO con un JSON, sin texto antes ni despues: un objeto {"tema": "de que ha ido, en pocas palabras y con los nombres propios que salgan", "lineas": [{"speaker": "Pitirre" o "Chuleta", "text": "...", "tono": "..." (opcional)}]}.
     """
 
     /// Reglas de las piezas entre canciones; la forma, el proposito y la longitud de cada una vienen en su PLAN (ver `RadioShapes`).
@@ -116,7 +111,7 @@ enum RadioContent {
         "una noticia falsa y absurda de un sitio INVENTADO (negocios, calles y personas con nombres inventados; nada de lugares, clubes ni empresas reales), de tres frases, con un dato ridiculo y muy concreto, como cachondeo de la emisora",
         "un fallo en directo (se les cruza un papel, entra una llamada equivocada, se cuelga el equipo) y lo resuelven mal",
         "una apuesta tonta entre ellos sobre algo de la proxima cancion (el titulo, el nombre del artista) con un premio ridiculo",
-        "un consejo gamberro para el oyente que va conduciendo o trabajando",
+        "un consejo gamberro para quien va conduciendo o trabajando, hablandole directamente",
         "uno presume de algo y el otro lo desmonta con un detalle concreto",
         "la resena falsa de un negocio de barrio inventado (con nombre y un detalle absurdo pero concreto)",
         "una charla tranquila SIN chiste: comentan algo cotidiano muy concreto que les paso esta semana, como dos colegas hablando en el estudio, y presentan la cancion",
@@ -130,7 +125,7 @@ enum RadioContent {
     ]
 
     /// Solo sale cuando hay datos de la persona (1 de cada 3 charlas): los locutores la vacilan con SUS datos, como si la radio fuese ella.
-    private static let dataFormat = "los locutores vacilan al oyente con SUS DATOS REALES de la lista de abajo (lo que pide, lo que mas suena, los 'Esto no', los recuerdos de otros dias), como si la radio fuese el oyente; con cariño y sin inventar ningun dato"
+    private static let dataFormat = "los locutores vacilan a quien esta escuchando con SUS DATOS REALES de la lista de abajo (lo que pide, lo que mas suena, los 'Esto no', los recuerdos de otros dias), hablandole directamente; con cariño y sin inventar ningun dato"
 
     private static let miniFormats = [
         "un comentario sobre el contraste entre las dos canciones (sin inventar ningun dato de ellas)",
@@ -438,12 +433,11 @@ enum RadioContent {
         }
         text += "A continuacion suena: \(titleText(next))\(byArtist(next))\(songDetail(next)).\n"
         if allowHour {
-            let weekday = DateFormatter()
-            weekday.locale = Locale(identifier: "es_ES")
-            weekday.dateFormat = "EEEE"
-            let clock = DateFormatter()
-            clock.dateFormat = "HH:mm"
-            text += "Es \(weekday.string(from: spoken)) y son, mas o menos, las \(clock.string(from: spoken)) (hora aproximada: si la dices, di \"sobre las...\" o \"casi las...\", nunca minutos exactos).\n"
+            text += RadioSpeech.timeLine(spoken) + "\n"
+        }
+        // Un dia señalado se cuenta solo en una de cada tres piezas (si no, lo comentan en todas).
+        if let day = RadioSpeech.specialDay(spoken), Int.random(in: 0..<3) == 0 {
+            text += "\(day) (pueden comentarlo si viene a cuento).\n"
         }
         return text
     }
@@ -451,9 +445,10 @@ enum RadioContent {
     /// El titulo entre comillas para el prompt. Algunos titulos vienen con las letras separadas ("Q U E V A S H A C E R H O Y ?"): se pasan juntas y se avisa, para que el
     /// locutor lo diga como palabras normales y no lo deletree (informe 251).
     private static func titleText(_ song: SongItem) -> String {
-        let tokens = song.title.split(separator: " ")
+        let title = RadioSpeech.title(of: song)
+        let tokens = title.split(separator: " ")
         let single = tokens.filter { $0.count == 1 && ($0.first?.isLetter ?? false) }.count
-        guard tokens.count >= 5, single * 10 >= tokens.count * 7 else { return "«\(song.title)»" }
+        guard tokens.count >= 5, single * 10 >= tokens.count * 7 else { return "«\(title)»" }
         return "«\(tokens.joined())» (el titulo viene con las letras separadas: son palabras normales juntas, dilo como tal)"
     }
 
@@ -470,7 +465,7 @@ enum RadioContent {
     }
 
     private static func byArtist(_ song: SongItem) -> String {
-        song.artistNamesDisplay.isEmpty ? "" : " de \(song.artistNamesDisplay)"
+        RadioSpeech.byArtist(song)
     }
 
     /// Los turnos de una respuesta JSON. Solo valen los locutores (Pitirre y Chuleta) y, con `allowing`, esos oyentes por nombre; el tono solo si es de la lista.
@@ -548,8 +543,11 @@ enum RadioContent {
         default:
             break
         }
+        // Quien abre (o quien habla, si es uno solo) se sortea: si no, abria casi siempre Pitirre.
+        let starter = Bool.random() ? "Pitirre" : "Chuleta"
+        let alone = plan.shape == .dry || plan.shape == .solo
         // Para el informe: el plan sorteado de esta pieza (de que va, forma, longitud y formato), para saber que la empujo.
-        PlaybackReport.record("radio: plan de la \(isMini ? "mini" : "charla"): \(plan.purpose) / \(plan.shape) / \(plan.length)\(isMini ? "" : "; formato «\(purpose.prefix(110))»")\(topic.isEmpty ? "" : "; tema: \(topic)")")
+        PlaybackReport.record("radio: plan de la \(isMini ? "mini" : "charla"): \(plan.purpose) / \(plan.shape) / \(plan.length)\(isMini ? "" : "; formato «\(purpose.prefix(110))»")\(topic.isEmpty ? "" : "; tema: \(topic)"); abre \(starter)")
         let system = fichaWith(humor: level) + "\n\n" + rules(for: level, mini: isMini)
         var notice = ""
         var best: [RadioTurn] = []
@@ -565,14 +563,14 @@ enum RadioContent {
             var prompt = "Escribe la PIEZA que suena entre dos canciones.\n"
             prompt += dataBlock(previous: previous, next: next, spoken: spoken, allowHour: allowHour)
             prompt += origin
-            prompt += "PLAN DE ESTA PIEZA:\n- DE QUE VA: \(purpose)\n- ES \(isMini ? "una MINI: una intervencion breve de locutor" : "una CHARLA: una conversacion de los dos locutores") entre dos canciones.\n"
+            prompt += "PLAN DE ESTA PIEZA (orientativo: lo primero es que suene natural):\n- DE QUE VA: \(purpose)\n- ES \(isMini ? "una MINI: una intervencion breve de locutor" : "una CHARLA: una conversacion de los dos locutores") entre dos canciones.\n- FORMA: \(plan.shape.instruction)\n- LONGITUD: \(plan.length.instruction)\n- \(alone ? "HABLA" : "EMPIEZA"): \(starter).\n"
             if let zoneLine { prompt += "DATO DE LA ZONA (usa SOLO este dato, tal cual, sin inventar nada mas): \(zoneLine)\n" }
             prompt += "Recuerda: solo conoces esos datos; no inventes nada mas sobre las canciones ni los artistas."
             if !extras.isEmpty {
                 prompt += "\n\nDATOS REALES EXTRA (usa UNO solo, tal cual, y solo si cabe natural):\n" + extras.map { "- " + $0 }.joined(separator: "\n")
             }
             if !facts.isEmpty { prompt += "\n\n" + facts }
-            prompt += RadioHistory.promptBlock(count: 6) + RadioNotebook.promptBlock() + notice
+            prompt += RadioNotebook.promptBlock() + notice
             let json: String
             do {
                 json = try await humorText(system: system, prompt: prompt, temperature: level == .mild ? 1.2 : 1.1, strong: strong, strongTimeout: 25, timeout: 12, label: kind == .charla ? "charla" : "mini")
@@ -633,7 +631,15 @@ enum RadioContent {
         guard let data = text.data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let topic = (object["tema"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !topic.isEmpty else { return nil }
-        return String(topic.prefix(80))
+        return String(topic.prefix(140))
+    }
+
+    /// El campo "usados" de una seccion: los numeros de los datos que se han comentado.
+    static func parseUsed(_ text: String) -> [Int] {
+        guard let data = text.data(using: .utf8),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let list = object["usados"] as? [Any] else { return [] }
+        return list.compactMap { (item: Any) -> Int? in (item as? Int) ?? Int(item as? String ?? "") }
     }
 
     /// Una frase corta para recordar de una charla (algo que quedo pendiente o un gag), para retomarla otro dia. Vacia si no sale.
