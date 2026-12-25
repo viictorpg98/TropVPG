@@ -318,7 +318,8 @@ enum RadioContent {
     ]
 
     /// ¿Nombra un disco o album que no viene en los datos reales (`realText`)? Los locutores se lo inventan ("de su disco X") cuando no se les da; con el disco en los datos vale.
-    static func hasInventedAlbum(_ turns: [RadioTurn], realText: String) -> Bool {
+    /// `titles`: los titulos de las canciones; si uno lleva la palabra dentro ("La Canción Feliz Del Disco"), decirlo no es inventarse un disco.
+    static func hasInventedAlbum(_ turns: [RadioTurn], realText: String, titles: [String] = []) -> Bool {
         guard let albumNamePattern else { return false }
         func fold(_ text: String) -> String { text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES")) }
         // Solo cuentan los discos que se le dieron ("disco: X"), no el resto de los datos: el titulo de la cancion tambien sale ahi y el invento suele repetirlo.
@@ -331,11 +332,22 @@ enum RadioContent {
         // Los locutores escriben los discos en fonetico («Miusic Tu Bi Morderd Bay»): con algun disco en los datos no se puede comparar nombre a nombre y no se marca nada.
         if !given.trimmingCharacters(in: .whitespaces).isEmpty { return false }
         let real = fold(given)
+        let albumTitles = titles.filter { fold($0).contains("disco") || fold($0).contains("album") }
         for turn in turns {
             let text = turn.text
             let range = NSRange(text.startIndex..., in: text)
+            // Donde se dice el titulo de una cancion: lo que empiece ahi dentro es parte del titulo.
+            var spokenTitles: [Range<String.Index>] = []
+            for title in albumTitles {
+                var from = text.startIndex
+                while let found = text.range(of: title, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
+                    spokenTitles.append(found)
+                    from = found.upperBound
+                }
+            }
             for match in albumNamePattern.matches(in: text, options: [], range: range) {
-                guard let wordRange = Range(match.range(at: 1), in: text) else { continue }
+                guard let whole = Range(match.range, in: text), let wordRange = Range(match.range(at: 1), in: text) else { continue }
+                if spokenTitles.contains(where: { $0.contains(whole.lowerBound) }) { continue }
                 let word = fold(String(text[wordRange]))
                 if albumStopWords.contains(word) { continue }
                 if !real.contains(word) { return true }
@@ -559,6 +571,8 @@ enum RadioContent {
         let strong = kind == .charla && level != .mild && RadioSettings.strongChats
         // De donde es el artista (Puerto Rico, la tierra de los dos), si MusicBrainz lo sabe: dato real y opcional (ver `RadioOrigin`).
         let origin = await RadioOrigin.block(previous: previous, next: next)
+        // Tal cual vienen y como se le dan al locutor.
+        let songTitles = [previous, next].compactMap { $0 }.flatMap { [$0.title, RadioSpeech.title(of: $0)] }
         for attempt in 0..<3 {
             var prompt = "Escribe la PIEZA que suena entre dos canciones.\n"
             prompt += dataBlock(previous: previous, next: next, spoken: spoken, allowHour: allowHour)
@@ -570,7 +584,8 @@ enum RadioContent {
                 prompt += "\n\nDATOS REALES EXTRA (usa UNO solo, tal cual, y solo si cabe natural):\n" + extras.map { "- " + $0 }.joined(separator: "\n")
             }
             if !facts.isEmpty { prompt += "\n\n" + facts }
-            prompt += RadioNotebook.promptBlock() + notice
+            // En una mini de una sola frase no cabe retomar nada de antes: suena a error ("igual que con Rels Bi" sonando otro).
+            prompt += (plan.length == .tiny ? "" : RadioNotebook.promptBlock()) + notice
             let json: String
             do {
                 json = try await humorText(system: system, prompt: prompt, temperature: level == .mild ? 1.2 : 1.1, strong: strong, strongTimeout: 25, timeout: 12, label: kind == .charla ? "charla" : "mini")
@@ -587,7 +602,7 @@ enum RadioContent {
             guard !turns.isEmpty else { continue }
             let all = turns.map(\.text).joined(separator: " ")
             let realText = (extras + [facts]).joined(separator: " ")
-            let albumHit = hasInventedAlbum(turns, realText: realText)
+            let albumHit = hasInventedAlbum(turns, realText: realText, titles: songTitles)
             let inventedHit = hasInventedCounts(turns, realText: realText)
             if attempt < 2, albumHit || inventedHit {
                 var motives: [String] = []
@@ -614,7 +629,7 @@ enum RadioContent {
                 PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando cuantas veces has escuchado algo")
                 return []
             }
-            if hasInventedAlbum(best, realText: realText) {
+            if hasInventedAlbum(best, realText: realText, titles: songTitles) {
                 PlaybackReport.record("radio: \(kind == .charla ? "charla" : "mini") descartada: seguia inventando el nombre de un disco")
                 return []
             }

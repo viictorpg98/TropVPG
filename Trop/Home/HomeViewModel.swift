@@ -8,6 +8,22 @@
 import Foundation
 import SwiftUI
 
+/// La estanteria de novedades de la portada de YouTube Music, tal como la cargo Inicio (llega en las paginas siguientes, no en la primera). La usa la radio
+/// "para ti" sin pedir nada mas.
+@MainActor
+enum HomeNewReleases {
+    private(set) static var items: [YTItem] = []
+
+    static func remember(_ sections: [HomePage.Section]) {
+        let found = sections.first { section in
+            let title = section.title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            return title.contains("new release") || title.contains("novedades") || title.contains("nuevos lanzamientos")
+        }
+        // Si esta vez no llego esa estanteria, se conserva la anterior.
+        if let found, !found.items.isEmpty { items = found.items }
+    }
+}
+
 @MainActor
 @Observable
 final class HomeViewModel {
@@ -565,6 +581,7 @@ final class HomeViewModel {
     /// final. Asi nada salta ni cambia mientras se desliza. Se pone a `false` cuando el cambio es
     /// intencionado (filtros, chips, cerrar sesion).
     private func mergeSections(stable: Bool = true, freshContent: Bool = false) {
+        if selectedChip == nil { HomeNewReleases.remember(homePage?.sections ?? []) }
         if selectedChip != nil {
             // Con un chip elegido se muestra lo que YouTube devuelve para ese chip, en su orden y con el mismo aspecto que en
             // la portada normal (sus Selecciones rapidas, su Acceso rapido...), no las secciones propias de la app.

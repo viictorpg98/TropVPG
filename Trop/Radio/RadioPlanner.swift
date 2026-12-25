@@ -315,44 +315,43 @@ enum RadioPlanner {
         var fresh: Int
     }
 
-    private static func isNewReleasesTitle(_ title: String) -> Bool {
-        let value = title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        return value.contains("new release") || value.contains("novedades") || value.contains("nuevos lanzamientos")
+    /// La primera cancion de un disco. Las tarjetas de la portada no traen su lista de reproduccion: se abre la pagina del disco, como al entrar en el.
+    private static func firstSong(of album: AlbumItem) async -> SongItem? {
+        guard let json = try? await YouTubeRead.browse(browseId: album.browseId) else { return nil }
+        let info = AlbumDetailViewModel.parseAlbumDetail(from: json, browseId: album.browseId)
+        guard var song = info.songs.first else { return nil }
+        if song.artists.isEmpty { song.artists = info.artists.isEmpty ? album.artists : info.artists }
+        return song
     }
 
-    /// Canciones de la seccion de novedades del inicio de YouTube Music (hasta 4): las canciones sueltas tal cual y, de los albumes o sencillos, la primera cancion
-    /// de como mucho 2 (cada una es una peticion mas). Una sola pagina del inicio y 8 s como mucho; sin conexion o si falla, nada.
+    /// Canciones de las novedades de la portada que ya cargo Inicio (hasta 4): las canciones sueltas tal cual y, de los albumes o sencillos, la primera cancion
+    /// de como mucho 2, al azar (cada una es una peticion). 8 s como mucho; sin conexion o si falla, nada.
     private static func newReleaseSongs() async -> (songs: [SongItem], requests: Int) {
+        let items = HomeNewReleases.items
+        guard !items.isEmpty else { return ([], 0) }
         await SonarMix.prepareSession()
         guard NetworkMonitor.shared.hasConnection else { return ([], 0) }
         let found = await SonarMix.withTimeout(seconds: 8) { () async -> (songs: [SongItem], requests: Int)? in
-            guard let json = try? await YouTubeRead.browse(browseId: "FEmusic_home"),
-                  let page = HomePageParser.parseHomePage(from: json) else { return nil }
-            var requests = 1
-            guard let section = page.sections.first(where: { isNewReleasesTitle($0.title) }) else { return (songs: [], requests: requests) }
+            var requests = 0
             var songs: [SongItem] = []
             var albums = 0
-            for item in section.items {
+            for item in items.shuffled() {
                 if songs.count >= 4 { break }
                 switch item {
                 case .song(let song):
                     songs.append(song)
                 case .album(let album):
-                    guard albums < 2, let playlistId = album.playlistId else { continue }
+                    guard albums < 2 else { continue }
                     albums += 1
                     requests += 1
-                    if let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId, maxPages: 1),
-                       let renderer = rows.first?["musicResponsiveListItemRenderer"] as? [String: Any],
-                       let song = SongItem.from(renderer) {
-                        songs.append(song)
-                    }
+                    if let song = await firstSong(of: album) { songs.append(song) }
                 default:
                     continue
                 }
             }
             return (songs: songs, requests: requests)
         }
-        return found ?? (songs: [], requests: 1)
+        return found ?? (songs: [], requests: 0)
     }
 
     /// La cola de "Sónar FM para ti": tus conocidas (la mitad), favoritas con "me gusta" que llevas mas de 2 meses sin poner (un tercio) y novedades del inicio de
@@ -374,7 +373,7 @@ enum RadioPlanner {
         let forgotten = Array(unseen(RadioMemory.prioritized(ranked)).prefix(10))
         let released = await newReleaseSongs()
         let fresh = Array(unseen(released.songs).prefix(4))
-        PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades \(released.songs.count) (elegidas \(fresh.count))")
+        PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades \(released.songs.count) (elegidas \(fresh.count); estanteria del Inicio: \(HomeNewReleases.items.count))")
 
         var origins: [String: (text: String, history: Bool)] = [:]
         func note(_ songs: [SongItem], _ reason: String, history: Bool) {
