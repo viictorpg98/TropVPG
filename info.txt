@@ -1,0 +1,6 @@
+runner: macos-15 ARM64 | rama main | commit b9708c9da18d5608d8df1d5dabd45a98cd260820 | ejecucion 323
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+Xcode 26.3
+Build version 17C529
