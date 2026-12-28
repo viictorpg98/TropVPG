@@ -486,6 +486,12 @@ extension DownloadManager {
                 // Una descarga automatica que falla no es un error para la persona: se queda sin bajar y la proxima pasada la vuelve a intentar.
                 downloads[videoId] = .notStarted
                 lastReportedProgress.removeValue(forKey: videoId)
+                // Un video que ya no existe no vuelve por pedirlo en cada pasada (cada intento eran 7 peticiones /player).
+                if error.localizedDescription.contains("Video unavailable") {
+                    OfflineMix.shared.noteUnavailable(videoId)
+                    PlaybackReport.record("mezcla sin conexion: \(videoId) no esta disponible en YouTube, no se vuelve a probar en un mes")
+                    return
+                }
                 PlaybackReport.record("mezcla sin conexion: no se pudo bajar \(videoId) (\(error.localizedDescription)); se prueba en la proxima pasada")
                 Log.downloadManager.error("Offline mix download failed \(videoId): \(error.localizedDescription)")
                 return
@@ -551,11 +557,17 @@ extension DownloadManager {
     /// Devuelve false si se cancelo mientras esperaba.
     private func waitForMixTurn(_ videoId: String) async -> Bool {
         while true {
-            while await PlaybackManager.shared.backgroundDownloadsShouldWait() {
+            while true {
+                // La mezcla es solo para Wi-Fi: se pone en cola con Wi-Fi, pero mientras espera se puede haber salido de casa
+                // (28-12-2026: seguia pidiendo a YouTube con datos y las bajadas fallaban todas).
+                let offWiFi = !isOnWiFi
+                if !offWiFi, !(await PlaybackManager.shared.backgroundDownloadsShouldWait()) { break }
                 if cancelledDownloadIds.contains(videoId) || Task.isCancelled { return false }
                 if Date().timeIntervalSince(lastMixPauseReport) > 600 {
                     lastMixPauseReport = Date()
-                    PlaybackReport.record("mezcla sin conexion: YouTube esta rechazando peticiones (bot, 403 o clientes enfriados), las descargas esperan")
+                    PlaybackReport.record(offWiFi
+                        ? "mezcla sin conexion: sin Wi-Fi, las descargas esperan"
+                        : "mezcla sin conexion: YouTube esta rechazando peticiones (bot, 403 o clientes enfriados), las descargas esperan")
                 }
                 try? await Task.sleep(for: .seconds(30))
             }
@@ -564,7 +576,7 @@ extension DownloadManager {
             nextMixStartAt = start.addingTimeInterval(Self.mixStartGap)
             if start > now { try? await Task.sleep(for: .seconds(start.timeIntervalSince(now))) }
             if cancelledDownloadIds.contains(videoId) || Task.isCancelled { return false }
-            if !(await PlaybackManager.shared.backgroundDownloadsShouldWait()) { return true }
+            if isOnWiFi, !(await PlaybackManager.shared.backgroundDownloadsShouldWait()) { return true }
         }
     }
 

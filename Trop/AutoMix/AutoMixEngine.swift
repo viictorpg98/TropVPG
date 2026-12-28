@@ -546,6 +546,8 @@ final class AutoMixEngine {
         holdPillTask?.cancel()
         AutoMixVisuals.shared.preparingManual = true
         manualRetries = 0
+        // La radio lo cuenta como salto desde ahora, aunque la cancion siga hasta que empiece la mezcla.
+        RadioSession.shared.noteMixSkip(of: outId, at: NowPlaying.shared.currentTime)
         Task { await runManualMix(outId: outId, inId: inId, extraLead: 0) }
         return true
     }

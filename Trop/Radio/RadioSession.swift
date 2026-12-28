@@ -149,6 +149,17 @@ final class RadioSession {
     @ObservationIgnored private var sectionToken = 0
     /// Cuando entro la cancion que suena: recien cambiada, el reproductor aun puede dar los tiempos de la anterior.
     @ObservationIgnored private var songChangedAt = Date.distantPast
+    /// Hasta donde ha llegado la cancion que suena y cuanto dura: al cambiar, dice si la has oido o la has saltado.
+    @ObservationIgnored private var heardUpTo: Double = 0
+    @ObservationIgnored private var heardDuration: Double = 0
+    /// El ultimo cambio a mano que ya se conocia al entrar esta cancion: uno distinto es que la has cambiado tu.
+    @ObservationIgnored private var manualSkipSeen: Date?
+    /// El ultimo "siguiente" (o "Mezclar ya") con mezcla: la cancion sigue sonando unos segundos, pero el salto fue al pulsar.
+    @ObservationIgnored private var mixSkip: (id: String, position: Double, at: Date)?
+    /// Cuanto vale un salto con mezcla que no ha cambiado de cancion (con mala red la mezcla tarda 20 s o mas).
+    private static let mixSkipWindow: TimeInterval = 60
+    /// Canciones cuya mini o charla ya se oyo (o no se pudo hacer): las demas, si cambias de cancion, se quedan pendientes.
+    @ObservationIgnored private var settled: Set<String> = []
     @ObservationIgnored private var toppingUp = false
     @ObservationIgnored private var topUps = 0
     /// Si una tanda nueva no llego, no se vuelve a pedir hasta esta hora (el bucle mira la cola cada segundo).
@@ -835,6 +846,11 @@ final class RadioSession {
         played = []
         plannedKind = [:]
         pendingSection = nil
+        settled = []
+        mixSkip = nil
+        manualSkipSeen = NowPlaying.shared.lastManualSkipTime
+        heardUpTo = 0
+        heardDuration = 0
         sectionForecast = nil
         currentId = nil
         currentSong = nil
@@ -953,6 +969,11 @@ final class RadioSession {
             return
         }
         if id != currentId { songChanged(to: id, song: song) }
+        // Recien cambiada, el reproductor aun puede dar los tiempos de la anterior.
+        if np.loadingTrackId == nil, Date().timeIntervalSince(songChangedAt) >= 5 {
+            heardUpTo = max(heardUpTo, np.currentTime)
+            if np.duration > 0 { heardDuration = np.duration }
+        }
         // Sin mezcla en el paso donde toca seccion. Solo se pide con AutoMix libre: si aun esta terminando la mezcla que trae esta cancion, apagarla
         // la cancelaria y recargaria la cancion en ese punto.
         cancelPendingSectionIfSwitchedOff()
@@ -981,6 +1002,8 @@ final class RadioSession {
         }
         pausedTicks = 0
         topUpIfNeeded()
+        // Con "siguiente" y mezcla la cancion sigue unos segundos: no esta acabando, no se prepara ni se lanza nada para ella.
+        if let skip = mixSkip, skip.id == id, Date().timeIntervalSince(skip.at) < Self.mixSkipWindow { return }
         // "Solo musica" (o cambiando el ambiente): no se prepara ni se emite nada de voz.
         guard !RadioSettings.musicOnly, !isStarting, np.queueIndex + 1 < np.queueSongs.count, let kind = plannedKind[id] else { return }
         let next = np.queueSongs[np.queueIndex + 1]
@@ -1224,7 +1247,35 @@ final class RadioSession {
         return 0.6
     }
 
+    /// El usuario pasa a la siguiente con una mezcla (ver AutoMixEngine.mixNow).
+    func noteMixSkip(of videoId: String, at position: Double) {
+        guard isActive else { return }
+        mixSkip = (videoId, position, Date())
+    }
+
+    /// `true` si la cancion que acaba de dejar de sonar la cambiaste tu antes de la mitad. Lo que acaba solo (tambien arrastrando la barra hasta el final,
+    /// o el relevo tras una seccion) cuenta siempre como oida.
+    private func leftEarly(_ videoId: String) -> Bool {
+        let np = NowPlaying.shared
+        let position: Double
+        if let skip = mixSkip, skip.id == videoId, Date().timeIntervalSince(skip.at) < Self.mixSkipWindow {
+            position = skip.position
+        } else if let manual = np.lastManualSkipTime, manual != manualSkipSeen, manual != np.lastRadioAdvance {
+            position = heardUpTo
+        } else {
+            return false
+        }
+        return heardDuration > 0 ? position < heardDuration / 2 : position < 60
+    }
+
     private func songChanged(to id: String, song: SongItem) {
+        let previousId = currentId
+        let skipped = previousId.map { leftEarly($0) } ?? false
+        // El salto con mezcla ya esta contado (si vuelves a esa cancion, se puede hablar en ella).
+        if mixSkip?.id != id { mixSkip = nil }
+        manualSkipSeen = NowPlaying.shared.lastManualSkipTime
+        heardUpTo = 0
+        heardDuration = Double(song.duration)
         currentId = id
         songChangedAt = Date()
         // La que acaba de dejar de sonar pasa a "Ha sonado" (no si es la misma con otra version de audio).
@@ -1267,16 +1318,34 @@ final class RadioSession {
         // La voz sigue si la que suena ahora es la que esperaba (se compara por titulo y artista: el id puede cambiar a la version de audio).
         if speaking, speakingToKey != RadioBlocklist.key(for: song) { cancelSpeech(reason: "cambio la cancion (suena \"\(song.title)\" y se esperaba otra)") }
         ready = ready.filter { $0.key.hasPrefix(id + ">") }
-        transitionCount += 1
+        // Una cancion saltada no cuenta para el turno de los locutores: lo que tocaba sigue tocando, en la siguiente que dejes sonar.
+        if skipped {
+            report("salto antes de la mitad: no cuenta para el turno")
+        } else {
+            transitionCount += 1
+        }
+        // La mini o la charla que no llego a sonar (la saltaste o no dio tiempo) no se pierde: pasa a esta cancion, y el orden se mantiene.
+        var owed: RadioPieceKind?
+        if let previousId, let kind = plannedKind[previousId], kind != .section, !settled.contains(previousId) {
+            owed = kind
+            plannedKind[previousId] = nil
+        }
         if !RadioSettings.musicOnly, !breakActive, pendingSection != nil {
             // La seccion que aun no ha sonado ocupa este paso (y el siguiente comentario se sortea desde aqui, para que no salga pegado).
             pendingSection?.carried = true
             plannedKind[id] = RadioPieceKind.section
             played = played.filter { !$0.hasPrefix(id + ">") }
             lastTalkWasCharla = false
-            nextTalkAt = transitionCount + randomGap()
-        } else if !RadioSettings.musicOnly, pendingSection == nil, transitionCount >= nextTalkAt {
+            if !skipped { nextTalkAt = transitionCount + randomGap() }
+        } else if !RadioSettings.musicOnly, let owed {
+            plannedKind[id] = owed
+            settled.remove(id)
+            played = played.filter { !$0.hasPrefix(id + ">") }
+            report("\(owed == .charla ? "charla" : "mini") pendiente: pasa a esta cancion")
+            if !skipped { nextTalkAt = transitionCount + randomGap() }
+        } else if !RadioSettings.musicOnly, !skipped, pendingSection == nil, transitionCount >= nextTalkAt {
             talkCount += 1
+            settled.remove(id)
             nextTalkAt = transitionCount + randomGap()
             // Una seccion cada 3 o 4 comentarios (si estan activadas); entre medias, sobre todo minis y, antes de la seccion, una charla.
             let since = talkCount - lastSectionTalk
@@ -1357,6 +1426,7 @@ final class RadioSession {
             guard let clip else {
                 self.report("\(name): no salio (\(elapsed) s)")
                 self.played.insert(key)
+                self.settled.insert(String(key.prefix { $0 != ">" }))
                 return
             }
             self.noteGeneration(kind, seconds: Date().timeIntervalSince(started))
@@ -1382,6 +1452,7 @@ final class RadioSession {
 
     private func startSpeech(_ piece: ReadyPiece, key: String, expectingKey: String) {
         played.insert(key)
+        settled.insert(String(key.prefix { $0 != ">" }))
         speaking = true
         speakingToKey = expectingKey
         report("habla (\(piece.kind == .mini ? "mini" : "charla")\(piece.entry != nil ? ", con grito" : ""))")

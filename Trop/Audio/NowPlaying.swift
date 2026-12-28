@@ -748,15 +748,18 @@ final class NowPlaying {
     func networkInterfaceChanged(from old: String, to new: String) {
         PlaybackReport.record("red: cambio de \(old) a \(new)")
         Task { await StreamCache.shared.clear() }
-        // Si la cancion elegida seguia cargando, esa carga quedo abierta en la red vieja: se reinicia ya, con la nueva.
-        if isLoadStuck {
-            retryStuckLoad(reason: "cambio de \(old) a \(new)", force: true)
-            return
-        }
         networkRefreshTask?.cancel()
         networkRefreshTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            // Antes de pedir nada: la conexion abierta con YouTube era de la red de antes.
+            await SharedYouTubeClient.renewForNetworkChange()
             guard !Task.isCancelled, let self else { return }
+            // Si la cancion elegida seguia cargando, esa carga quedo abierta en la red vieja: se reinicia ya, con la nueva.
+            if self.isLoadStuck {
+                self.retryStuckLoad(reason: "cambio de \(old) a \(new)", force: true)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
             self.refreshCurrentStreamAfterNetworkChange()
         }
     }

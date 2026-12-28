@@ -67,6 +67,17 @@ enum SharedYouTubeClient {
         }
     }
 
+    /// Al pasar de Wi-Fi a datos (o al reves) la conexion abierta es de la red de antes y la primera peticion podia quedarse colgada
+    /// (28-12-2026: 6 s sin cargar la cancion al salir de casa).
+    static func renewForNetworkChange() async {
+        let old = current
+        let fresh = InnerTubeClient(config: await old.config, auth: await old.currentAuth())
+        // No cuenta como corte: la red de seguridad de `YouTubeRead` sigue puesta.
+        if swap(old, for: fresh, afterStall: false) {
+            PlaybackReport.record("YouTube: conexion nueva por el cambio de red")
+        }
+    }
+
     /// Cambia `stalled` por uno nuevo. Si otra peticion ya lo cambio, no hace nada. `true` si lo ha cambiado esta llamada.
     static func renew(replacing stalled: InnerTubeClient) async -> Bool {
         guard current === stalled else { return false }

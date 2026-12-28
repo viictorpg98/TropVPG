@@ -24,6 +24,7 @@ final class OfflineMix {
         static let autoIds = "offlineMix.autoIds"
         static let lastRun = "offlineMix.lastRun"
         static let recentlyRemoved = "offlineMix.recentlyRemoved"
+        static let unavailable = "offlineMix.unavailable"
         /// Una vez: la mezcla pasa a elegirse como "Para ti" (antes salia de la mezcla de YouTube) y se vacia la anterior.
         static let ownAlgorithm = "offlineMix.ownAlgorithm.v1"
     }
@@ -43,6 +44,8 @@ final class OfflineMix {
     private static let unusedAfter: TimeInterval = 90 * 86_400
     /// Una cancion que se quito de la mezcla no vuelve a bajarse hasta pasado este tiempo.
     private static let repeatPause: TimeInterval = 14 * 86_400
+    /// Una que YouTube dio como no disponible no se vuelve a probar hasta pasado este tiempo.
+    private static let unavailablePause: TimeInterval = 30 * 86_400
 
     private var autoIds: Set<String>
     private var isRunning = false
@@ -180,11 +183,13 @@ final class OfflineMix {
         hideExplicit: Bool
     ) -> [SongItem] {
         let recentlyRemoved = loadRecentlyRemoved()
+        let unavailable = loadUnavailable()
         return songs.filter { song in
             !song.videoId.isEmpty
                 && !manager.isDownloaded(videoId: song.videoId)
                 && !manager.isPendingOrActive(song.videoId)
                 && recentlyRemoved[song.videoId] == nil
+                && unavailable[song.videoId] == nil
                 && !(hideExplicit && song.isExplicit)
                 // La mezcla sin conexion alimenta "Para ti" sin red: sin musica de dormir (tu Top suele llevar la que pones cada noche).
                 && !SleepFilter.shared.isSleep(song)
@@ -218,6 +223,20 @@ final class OfflineMix {
         var stored = loadRecentlyRemoved()
         stored[videoId] = Date().timeIntervalSince1970
         UserDefaults.standard.set(stored, forKey: Keys.recentlyRemoved)
+    }
+
+    // MARK: - Canciones no disponibles
+
+    func noteUnavailable(_ videoId: String) {
+        var stored = loadUnavailable()
+        stored[videoId] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(stored, forKey: Keys.unavailable)
+    }
+
+    private func loadUnavailable() -> [String: Double] {
+        let cutoff = Date().timeIntervalSince1970 - Self.unavailablePause
+        let stored = UserDefaults.standard.dictionary(forKey: Keys.unavailable) as? [String: Double] ?? [:]
+        return stored.filter { $0.value > cutoff }
     }
 
     // MARK: - Descargas inteligentes
