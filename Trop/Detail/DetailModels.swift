@@ -34,6 +34,27 @@ struct ArtistDetailInfo {
     var videos: [SongItem] = []
     var playlists: [PlaylistItem] = []
     var relatedArtists: [ArtistItem] = []
+    var monthlyListenersText: String? = nil
+    var songsTitle: String? = nil
+    var songsMoreId: String? = nil
+    var mixPlaylistId: String? = nil
+    var mixVideoId: String? = nil
+    /// Las secciones de la pagina, en el orden y con los titulos de YouTube: es lo que se pinta.
+    var shelves: [ArtistShelf] = []
+}
+
+struct ArtistShelf {
+    var title: String
+    var tiles: [ArtistTile]
+    var moreBrowseId: String?
+    var moreParams: String?
+}
+
+struct ArtistTile {
+    var item: YTItem
+    var subtitle: String
+    /// Video (caratula apaisada).
+    var isWide: Bool
 }
 
 /// Parsed detail data for a playlist page.

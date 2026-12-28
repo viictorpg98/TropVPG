@@ -272,6 +272,7 @@ enum SearchParser {
 
         let title = runsText(cardShelf["title"]) ?? "Unknown"
         let thumbnailUrl = InnerTubeJSON.musicThumbnailURL(cardShelf)
+        let subtitle = InnerTubeJSON.runsText(cardShelf["subtitle"] as? [String: Any])
 
         if let watch = nav?["watchEndpoint"] as? [String: Any],
            let videoId = watch["videoId"] as? String {
@@ -282,6 +283,9 @@ enum SearchParser {
             if let clock = texts.last(where: { $0.range(of: #"^\d{1,2}(:\d{2}){1,2}$"#, options: .regularExpression) != nil }) {
                 duration = clock.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
             }
+            // La tarjeta tambien trae las reproducciones en el subtitulo (ver `PlayCountStore`).
+            let plays = PlayCountStore.count(in: cardShelf)
+            if let plays { PlayCountStore.note(plays, for: videoId) }
             return .song(SongItem(
                 videoId: videoId,
                 title: title,
@@ -289,8 +293,9 @@ enum SearchParser {
                 album: nil,
                 duration: duration,
                 thumbnailUrl: thumbnailUrl,
-                isExplicit: false,
+                isExplicit: hasExplicitBadge(cardShelf),
                 playlistId: watch["playlistId"] as? String,
+                viewCount: plays,
                 isVideo: texts.first?.lowercased() == "video" ? true : nil,
                 musicVideoType: VideoAvailability.rowMusicVideoType(["navigationEndpoint": nav ?? [:]])
             ))
@@ -312,7 +317,8 @@ enum SearchParser {
                 year: nil,
                 thumbnailUrl: thumbnailUrl,
                 playlistId: nil,
-                isExplicit: false
+                isExplicit: false,
+                subtitle: subtitle
             ))
 
         case "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL":
@@ -320,7 +326,8 @@ enum SearchParser {
                 browseId: browseId,
                 name: title,
                 thumbnailUrl: thumbnailUrl,
-                isSubscribed: false
+                isSubscribed: false,
+                subtitle: subtitle
             ))
 
         case "MUSIC_PAGE_TYPE_PLAYLIST":
@@ -329,7 +336,8 @@ enum SearchParser {
                 title: title,
                 author: nil,
                 thumbnailUrl: thumbnailUrl,
-                songCount: nil
+                songCount: nil,
+                subtitle: subtitle
             ))
 
         case "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE":

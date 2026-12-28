@@ -119,6 +119,19 @@ enum PlayCountStore {
 
     // MARK: - Pintarla
 
+    /// Lo que va detras del artista (reproducciones y duracion), para pintarlo aparte con `PlaysLine`.
+    static func tail(videoId: String?, known: Int64? = nil, after: String = "", separator: String = " • ") -> AttributedString {
+        line("", videoId: videoId, known: known, after: after, separator: separator)
+    }
+
+    /// "412 M reproducciones", como en las mas escuchadas de la pagina de un artista.
+    static func spelled(videoId: String, known: Int64? = nil) -> AttributedString {
+        guard let plays = known ?? count(for: videoId), plays > 0 else { return AttributedString() }
+        var text = AttributedString(String(format: NSLocalizedString("%@ plays", comment: ""), CountText.compact(plays)))
+        if plays >= highThreshold { text.foregroundColor = Color.orange }
+        return text
+    }
+
     /// "Artista • 412 M • 3:21", con la cifra en naranja cuando es muy alta. Sin cifra, queda como antes.
     static func line(_ before: String, videoId: String?, known: Int64? = nil, after: String = "", separator: String = " • ") -> AttributedString {
         var parts: [AttributedString] = []
@@ -135,5 +148,33 @@ enum PlayCountStore {
             result.append(part)
         }
         return result
+    }
+}
+
+/// Artista, reproducciones y duracion en una linea. Con un nombre largo se corta el artista: la cifra no se pierde por el final.
+struct PlaysLine: View {
+    let lead: String
+    let tail: AttributedString
+    var separator: String = " • "
+
+    private var trailingText: AttributedString {
+        guard !lead.isEmpty else { return tail }
+        var text = AttributedString(separator)
+        text.append(tail)
+        return text
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if !lead.isEmpty {
+                Text(verbatim: lead)
+                    .lineLimit(1)
+            }
+            if !tail.characters.isEmpty {
+                Text(trailingText)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
     }
 }

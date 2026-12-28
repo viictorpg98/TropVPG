@@ -15,13 +15,13 @@ struct CollectionMenuSheet: View {
     var onDelete: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.settingsStore) private var settings
 
     @State private var songs: [SongItem] = []
     @State private var isLoading = true
     @State private var albumModel: AlbumDetailViewModel?
     @State private var isSaved = false
     @State private var isSubscribed = false
+    @State private var tint: Color?
 
     private var hasSongs: Bool { !songs.isEmpty }
     private var isArtist: Bool {
@@ -30,55 +30,26 @@ struct CollectionMenuSheet: View {
     }
 
     var body: some View {
-        SheetChrome {
-            headerCard
+        SheetChrome(tint: tint) {
+            MenuHeader(
+                thumbnailUrl: item.thumbnailUrl,
+                title: item.title,
+                subtitle: typeLabel,
+                round: isArtist,
+                loading: isLoading && needsContent
+            )
             quickActions
-            MenuCard {
+            if needsContent {
+                listenCard
+            }
+            MenuCard("Go to") {
                 openRow
-                specificRows
-                if offersQueueActions {
-                    Divider()
-                    songRow(icon: "text.insert", title: "Play Next", subtitle: "Add to the queue, next in line") { playNext() }
-                    Divider()
-                    songRow(icon: "list.bullet", title: "Add to Queue", subtitle: "Add to the end of the queue") { addToQueue() }
-                    Divider()
-                    songRow(icon: "arrow.down.circle", title: "Download", subtitle: "Download all songs for offline playback") { downloadAll() }
-                }
             }
+            deleteCard
         }
+        .preferredColorScheme(.dark)
+        .task { tint = await SongTint.color(forThumbnail: item.thumbnailUrl) }
         .task { await load() }
-    }
-
-    // MARK: - Header
-
-    private var headerCard: some View {
-        HStack(spacing: 12) {
-            AsyncImageView(url: item.thumbnailUrl)
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: isArtist ? 28 : 6, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.headline)
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    Text(typeLabel)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if isLoading && needsContent {
-                        ProgressView()
-                            .controlSize(.mini)
-                    }
-                }
-            }
-
-            Spacer()
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
     }
 
     private var typeLabel: String {
@@ -103,41 +74,39 @@ struct CollectionMenuSheet: View {
     // MARK: - Acciones rapidas
 
     private var quickActions: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
+            specificTile
+            if offersQueueActions {
+                MenuTile(icon: "arrow.down.circle", label: "Download", color: SonarPalette.green, enabled: hasSongs) { downloadAll() }
+            }
             if needsContent {
-                actionButton(icon: "play.fill", label: "Play", enabled: hasSongs) { playAll() }
-                separator
-                actionButton(icon: "shuffle", label: "Shuffle", enabled: hasSongs) { shuffleAll() }
-                separator
+                MenuTile(icon: "shuffle", label: "Shuffle", color: SonarPalette.purple, enabled: hasSongs) { shuffleAll() }
             }
-            actionButton(icon: "square.and.arrow.up", label: "Share", enabled: shareURL != nil) { share() }
+            MenuTile(icon: "square.and.arrow.up", label: "Share", color: SonarPalette.blue, enabled: shareURL != nil) { share() }
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var separator: some View {
-        Color(.separator)
-            .frame(width: 0.5, height: 28)
-    }
-
-    private func actionButton(icon: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(settings.accentColor)
-                Text(LocalizedStringKey(label))
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
+    @ViewBuilder
+    private var specificTile: some View {
+        switch item {
+        case .album:
+            MenuTile(
+                icon: isSaved ? "bookmark.fill" : "bookmark",
+                label: isSaved ? "Saved" : "Save",
+                color: SonarPalette.pink,
+                isOn: isSaved,
+                enabled: albumModel?.album != nil
+            ) { toggleSaveAlbum() }
+        case .artist(let a):
+            MenuTile(
+                icon: isSubscribed ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.plus",
+                label: isSubscribed ? "Subscribed" : "Subscribe",
+                color: SonarPalette.pink,
+                isOn: isSubscribed
+            ) { toggleSubscribe(a) }
+        default:
+            EmptyView()
         }
-        .buttonStyle(PressableButtonStyle())
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
     }
 
     // MARK: - Filas
@@ -158,54 +127,46 @@ struct CollectionMenuSheet: View {
         }
     }
 
+    private var listenCard: some View {
+        MenuCard("Listen") {
+            songRow(icon: "play.fill", title: "Play") { playAll() }
+            if offersQueueActions {
+                songRow(icon: "text.insert", title: "Play Next") { playNext() }
+                songRow(icon: "list.bullet", title: "Add to Queue") { addToQueue() }
+            }
+        }
+    }
+
     @ViewBuilder
     private var openRow: some View {
         switch item {
         case .album(let a):
-            MenuRow(icon: "record.circle", title: "View Album") { navigate(.album(browseId: a.browseId)) }
+            MenuRow(icon: "record.circle", title: "View Album", color: MenuColor.goTo) { navigate(.album(browseId: a.browseId)) }
         case .artist(let a):
-            MenuRow(icon: "music.mic", title: "View Artist") { navigate(.artist(browseId: a.browseId)) }
+            MenuRow(icon: "music.mic", title: "View Artist", color: MenuColor.goTo) { navigate(.artist(browseId: a.browseId)) }
         case .playlist(let p):
-            MenuRow(icon: "music.note.list", title: "View Playlist") { navigate(.playlist(playlistId: p.id)) }
+            MenuRow(icon: "music.note.list", title: "View Playlist", color: MenuColor.goTo) { navigate(.playlist(playlistId: p.id)) }
         case .podcast(let p):
-            MenuRow(icon: "mic", title: "View Podcast") { navigate(.podcast(browseId: p.browseId)) }
+            MenuRow(icon: "mic", title: "View Podcast", color: MenuColor.goTo) { navigate(.podcast(browseId: p.browseId)) }
         default:
             EmptyView()
         }
     }
 
     @ViewBuilder
-    private var specificRows: some View {
-        switch item {
-        case .album:
-            Divider()
-            MenuRow(
-                icon: isSaved ? "bookmark.fill" : "bookmark",
-                title: isSaved ? "Saved" : "Save to Library"
-            ) { toggleSaveAlbum() }
-            .disabled(albumModel?.album == nil)
-            .opacity(albumModel?.album == nil ? 0.4 : 1)
-        case .artist(let a):
-            Divider()
-            MenuRow(
-                icon: isSubscribed ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.plus",
-                title: isSubscribed ? "Unsubscribe" : "Subscribe"
-            ) { toggleSubscribe(a) }
-        case .playlist:
-            if let onDelete {
-                Divider()
+    private var deleteCard: some View {
+        if case .playlist = item, let onDelete {
+            MenuCard {
                 MenuRow(icon: "trash", title: "Delete", destructive: true) {
                     dismiss()
                     onDelete()
                 }
             }
-        default:
-            EmptyView()
         }
     }
 
-    private func songRow(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
-        MenuRow(icon: icon, title: title, subtitle: subtitle, action: action)
+    private func songRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        MenuRow(icon: icon, title: title, color: MenuColor.listen, action: action)
             .disabled(!hasSongs)
             .opacity(hasSongs ? 1 : 0.4)
     }

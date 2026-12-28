@@ -38,7 +38,7 @@ struct SubtitleWithDownloadMark: View {
                     .accessibilityLabel("Downloaded")
             }
             if showsPlays {
-                Text(PlayCountStore.line(text, videoId: videoId, after: trailing, separator: separator))
+                PlaysLine(lead: text, tail: PlayCountStore.tail(videoId: nil, after: trailing, separator: separator), separator: separator)
             } else {
                 Text(text)
             }

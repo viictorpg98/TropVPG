@@ -14,66 +14,56 @@ struct PlaylistMoreSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showEditAlert = false
     @State private var editedName = ""
+    @State private var tint: Color?
+
+    private var headerSubtitle: String {
+        var parts = [NSLocalizedString("Playlist", comment: "")]
+        if let author = playlist.authorName, !author.isEmpty { parts.append(author) }
+        if playlist.songCount > 0 { parts.append(CountText.songs(playlist.songCount)) }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
-        SheetChrome {
-            MenuCard {
-                MenuRow(
-                    icon: "pencil",
-                    title: "Edit",
-                    subtitle: "Edit playlist"
-                ) {
+        SheetChrome(tint: tint) {
+            MenuHeader(
+                thumbnailUrl: playlist.thumbnailUrl,
+                title: playlist.title,
+                subtitle: headerSubtitle
+            )
+
+            HStack(spacing: 8) {
+                MenuTile(icon: "pencil", label: "Edit", color: SonarPalette.amber) {
                     editedName = playlist.title
                     showEditAlert = true
                 }
-                Divider()
-                MenuRow(
-                    icon: "arrow.triangle.2.circlepath",
-                    title: "Sync",
-                    subtitle: "Sync this playlist with YouTube Music"
-                ) {
+                MenuTile(icon: "arrow.triangle.2.circlepath", label: "Sync", color: SonarPalette.pink) {
                     onSync?()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "list.bullet",
-                    title: "Add to Queue",
-                    subtitle: "Add to the end of the queue"
-                ) {
-                    addToQueue()
-                    dismiss()
-                }
-                Divider()
-                MenuRow(
-                    icon: "square.and.arrow.down",
-                    title: "Download",
-                    subtitle: "Download all songs for offline playback"
-                ) {
+                MenuTile(icon: "arrow.down.circle", label: "Download", color: SonarPalette.green) {
                     downloadAll()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "square.and.arrow.up",
-                    title: "Share",
-                    subtitle: "Share this playlist with others"
-                ) {
-                    share()
+                MenuTile(icon: "square.and.arrow.up", label: "Share", color: SonarPalette.blue) { share() }
+            }
+
+            MenuCard("Listen") {
+                MenuRow(icon: "list.bullet", title: "Add to Queue", color: MenuColor.listen) {
+                    addToQueue()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "trash",
-                    title: "Delete",
-                    subtitle: "Remove all downloads",
-                    destructive: true
-                ) {
+            }
+
+            MenuCard {
+                // Solo quita lo descargado; la lista se queda.
+                MenuRow(icon: "trash", title: "Remove Downloads", destructive: true) {
                     deleteAllDownloads()
                     dismiss()
                 }
             }
         }
+        .preferredColorScheme(.dark)
+        .task { tint = await SongTint.color(forThumbnail: playlist.thumbnailUrl) }
         .textPrompt(
             "Rename Playlist",
             isPresented: $showEditAlert,

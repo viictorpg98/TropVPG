@@ -12,14 +12,45 @@ import Foundation
 actor MusicSearch {
     static let shared = MusicSearch()
 
+    private var session = MusicSearch.makeSession()
+    private var lastUsed = Date.distantPast
+    /// Pasado este rato sin buscar se estrena conexion: tras estar fuera de la app o cambiar de red, la abierta puede estar muerta sin que se note.
+    private static let idleLimit: TimeInterval = 20
+
     /// Sin cookies ni nada guardado: el `InnerTubeClient` usa la configuracion normal y podria arrastrar las de la cuenta.
-    private let session: URLSession = {
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 15
         return URLSession(configuration: configuration)
-    }()
+    }
+
+    /// Cambia la conexion si sigue siendo la que fallo o envejecio (otra busqueda puede haberla cambiado ya). Las que esten en marcha acaban.
+    private func renew(replacing old: URLSession) {
+        guard session === old else { return }
+        session = Self.makeSession()
+        old.finishTasksAndInvalidate()
+    }
+
+    /// La peticion con red de seguridad (28-12-2026: dos busquedas colgadas 15 s con el wifi bien mientras lo demas cargaba): si no contesta
+    /// en 6 s (lo normal son decimas), conexion nueva y se repite una vez.
+    private func send(_ original: URLRequest) async throws -> (Data, URLResponse) {
+        if Date().timeIntervalSince(lastUsed) > Self.idleLimit { renew(replacing: session) }
+        lastUsed = Date()
+        let used = session
+        var request = original
+        request.timeoutInterval = 6
+        do {
+            return try await used.data(for: request)
+        } catch let error as URLError where error.code == .timedOut || error.code == .networkConnectionLost {
+            try Task.checkCancellation()
+            renew(replacing: used)
+            PlaybackReport.record("busqueda sin sesion: sin respuesta (\(error.code.rawValue)), conexion nueva y se repite")
+            request.timeoutInterval = 15
+            return try await session.data(for: request)
+        }
+    }
 
     private struct Rejected: Error { let status: Int }
 
@@ -63,7 +94,7 @@ actor MusicSearch {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let started = Date()
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await send(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         DiagLog.request(continuation == nil ? "search sin sesion" : "search sin sesion+continuacion",
                         status: status, ms: Int(Date().timeIntervalSince(started) * 1000), bytes: data.count)

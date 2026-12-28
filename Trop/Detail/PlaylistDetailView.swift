@@ -732,7 +732,11 @@ struct PlaylistDetailView: View {
     /// Builds metadata strings like "50 songs • 3:25:10"
     private func metaStrings(for playlist: PlaylistDetailInfo) -> [String] {
         var parts: [String] = []
-        if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
+        if playlist.songCount > 0 {
+            parts.append(playlist.songCount == 1
+                ? NSLocalizedString("1 song", comment: "")
+                : String(format: NSLocalizedString("%lld songs", comment: ""), playlist.songCount))
+        }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }
         return parts
     }
@@ -790,7 +794,7 @@ struct AddSongToPlaylistView: View {
                                         .fontWeight(.medium)
                                         .lineLimit(1)
                                     if let artist = song.artistName {
-                                        SubtitleWithDownloadMark(videoId: song.id, text: artist, showsPlays: true)
+                                        SubtitleWithDownloadMark(videoId: song.id, text: artist)
                                             .font(.caption)
                                             .foregroundColor(.secondary)
                                             .lineLimit(1)

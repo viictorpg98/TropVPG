@@ -56,6 +56,11 @@ extension ArtistDetailViewModel {
         var isSubscribed = false
         var songs: [SongItem] = []
         var buckets = ArtistCarouselBuckets()
+        var monthlyListenersText: String?
+        var mix: (playlistId: String, videoId: String?)?
+        var songsTitle: String?
+        var songsMoreId: String?
+        var shelves: [ArtistShelf] = []
 
         // --- Header ---
         // Artist pages can use either an immersive header (large background image)
@@ -67,6 +72,9 @@ extension ArtistDetailViewModel {
                 let subscription = extractSubscriptionDetails(from: immersive)
                 isSubscribed = subscription.isSubscribed ?? false
                 subscriberCountText = subscription.subscriberCountText
+                monthlyListenersText = InnerTubeJSON.runsText(immersive["monthlyListenerCount"] as? [String: Any])
+                descriptionText = InnerTubeJSON.runsText(immersive["description"] as? [String: Any])
+                mix = extractMix(from: immersive)
             } else if let responsive = header["musicResponsiveHeaderRenderer"] as? [String: Any] {
                 name = InnerTubeJSON.runsText(responsive["title"] as? [String: Any]) ?? "Unknown Artist"
                 thumbnailUrl = InnerTubeJSON.musicThumbnailURL(responsive)
@@ -100,6 +108,8 @@ extension ArtistDetailViewModel {
                 // musicShelfRenderer typically contains a list of songs
                 if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any],
                    let items = shelf["contents"] as? [[String: Any]] {
+                    songsTitle = InnerTubeJSON.runsText(shelf["title"] as? [String: Any])
+                    songsMoreId = HomePageParser.extractShelfMoreBrowseId(shelf)
                     for itemDict in items {
                         if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
                            let song = SongItem.from(renderer) {
@@ -117,6 +127,15 @@ extension ArtistDetailViewModel {
                         guard let twoRow = itemDict["musicTwoRowItemRenderer"] as? [String: Any] else { continue }
                         classifyCarouselItem(twoRow, shelfTitle: shelfTitle, buckets: &buckets)
                     }
+                    if let shelf = parseShelf(carousel, title: shelfTitle, items: items) {
+                        shelves.append(shelf)
+                    }
+                }
+
+                // Algunas paginas traen la descripcion como una seccion mas.
+                if descriptionText == nil,
+                   let about = sectionDict["musicDescriptionShelfRenderer"] as? [String: Any] {
+                    descriptionText = InnerTubeJSON.runsText(about["description"] as? [String: Any])
                 }
             }
         }
@@ -133,8 +152,48 @@ extension ArtistDetailViewModel {
             singles: buckets.singles,
             videos: buckets.videos,
             playlists: buckets.playlists,
-            relatedArtists: buckets.relatedArtists
+            relatedArtists: buckets.relatedArtists,
+            monthlyListenersText: monthlyListenersText,
+            songsTitle: songsTitle,
+            songsMoreId: songsMoreId,
+            mixPlaylistId: mix?.playlistId,
+            mixVideoId: mix?.videoId,
+            shelves: shelves
         )
+    }
+
+    /// Una seccion tal como la da YouTube: su titulo, sus tarjetas en orden y su "Mas".
+    private static func parseShelf(_ carousel: [String: Any], title: String, items: [[String: Any]]) -> ArtistShelf? {
+        let tiles = items.compactMap { itemDict -> ArtistTile? in
+            let twoRow = itemDict["musicTwoRowItemRenderer"] as? [String: Any]
+            // Los canales de usuario no los reconoce el lector general.
+            let channel = twoRow.flatMap { row -> YTItem? in
+                HomePageParser.extractPageType(row) == "MUSIC_PAGE_TYPE_USER_CHANNEL" ? ArtistItem.from(row).map(YTItem.artist) : nil
+            }
+            guard let item = channel ?? twoRow.flatMap(HomePageParser.parseTwoRowItem) ?? HomePageParser.parseItems(from: [itemDict]).first
+            else { return nil }
+            // Sin podcasts.
+            switch item {
+            case .podcast, .episode: return nil
+            default: break
+            }
+            let subtitle = InnerTubeJSON.runsText(twoRow?["subtitle"] as? [String: Any]) ?? ""
+            let ratio = twoRow?["aspectRatio"] as? String ?? ""
+            return ArtistTile(item: item, subtitle: subtitle, isWide: ratio.contains("16_9"))
+        }
+        guard !tiles.isEmpty else { return nil }
+        let header = (carousel["header"] as? [String: Any])?["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any]
+        let more = header.flatMap(HomePageParser.extractBrowseEndpoint)
+        return ArtistShelf(title: title, tiles: tiles, moreBrowseId: more?.browseId, moreParams: more?.params)
+    }
+
+    /// El boton "Mix" (la radio del artista) de la cabecera.
+    private static func extractMix(from header: [String: Any]) -> (playlistId: String, videoId: String?)? {
+        let button = (header["startRadioButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any]
+        let endpoint = button?["navigationEndpoint"] as? [String: Any]
+        let watch = (endpoint?["watchPlaylistEndpoint"] as? [String: Any]) ?? (endpoint?["watchEndpoint"] as? [String: Any])
+        guard let playlistId = watch?["playlistId"] as? String else { return nil }
+        return (playlistId, watch?["videoId"] as? String)
     }
 
     /// Buckets for one artist page's carousel shelves.
@@ -173,7 +232,9 @@ extension ArtistDetailViewModel {
             }
         default:
             // Music videos expose a watch endpoint instead of a browse page.
+            // Las de "De tu biblioteca" son canciones ("Song • Artista"), no videos.
             if pageType == "MUSIC_PAGE_TYPE_VIDEO" || HomePageParser.hasWatchEndpoint(twoRow),
+               InnerTubeJSON.runsTexts(twoRow["subtitle"] as? [String: Any]).first != "Song",
                let video = SongItem.from(twoRow) {
                 buckets.videos.append(video)
             }
@@ -273,6 +334,10 @@ struct ArtistDetailView: View {
     @State private var scrollOffset: CGFloat = 0
     @State private var linkCopied = false
     @State private var linkResetTask: Task<Void, Never>?
+    @State private var pendingRoute: DetailRoute?
+    @State private var menuSong: SongItem?
+    @State private var loadingMix = false
+    @State private var aboutExpanded = false
 
     private static let barFadeStart: CGFloat = 80
     private static let barFadeDistance: CGFloat = 120
@@ -315,6 +380,12 @@ struct ArtistDetailView: View {
                 await viewModel.load()
             }
             .reloadWhenBackOnline(hasError: viewModel.error != nil) { await viewModel.load() }
+            .detailRouteSheet(item: $pendingRoute)
+            .sheet(isPresented: Binding(get: { menuSong != nil }, set: { if !$0 { menuSong = nil } })) {
+                if let menuSong {
+                    SongMenuSheet(song: menuSong, onNavigate: { pendingRoute = $0 })
+                }
+            }
 
             customTopBar
         }
@@ -414,35 +485,18 @@ struct ArtistDetailView: View {
             header(for: artist)
 
             if !artist.songs.isEmpty {
-                songsSection(songs: artist.songs)
+                songsSection(for: artist)
             }
 
-            if !artist.albums.isEmpty {
-                albumsSection(albums: artist.albums)
-            }
-
-            if !artist.singles.isEmpty {
-                singlesSection(singles: artist.singles)
-            }
-
-            if !artist.videos.isEmpty {
-                videosSection(videos: artist.videos)
-            }
-
-            if !artist.playlists.isEmpty {
-                playlistsSection(playlists: artist.playlists)
-            }
-
-            if !artist.relatedArtists.isEmpty {
-                relatedArtistsSection(artists: artist.relatedArtists)
+            ForEach(Array(artist.shelves.enumerated()), id: \.offset) { _, shelf in
+                shelfSection(shelf)
             }
 
             if let description = artist.descriptionText, !description.isEmpty {
                 aboutSection(description: description)
             }
 
-            if artist.songs.isEmpty && artist.albums.isEmpty && artist.singles.isEmpty
-                && artist.videos.isEmpty && artist.playlists.isEmpty && artist.relatedArtists.isEmpty {
+            if artist.songs.isEmpty && artist.shelves.isEmpty {
                 VStack(spacing: 8) {
                     Spacer().frame(height: 40)
                     Text("No content found")
@@ -494,37 +548,64 @@ struct ArtistDetailView: View {
             )
 
             VStack(alignment: .leading, spacing: 14) {
-                Text(artist.name)
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(artist.name)
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+
+                    if let listeners = artist.monthlyListenersText {
+                        Text(ServerText.localizeSubtitle(listeners))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.88))
+                            .lineLimit(1)
+                    }
+                }
 
                 HStack(spacing: 12) {
                     Button(action: { toggleSubscribe(artist) }, label: {
-                        Text(artist.isSubscribed ? "Subscribed" : "Subscribe")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(artist.isSubscribed ? Color.white : Color.black)
-                            .padding(.horizontal, 20)
-                            .frame(height: 44)
-                            .background(
-                                Capsule()
-                                    .fill(artist.isSubscribed ? Color.clear : Color.white)
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(.white, lineWidth: artist.isSubscribed ? 1.5 : 0)
-                            )
+                        HStack(spacing: 8) {
+                            Text(artist.isSubscribed ? "Subscribed" : "Subscribe")
+                                .font(.subheadline.weight(.bold))
+                            if let count = subscriberCount(artist.subscriberCountText) {
+                                Text(verbatim: count)
+                                    .font(.subheadline)
+                                    .opacity(0.7)
+                            }
+                        }
+                        .foregroundStyle(artist.isSubscribed ? Color.white : Color.black)
+                        .padding(.horizontal, 20)
+                        .frame(height: 44)
+                        .background(
+                            Capsule()
+                                .fill(artist.isSubscribed ? Color.clear : Color.white)
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(.white, lineWidth: artist.isSubscribed ? 1.5 : 0)
+                        )
                     })
                     .buttonStyle(PressableButtonStyle())
 
                     Spacer(minLength: 0)
 
-                    if let subText = artist.subscriberCountText, !subText.isEmpty {
-                        Text(subscriberLabel(for: subText))
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.88))
-                            .lineLimit(1)
+                    if let mix = artist.mixPlaylistId {
+                        Button(action: { playMix(mix, videoId: artist.mixVideoId) }, label: {
+                            Group {
+                                if loadingMix {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.title3.weight(.bold))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .frame(width: 52, height: 52)
+                            .background(Circle().fill(.white.opacity(0.18)))
+                        })
+                        .buttonStyle(PressableButtonStyle())
+                        .accessibilityLabel("Mix")
                     }
 
                     Button(action: { shufflePlay(artist) }, label: {
@@ -543,202 +624,96 @@ struct ArtistDetailView: View {
         }
     }
 
-    private func subscriberLabel(for count: String) -> String {
-        if count.localizedCaseInsensitiveContains("subscriber") {
-            return count
-        }
-        return String(format: NSLocalizedString("%@ subscribers", comment: "Artist subscribers count"), count)
+    /// Solo la cifra ("94,4 K"): la palabra ya la dice el boton.
+    private func subscriberCount(_ text: String?) -> String? {
+        guard let first = text?.split(separator: " ").first else { return nil }
+        return ServerText.localizeSubtitle(String(first))
     }
 
     @ViewBuilder
     private func aboutSection(description: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(LocalizedStringKey("About"))
-                .font(.title3)
+                .font(.title2)
                 .fontWeight(.bold)
-                .padding(.horizontal, 16)
 
             Text(description)
-                .font(.body)
-                .foregroundColor(.primary)
-                .lineLimit(5)
-                .padding(.horizontal, 16)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .lineLimit(aboutExpanded ? nil : 4)
+
+            Button(action: { aboutExpanded.toggle() }, label: {
+                Text(aboutExpanded ? LocalizedStringKey("Show less") : LocalizedStringKey("More"))
+                    .font(.subheadline.weight(.semibold))
+            })
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
     }
 
-    @ViewBuilder
-    private func songsSection(songs: [SongItem]) -> some View {
-        LazyVStack(alignment: .leading, spacing: 4) {
-            Text(LocalizedStringKey("Songs"))
+    private func sectionHeader(_ title: String, more: DetailRoute?, moreLabel: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(verbatim: ServerText.localizeSectionTitle(title))
                 .font(.title2)
                 .fontWeight(.bold)
+            Spacer(minLength: 8)
+            if let more {
+                NavigationLink(value: more) {
+                    Text(moreLabel)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .overlay(Capsule().stroke(Color.secondary.opacity(0.4), lineWidth: 1))
+                        .foregroundStyle(.primary)
+                }
+                .buttonStyle(PressableButtonStyle())
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private func songsSection(for artist: ArtistDetailInfo) -> some View {
+        let title = artist.songsTitle ?? "Top songs"
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeader(
+                title,
+                more: artist.songsMoreId.map { moreRoute(browseId: $0, params: nil, title: title) },
+                moreLabel: "Show all"
+            )
+            .padding(.top, 20)
+            .padding(.bottom, 4)
+
+            ForEach(Array(artist.songs.enumerated()), id: \.offset) { _, song in
+                SongRowView(
+                    song: song,
+                    artSize: 48,
+                    onTap: { playSong(song) },
+                    onNavigate: { pendingRoute = $0 },
+                    detailed: true,
+                    spellsPlays: true
+                )
                 .padding(.horizontal, 16)
-                .padding(.top, 20)
-
-            ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
-                                Button(action: { playSong(song) }, label: {
-                    HStack(spacing: 12) {
-                        AsyncImageView(url: AudioCounterpartStore.shared.thumbnailURL(for: song))
-                            .frame(width: 40, height: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(song.title)
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-
-                            SubtitleWithDownloadMark(
-                                videoId: song.videoId,
-                                text: song.artists.map(\.name).joined(separator: ", "),
-                                showsPlays: true
-                            )
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer()
-
-                        Text(song.duration.formattedDuration)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                })
-                .buttonStyle(PressableButtonStyle())
-
-                if index < songs.count - 1 {
-                    Divider()
-                        .padding(.leading, 72)
-                }
             }
         }
     }
 
     @ViewBuilder
-    private func albumsSection(albums: [AlbumItem]) -> some View {
-        carouselSection(title: "Albums") {
-            ForEach(albums.indices, id: \.self) { i in
-                let album = albums[i]
-                NavigationLink(value: DetailRoute.album(browseId: album.browseId)) {
-                    MediaGridCell(
-                        thumbnailUrl: album.thumbnailUrl,
-                        title: album.title,
-                        subtitle: album.artists.map(\.name).joined(separator: ", "),
-                        size: 156
-                    )
-                }
-                .buttonStyle(PressableButtonStyle())
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func singlesSection(singles: [AlbumItem]) -> some View {
-        carouselSection(title: "Singles & EPs") {
-            ForEach(singles.indices, id: \.self) { i in
-                let single = singles[i]
-                NavigationLink(value: DetailRoute.album(browseId: single.browseId)) {
-                    MediaGridCell(
-                        thumbnailUrl: single.thumbnailUrl,
-                        title: single.title,
-                        subtitle: single.artists.map(\.name).joined(separator: ", "),
-                        size: 156
-                    )
-                }
-                .buttonStyle(PressableButtonStyle())
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func videosSection(videos: [SongItem]) -> some View {
-        carouselSection(title: "Videos") {
-            ForEach(videos.indices, id: \.self) { i in
-                let video = videos[i]
-                Button(action: { playVideo(video) }, label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        AsyncImageView(url: video.thumbnailUrl, keepsVideoFrame: true)
-                            .frame(width: 200, height: 112)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text(video.title)
-                            .font(.caption)
-                            .fontWeight(.medium)
-                            .foregroundColor(.primary)
-                            .lineLimit(2)
-                            .frame(width: 200, alignment: .leading)
-                        if !video.duration.formattedDuration.isEmpty {
-                            Text(video.duration.formattedDuration)
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                })
-                .buttonStyle(PressableButtonStyle())
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func playlistsSection(playlists: [PlaylistItem]) -> some View {
-        carouselSection(title: "Playlists") {
-            ForEach(playlists.indices, id: \.self) { i in
-                let playlist = playlists[i]
-                NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id)) {
-                    MediaGridCell(
-                        thumbnailUrl: playlist.thumbnailUrl,
-                        title: playlist.title,
-                        subtitle: playlistSubtitle(playlist.author),
-                        size: 156
-                    )
-                }
-                .buttonStyle(PressableButtonStyle())
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func relatedArtistsSection(artists: [ArtistItem]) -> some View {
-        carouselSection(title: "Fans Also Like", spacing: 16) {
-            ForEach(artists.indices, id: \.self) { i in
-                let related = artists[i]
-                NavigationLink(value: DetailRoute.artist(browseId: related.browseId)) {
-                    VStack(spacing: 8) {
-                        AsyncImageView(url: related.thumbnailUrl)
-                            .frame(width: 120, height: 120)
-                            .clipShape(Circle())
-                        Text(related.name)
-                            .lineLimit(1)
-                            .font(.callout)
-                    }
-                    .frame(width: 120)
-                }
-                .buttonStyle(PressableButtonStyle())
-            }
-        }
-    }
-
-    /// Shared shell for the artist page's horizontal carousels.
-    @ViewBuilder
-    private func carouselSection<Content: View>(
-        title: String,
-        spacing: CGFloat = 12,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
+    private func shelfSection(_ shelf: ArtistShelf) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(title))
-                .font(.title2)
-                .fontWeight(.bold)
-                .padding(.horizontal, 16)
-                .padding(.top, 24)
+            sectionHeader(
+                shelf.title,
+                more: shelf.moreBrowseId.map { moreRoute(browseId: $0, params: shelf.moreParams, title: shelf.title) },
+                moreLabel: "More"
+            )
+            .padding(.top, 24)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: spacing) {
-                    content()
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(shelf.tiles.enumerated()), id: \.offset) { _, tile in
+                        tileView(tile, in: shelf)
+                    }
                 }
                 .padding(.horizontal, 16)
             }
@@ -746,7 +721,81 @@ struct ArtistDetailView: View {
         .padding(.bottom, 8)
     }
 
+    @ViewBuilder
+    private func tileView(_ tile: ArtistTile, in shelf: ArtistShelf) -> some View {
+        switch tile.item {
+        case .song(let song):
+            Button(action: { play(song, in: shelf) }, label: {
+                tileContent(tile, width: tile.isWide ? 220 : 156, height: tile.isWide ? 124 : 156, explicit: song.isExplicit)
+            })
+            .buttonStyle(PressableButtonStyle())
+            .songContextMenu(song) { menuSong = song }
+        case .album(let album):
+            NavigationLink(value: DetailRoute.album(browseId: album.browseId)) {
+                tileContent(tile, width: 156, height: 156, explicit: album.isExplicit)
+            }
+            .buttonStyle(PressableButtonStyle())
+        case .playlist(let playlist):
+            NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id)) {
+                tileContent(tile, width: 156, height: 156, explicit: false)
+            }
+            .buttonStyle(PressableButtonStyle())
+        case .artist(let related):
+            NavigationLink(value: DetailRoute.artist(browseId: related.browseId)) {
+                VStack(spacing: 6) {
+                    AsyncImageView(url: related.thumbnailUrl)
+                        .frame(width: 130, height: 130)
+                        .clipShape(Circle())
+                    Text(related.name)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(verbatim: ServerText.localizeSubtitle(tile.subtitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+                .frame(width: 130)
+            }
+            .buttonStyle(PressableButtonStyle())
+        default:
+            EmptyView()
+        }
+    }
+
+    private func tileContent(_ tile: ArtistTile, width: CGFloat, height: CGFloat, explicit: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // En los videos, su fotograma (no la caratula del audio).
+            AsyncImageView(url: tile.isWide ? tile.item.thumbnailUrl : AudioCounterpartStore.shared.thumbnailURL(for: tile.item), keepsVideoFrame: tile.isWide)
+                .frame(width: width, height: height)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.bottom, 2)
+            Text(tile.item.title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            HStack(spacing: 4) {
+                if explicit {
+                    ExplicitBadge()
+                }
+                Text(verbatim: ServerText.localizeSubtitle(tile.subtitle))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
     // MARK: - Actions
+
+    private func moreRoute(browseId: String, params: String?, title: String) -> DetailRoute {
+        if browseId.hasPrefix("VL") { return .playlist(playlistId: browseId) }
+        if browseId.hasPrefix("MPRE") { return .album(browseId: browseId) }
+        return .browseList(browseId: browseId, params: params, title: ServerText.localizeSectionTitle(title))
+    }
 
     private func shufflePlay(_ artist: ArtistDetailInfo) {
         PlaybackQueue.playShuffled(artist.songs, log: Log.artistDetail, context: "Shuffle playback")
@@ -757,17 +806,24 @@ struct ArtistDetailView: View {
         PlaybackQueue.play(song, in: artist.songs, log: Log.artistDetail, context: "Playback")
     }
 
-    private func playVideo(_ video: SongItem) {
-        guard let artist = viewModel.artist else { return }
-        PlaybackQueue.play(video, in: artist.videos, log: Log.artistDetail, context: "Video playback")
+    private func play(_ song: SongItem, in shelf: ArtistShelf) {
+        let songs = shelf.tiles.compactMap { tile -> SongItem? in
+            if case .song(let item) = tile.item { return item }
+            return nil
+        }
+        PlaybackQueue.play(song, in: songs, log: Log.artistDetail, context: "Video playback")
     }
 
-    /// The tile subtitle's first run is the generic "Playlist" type label —
-    /// redundant under the Playlists header, so only show a real author.
-    private func playlistSubtitle(_ author: String?) -> String? {
-        guard let author, !author.isEmpty,
-              author.localizedCaseInsensitiveCompare("playlist") != .orderedSame else { return nil }
-        return author
+    /// El boton "Mix" de YouTube: la mezcla que genera con este artista.
+    private func playMix(_ playlistId: String, videoId: String?) {
+        guard !loadingMix else { return }
+        loadingMix = true
+        Task { @MainActor in
+            defer { loadingMix = false }
+            let songs = (try? await PersonalizationService.shared.fetchMix(playlistId: playlistId, videoId: videoId)) ?? []
+            if songs.isEmpty { PlaybackReport.record("mix del artista \(browseId): sin canciones (\(playlistId))") }
+            PlaybackQueue.play(songs, log: Log.artistDetail, context: "Artist mix")
+        }
     }
 
     private func toggleSubscribe(_ artist: ArtistDetailInfo) {
@@ -790,21 +846,9 @@ struct ArtistDetailView: View {
             }
 
             await MainActor.run {
-                if let current = viewModel.artist {
-                    viewModel.artist = ArtistDetailInfo(
-                        name: current.name,
-                        thumbnailUrl: current.thumbnailUrl,
-                        subscriberCountText: current.subscriberCountText,
-                        descriptionText: current.descriptionText,
-                        isSubscribed: !current.isSubscribed,
-                        browseId: current.browseId,
-                        songs: current.songs,
-                        albums: current.albums,
-                        singles: current.singles,
-                        videos: current.videos,
-                        playlists: current.playlists,
-                        relatedArtists: current.relatedArtists
-                    )
+                if var current = viewModel.artist {
+                    current.isSubscribed.toggle()
+                    viewModel.artist = current
                 }
             }
         }

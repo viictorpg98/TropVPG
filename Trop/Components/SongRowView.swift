@@ -37,6 +37,8 @@ struct SongRowView: View {
     var onNavigate: ((DetailRoute) -> Void)?
     /// Fila ancha: letra mayor y marca de explicita.
     var detailed: Bool = false
+    /// "412 M reproducciones" sin duracion, como en la pagina de un artista.
+    var spellsPlays: Bool = false
 
     @State private var durations = DurationResolver()
     @State private var showSongMenu = false
@@ -64,8 +66,10 @@ struct SongRowView: View {
         artRadius: CGFloat = DesignTokens.thumbRadius,
         onTap: @escaping () -> Void,
         onNavigate: ((DetailRoute) -> Void)? = nil,
-        detailed: Bool = false
+        detailed: Bool = false,
+        spellsPlays: Bool = false
     ) {
+        self.spellsPlays = spellsPlays
         self.song = song
         self.artSize = artSize
         self.artRadius = artRadius
@@ -75,10 +79,12 @@ struct SongRowView: View {
         _downloadState = State(initialValue: DownloadManager.shared.state(for: song.videoId))
     }
 
-    /// Artista, reproducciones (si se saben) y duracion.
-    private var subtitleText: AttributedString {
+    /// Reproducciones (si se saben) y duracion, detras del artista.
+    private var subtitleTail: AttributedString {
+        if spellsPlays { return PlayCountStore.spelled(videoId: song.videoId, known: song.viewCount) }
         let duration = durations.effectiveDuration(known: song.duration, videoId: song.videoId)
-        return PlayCountStore.line(song.artistNamesDisplay, videoId: song.videoId, known: song.viewCount, after: duration.formattedDuration)
+        // La cifra, solo si la traia esta fila de YouTube.
+        return PlayCountStore.tail(videoId: nil, known: song.viewCount, after: duration.formattedDuration)
     }
 
     var body: some View {
@@ -98,7 +104,7 @@ struct SongRowView: View {
                     if case .completed = downloadState {
                         DownloadedBadge()
                     }
-                    if detailed, song.isExplicit {
+                    if song.isExplicit {
                         ExplicitBadge()
                     }
                     if HiddenArtists.shared.isHidden(song) {
@@ -106,10 +112,9 @@ struct SongRowView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Text(subtitleText)
+                    PlaysLine(lead: song.artistNamesDisplay, tail: subtitleTail)
                         .font(detailed ? Font.subheadline : Font.caption)
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
                 }
             }
 

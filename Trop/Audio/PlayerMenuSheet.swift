@@ -15,7 +15,6 @@ struct PlayerMenuSheet: View {
     var onCollapseRequest: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.settingsStore) private var settings
 
     enum Destination: Hashable {
         case equalizer
@@ -42,88 +41,15 @@ struct PlayerMenuSheet: View {
     var body: some View {
         SheetChrome(tint: tint) {
             Group {
-                headerRow
+                MenuHeader(
+                    thumbnailUrl: AudioCounterpartStore.shared.thumbnailURL(for: song),
+                    title: song.title,
+                    subtitle: headerSubtitle
+                )
                 quickActions
-                MenuCard {
-                    MenuRow(icon: "dot.radiowaves.left.and.right", title: "Start Radio") { startRadio() }
-                    if RadioSettings.isConfigured {
-                        Divider()
-                        MenuRow(
-                            icon: "radio",
-                            title: "Sónar FM from This Song",
-                            subtitle: "The hosts join in, starting with this song"
-                        ) {
-                            dismiss()
-                            Task { await RadioSession.shared.begin(from: song) }
-                        }
-                    }
-                    Divider()
-                    viewArtistRow
-                    if !song.artists.isEmpty {
-                        Divider()
-                        MenuRow(icon: "eye.slash", title: "Hide Artist") { showHideDialog = true }
-                    }
-                    Divider()
-                    MenuRow(
-                        icon: sleepMarked ? "moon.zzz.fill" : "moon.zzz",
-                        title: sleepMarked ? "Not for Sleeping" : "It's for Sleeping",
-                        subtitle: sleepMarked ? "Can show up in For You and widgets again" : "Kept out of For You, widgets and radio"
-                    ) {
-                        if sleepMarked { SleepFilter.shared.unmark(song.videoId) } else { SleepFilter.shared.mark(song) }
-                        sleepMarked.toggle()
-                    }
-                    if sleepSession.isActive {
-                        Divider()
-                        MenuRow(icon: "moon.stars.fill", title: "End Sleep Session", subtitle: "What plays is marked for sleeping") {
-                            sleepSession.endAndClearPlayer(from: "menu de la cancion")
-                            dismiss()
-                        }
-                    }
-                    if RadioSession.shared.isActive {
-                        Divider()
-                        MenuRow(
-                            icon: "hand.thumbsdown",
-                            title: "Not on the Radio",
-                            subtitle: "Skip it and never play it on the radio again"
-                        ) {
-                            RadioSession.shared.notThisOne(song)
-                            dismiss()
-                        }
-                    }
-                    if let albumId = song.firstAlbumBrowseId {
-                        Divider()
-                        MenuRow(icon: "record.circle", title: "View Album", subtitle: song.album) {
-                            navigate(.album(browseId: albumId))
-                        }
-                    }
-                    Divider()
-                    NavigationLink(value: Destination.similar) {
-                        MenuRowLabel(
-                            icon: "dot.radiowaves.left.and.right",
-                            title: "Similar to this song",
-                            subtitle: String(format: NSLocalizedString("More like “%@”", comment: "Similar songs subtitle"), song.title)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    Divider()
-                    NavigationLink(value: Destination.equalizer) {
-                        MenuRowLabel(icon: "slider.horizontal.3", title: "Equalizer")
-                    }
-                    .buttonStyle(.plain)
-                    Divider()
-                    pinRow
-                    Divider()
-                    NavigationLink(value: Destination.details) {
-                        MenuRowLabel(icon: "info.circle", title: "Details", subtitle: "Metadata & stream information")
-                    }
-                    .buttonStyle(.plain)
-                    Divider()
-                    MenuRow(
-                        icon: "slider.horizontal.3",
-                        title: "Customize Radio",
-                        subtitle: "Style, size & explicit filter"
-                    ) { showRadioOptions = true }
-                }
+                listenCard
+                goToCard
+                adjustCard
             }
             .navigationDestination(for: Destination.self) { dest in
                 switch dest {
@@ -186,30 +112,6 @@ struct PlayerMenuSheet: View {
 
     // MARK: - Cabecera y acciones rapidas
 
-    private var headerRow: some View {
-        HStack(spacing: 14) {
-            AsyncImageView(url: AudioCounterpartStore.shared.thumbnailURL(for: song))
-                .frame(width: 60, height: 60)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 3) {
-                MarqueeText(
-                    text: song.title,
-                    font: .headline,
-                    frameHeight: 24,
-                    textColor: .primary
-                )
-                Text(headerSubtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.bottom, 4)
-    }
-
     private var headerSubtitle: String {
         guard song.duration > 0 else { return song.artistNamesDisplay }
         let time = DurationFormat.playbackTime(TimeInterval(song.duration))
@@ -219,90 +121,97 @@ struct PlayerMenuSheet: View {
     private var quickActions: some View {
         let liked = likeStore.isLiked(videoId: song.videoId)
         let state = downloadManager.state(for: song.videoId)
-        return HStack(spacing: 6) {
-            quickAction(icon: liked ? "heart.fill" : "heart", label: liked ? "Unlike" : "Like", isOn: liked) {
+        return HStack(spacing: 8) {
+            MenuTile(icon: liked ? "heart.fill" : "heart", label: "Like", color: SonarPalette.pink, isOn: liked) {
                 Task { await likeStore.toggle(song: song) }
             }
 
             switch state {
             case .completed:
-                quickAction(icon: "checkmark.circle.fill", label: "Downloaded", isOn: true) {
+                MenuTile(icon: "checkmark.circle.fill", label: "Downloaded", color: SonarPalette.green, isOn: true) {
                     showRemoveDownload = true
                 }
             case .downloading:
-                quickAction(icon: "arrow.down.circle", label: "Downloading…") {}
+                MenuTile(icon: "arrow.down.circle", label: "Downloading…", color: SonarPalette.green) {}
             case .notStarted, .failed:
-                quickAction(icon: "arrow.down.circle", label: "Download") {
+                MenuTile(icon: "arrow.down.circle", label: "Download", color: SonarPalette.green) {
                     Task { await downloadManager.download(song: song) }
                 }
             }
 
-            quickAction(icon: "music.note.list", label: "Playlist") { showPlaylistPicker = true }
-            quickAction(icon: "square.and.arrow.up", label: "Share") { showShareDialog = true }
+            MenuTile(icon: "text.badge.plus", label: "Add to list", color: SonarPalette.purple) { showPlaylistPicker = true }
+            MenuTile(icon: "square.and.arrow.up", label: "Share", color: SonarPalette.blue) { showShareDialog = true }
         }
-        .padding(.bottom, 6)
     }
 
-    private func quickAction(icon: String, label: String, isOn: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(isOn ? settings.accentOnColor : Color.white)
-                    .frame(width: 48, height: 48)
-                    .background(Circle().fill(isOn ? settings.accentColor : Color.white.opacity(0.12)))
-                Text(LocalizedStringKey(label))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+    // MARK: - Grupos
 
-    // MARK: - Library Rows
-
-    private var viewArtistRow: some View {
-        Button {
-            handleViewArtist()
-        } label: {
-            HStack(spacing: 14) {
-                if isResolvingArtist {
-                    ProgressView()
-                        .frame(width: 26)
-                } else {
-                    Image(systemName: "music.mic")
-                        .font(.system(size: 18))
-                        .foregroundStyle(settings.accentColor)
-                        .frame(width: 26)
+    private var listenCard: some View {
+        MenuCard("Listen") {
+            MenuRadioRow(start: { startRadio() }, customize: { showRadioOptions = true })
+            if RadioSettings.isConfigured {
+                MenuRow(icon: "radio", title: "Sónar FM from This Song", color: MenuColor.listen) {
+                    dismiss()
+                    Task { await RadioSession.shared.begin(from: song) }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("View Artist")
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    Text(song.artistNamesDisplay)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(song.artists.isEmpty || isResolvingArtist)
     }
 
-    private var pinRow: some View {
-        MenuRow(
-            icon: pin.isPinned ? "pin.fill" : "pin",
-            title: pin.isPinned ? "Unpin from Quick Picks" : "Pin to Quick Picks"
-        ) {
-            Task { await pin.toggle(song: song) }
+    private var goToCard: some View {
+        MenuCard("Go to") {
+            MenuRow(icon: "music.mic", title: "Artist", color: MenuColor.goTo, busy: isResolvingArtist) { handleViewArtist() }
+                .disabled(song.artists.isEmpty || isResolvingArtist)
+            if let albumId = song.firstAlbumBrowseId {
+                MenuRow(icon: "record.circle", title: "Album", color: MenuColor.goTo) {
+                    navigate(.album(browseId: albumId))
+                }
+            }
+            NavigationLink(value: Destination.similar) {
+                MenuRowLabel(icon: "sparkles", title: "Similar songs", color: MenuColor.goTo)
+            }
+            .buttonStyle(.plain)
+            NavigationLink(value: Destination.details) {
+                MenuRowLabel(icon: "info.circle", title: "Details", color: MenuColor.goTo)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var adjustCard: some View {
+        MenuCard("Adjust") {
+            MenuRow(
+                icon: sleepMarked ? "moon.zzz.fill" : "moon.zzz",
+                title: sleepMarked ? "Not for Sleeping" : "It's for Sleeping",
+                color: MenuColor.adjust
+            ) {
+                if sleepMarked { SleepFilter.shared.unmark(song.videoId) } else { SleepFilter.shared.mark(song) }
+                sleepMarked.toggle()
+            }
+            if sleepSession.isActive {
+                MenuRow(icon: "moon.stars.fill", title: "End Sleep Session", color: MenuColor.adjust) {
+                    sleepSession.endAndClearPlayer(from: "menu de la cancion")
+                    dismiss()
+                }
+            }
+            if RadioSession.shared.isActive {
+                MenuRow(icon: "hand.thumbsdown", title: "Not on the Radio", color: MenuColor.danger) {
+                    RadioSession.shared.notThisOne(song)
+                    dismiss()
+                }
+            }
+            NavigationLink(value: Destination.equalizer) {
+                MenuRowLabel(icon: "slider.vertical.3", title: "Equalizer", color: MenuColor.adjust)
+            }
+            .buttonStyle(.plain)
+            MenuRow(
+                icon: pin.isPinned ? "pin.fill" : "pin",
+                title: pin.isPinned ? "Unpin from Home" : "Pin to Home",
+                color: MenuColor.adjust
+            ) { Task { await pin.toggle(song: song) } }
+            if !song.artists.isEmpty {
+                MenuRow(icon: "eye.slash", title: "Hide Artist", color: MenuColor.danger) { showHideDialog = true }
+            }
         }
     }
 

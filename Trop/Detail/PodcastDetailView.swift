@@ -650,49 +650,29 @@ struct PodcastMoreSheet: View {
 
     var body: some View {
         SheetChrome {
-            MenuCard {
-                MenuRow(
+            HStack(spacing: 8) {
+                MenuTile(
                     icon: isSubscribed ? "checkmark.circle.fill" : "plus.circle",
-                    title: isSubscribed ? "Subscribed" : "Subscribe",
-                    subtitle: isSubscribed ? "Unsubscribe from this podcast" : "Get new episodes in your library"
+                    label: isSubscribed ? "Subscribed" : "Subscribe",
+                    color: SonarPalette.pink,
+                    isOn: isSubscribed
                 ) {
                     onToggleSubscribe?()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "play.fill",
-                    title: "Play All",
-                    subtitle: "Play episodes from the top"
-                ) {
-                    onPlayAll?()
-                    dismiss()
-                }
-                Divider()
-                MenuRow(
-                    icon: "list.bullet",
-                    title: "Add to Queue",
-                    subtitle: "Add to the end of the queue"
-                ) {
-                    addToQueue()
-                    dismiss()
-                }
-                Divider()
-                MenuRow(
-                    icon: "square.and.arrow.down",
-                    title: "Download",
-                    subtitle: "Download episodes for offline playback"
-                ) {
+                MenuTile(icon: "arrow.down.circle", label: "Download", color: SonarPalette.green) {
                     downloadAll()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "square.and.arrow.up",
-                    title: "Share",
-                    subtitle: "Share this podcast with others"
-                ) {
-                    share()
+                MenuTile(icon: "square.and.arrow.up", label: "Share", color: SonarPalette.blue) { share() }
+            }
+            MenuCard("Listen") {
+                MenuRow(icon: "play.fill", title: "Play All", color: MenuColor.listen) {
+                    onPlayAll?()
+                    dismiss()
+                }
+                MenuRow(icon: "list.bullet", title: "Add to Queue", color: MenuColor.listen) {
+                    addToQueue()
                     dismiss()
                 }
             }

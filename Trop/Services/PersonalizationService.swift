@@ -369,6 +369,15 @@ actor PersonalizationService {
         return (songs, min(raw.currentIndex, songs.count - 1), raw.chips)
     }
 
+    /// Las canciones de una mezcla de YouTube (el boton "Mix" de un artista): se piden como las radios, por `next`.
+    func fetchMix(playlistId: String, videoId: String?) async throws -> [SongItem] {
+        let json = try await YouTubeRead.next(videoId: videoId, playlistId: playlistId)
+        let panel = try extractPlaylistPanel(from: json)
+        return panel.contents
+            .compactMap { panelEntry($0, seedId: videoId ?? "")?.song }
+            .filter { !HiddenArtists.shared.isHidden($0) }
+    }
+
     private struct PlaylistPanel {
         let contents: [[String: Any]]
         let chips: [QueueChip]
@@ -473,7 +482,7 @@ actor PersonalizationService {
         let duration = DurationFormat.parseRendererDuration(renderer)
         return SongItem(
             videoId: vid, title: title, artists: artists, duration: duration,
-            thumbnailUrl: thumbnail, isExplicit: false, musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
+            thumbnailUrl: thumbnail, isExplicit: hasExplicitBadge(renderer), musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
     }
 

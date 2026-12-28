@@ -128,6 +128,13 @@ extension AlbumDetailViewModel {
                 }
             }
 
+            // En los discos el año va en el primer subtitulo ("Album • 2026").
+            if year == nil {
+                year = InnerTubeJSON.runsTexts(responsiveHeader["subtitle"] as? [String: Any])
+                    .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                    .first { $0 > 1900 && $0 < 2100 }
+            }
+
             thumbnailUrl = InnerTubeJSON.musicThumbnailURL(responsiveHeader)
         }
 
@@ -364,7 +371,8 @@ struct AlbumDetailView: View {
                 AlbumMoreSheet(
                     album: album,
                     isSaved: viewModel.isSaved,
-                    onToggleSave: { Task { await viewModel.toggleSave() } }
+                    onToggleSave: { Task { await viewModel.toggleSave() } },
+                    onNavigate: { pendingRoute = $0 }
                 )
             }
         }
@@ -408,7 +416,11 @@ struct AlbumDetailView: View {
     private func metaStrings(for album: AlbumDetailInfo) -> [String] {
         var parts: [String] = []
         if let year = album.year { parts.append("\(year)") }
-        if album.songCount > 0 { parts.append("\(album.songCount) song\(album.songCount != 1 ? "s" : "")") }
+        if album.songCount > 0 {
+            parts.append(album.songCount == 1
+                ? NSLocalizedString("1 song", comment: "")
+                : String(format: NSLocalizedString("%lld songs", comment: ""), album.songCount))
+        }
         if album.duration > 0 { parts.append(album.duration.formattedDuration) }
         return parts
     }
@@ -416,55 +428,98 @@ struct AlbumDetailView: View {
 
 // MARK: - Album More Sheet
 
-/// Overflow menu matching PlaylistMoreSheet, with Save to Library as the
-/// first row (mirrors album.bookmarked_at).
+/// El menu del boton "..." de un album.
 struct AlbumMoreSheet: View {
     let album: AlbumDetailInfo
     let isSaved: Bool
     var onToggleSave: (() -> Void)?
+    var onNavigate: ((DetailRoute) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @State private var tint: Color?
+    @State private var showArtistPicker = false
+
+    private var linkedArtists: [YTArtist] {
+        album.artists.filter { $0.id != nil && !$0.name.isEmpty }
+    }
+
+    private var headerSubtitle: String {
+        var parts = [NSLocalizedString("Album", comment: "")]
+        let names = album.artists.map(\.name).joined(separator: ", ")
+        if !names.isEmpty { parts.append(names) }
+        if let year = album.year { parts.append("\(year)") }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
-        SheetChrome {
-            MenuCard {
-                MenuRow(
+        SheetChrome(tint: tint) {
+            MenuHeader(thumbnailUrl: album.thumbnailUrl, title: album.title, subtitle: headerSubtitle)
+
+            HStack(spacing: 8) {
+                MenuTile(
                     icon: isSaved ? "bookmark.fill" : "bookmark",
-                    title: isSaved ? "Saved" : "Save to Library",
-                    subtitle: isSaved ? "Remove from your library" : "Add to your library"
+                    label: isSaved ? "Saved" : "Save",
+                    color: SonarPalette.pink,
+                    isOn: isSaved
                 ) {
                     onToggleSave?()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "list.bullet",
-                    title: "Add to Queue",
-                    subtitle: "Add to the end of the queue"
-                ) {
-                    addToQueue()
-                    dismiss()
-                }
-                Divider()
-                MenuRow(
-                    icon: "square.and.arrow.down",
-                    title: "Download",
-                    subtitle: "Download all songs for offline playback"
-                ) {
+                MenuTile(icon: "arrow.down.circle", label: "Download", color: SonarPalette.green, enabled: !album.songs.isEmpty) {
                     downloadAll()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "square.and.arrow.up",
-                    title: "Share",
-                    subtitle: "Share this album with others"
-                ) {
-                    share()
+                MenuTile(icon: "shuffle", label: "Shuffle", color: SonarPalette.purple, enabled: !album.songs.isEmpty) {
+                    PlaybackQueue.playShuffled(album.songs, log: Log.albumDetail, context: "Album menu shuffle")
+                    dismiss()
+                }
+                MenuTile(icon: "square.and.arrow.up", label: "Share", color: SonarPalette.blue) { share() }
+            }
+
+            MenuCard("Listen") {
+                MenuRow(icon: "text.insert", title: "Play Next", color: MenuColor.listen) {
+                    playNext()
+                    dismiss()
+                }
+                MenuRow(icon: "list.bullet", title: "Add to Queue", color: MenuColor.listen) {
+                    addToQueue()
                     dismiss()
                 }
             }
+
+            if !linkedArtists.isEmpty {
+                MenuCard("Go to") {
+                    MenuRow(icon: "music.mic", title: "Artist", color: MenuColor.goTo) {
+                        if linkedArtists.count > 1 {
+                            showArtistPicker = true
+                        } else {
+                            open(linkedArtists.first)
+                        }
+                    }
+                }
+            }
         }
+        .preferredColorScheme(.dark)
+        .confirmationDialog("View Artist", isPresented: $showArtistPicker, titleVisibility: .visible) {
+            ForEach(linkedArtists, id: \.self) { artist in
+                Button(artist.name) { open(artist) }
+            }
+        }
+        .task { tint = await SongTint.color(forThumbnail: album.thumbnailUrl) }
+    }
+
+    private func open(_ artist: YTArtist?) {
+        guard let id = artist?.id else { return }
+        dismiss()
+        onNavigate?(.artist(browseId: id))
+    }
+
+    private func playNext() {
+        let np = NowPlaying.shared
+        let insertIndex = min(np.queueIndex + 1, np.queueSongs.count)
+        np.queueSongs.insert(contentsOf: album.songs, at: insertIndex)
+        np.repairQueueIndex()
+        np.persistQueueState()
     }
 
     private func addToQueue() {

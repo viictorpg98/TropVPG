@@ -15,22 +15,14 @@ struct DownloadsMoreSheet: View {
 
     var body: some View {
         SheetChrome {
-            MenuCard {
-                MenuRow(
-                    icon: "list.bullet",
-                    title: "Add to Queue",
-                    subtitle: "Add to the end of the queue"
-                ) {
+            MenuCard("Listen") {
+                MenuRow(icon: "list.bullet", title: "Add to Queue", color: MenuColor.listen) {
                     addToQueue()
                     dismiss()
                 }
-                Divider()
-                MenuRow(
-                    icon: "trash",
-                    title: "Remove All Downloads",
-                    subtitle: "Delete all offline tracks",
-                    destructive: true
-                ) {
+            }
+            MenuCard {
+                MenuRow(icon: "trash", title: "Remove All Downloads", destructive: true) {
                     showClearConfirmation = true
                 }
             }

@@ -33,18 +33,27 @@ struct YouTubeGridItemView: View {
     private var subtitleText: String {
         switch item {
         case .playlist(let p):
-            guard PlaylistDetailViewModel.isAutoMix(p.id), let artists = p.author, !artists.isEmpty else { return "" }
-            return ServerText.localizeArtistList(artists)
+            if PlaylistDetailViewModel.isAutoMix(p.id), let artists = p.author, !artists.isEmpty {
+                return ServerText.localizeArtistList(artists)
+            }
+            return p.subtitle.map(ServerText.localizeSubtitle) ?? ""
         case .song(let s):
             return s.subtitleLine(duration: durations.effectiveDuration(known: s.duration, videoId: videoId))
         case .episode(let e):
             return e.toSongItem().subtitleLine(duration: durations.effectiveDuration(known: e.duration, videoId: videoId))
         case .album(let a):
-            let names = a.artists.map(\.name)
-            return names.isEmpty ? "" : names.joined(separator: ", ")
+            return a.subtitle.map(ServerText.localizeSubtitle) ?? a.artists.map(\.name).joined(separator: ", ")
+        case .artist(let a):
+            return a.subtitle.map(ServerText.localizeSubtitle) ?? ""
         default:
             return ""
         }
+    }
+
+    /// Las reproducciones que van en la tarjeta de una cancion, si se saben.
+    private var playsSong: SongItem? {
+        guard let song = menuSong, song.viewCount != nil else { return nil }
+        return song
     }
 
     /// Canciones y episodios: el menu de opciones al mantener pulsado.
@@ -89,7 +98,18 @@ struct YouTubeGridItemView: View {
                 .foregroundColor(.primary)
                 .lineLimit(2)
 
-            if !subtitleText.isEmpty {
+            if let song = playsSong {
+                PlaysLine(
+                    lead: song.artistNamesDisplay,
+                    tail: PlayCountStore.tail(
+                        videoId: nil,
+                        known: song.viewCount,
+                        after: durations.effectiveDuration(known: song.duration, videoId: videoId).formattedDuration
+                    )
+                )
+                .font(.caption2)
+                .foregroundColor(.secondary)
+            } else if !subtitleText.isEmpty {
                 Text(subtitleText)
                     .font(.caption2)
                     .foregroundColor(.secondary)
@@ -134,7 +154,7 @@ struct YouTubeListItemView: View {
             HStack(spacing: 12) {
                 AsyncImageView(url: AudioCounterpartStore.shared.thumbnailURL(for: item), keepsVideoFrame: item.keepsVideoFrame)
                     .frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .clipShape(RoundedRectangle(cornerRadius: isArtist ? 24 : 4))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
@@ -167,10 +187,22 @@ struct YouTubeListItemView: View {
         }
     }
 
+    private var isArtist: Bool {
+        if case .artist = item { return true }
+        return false
+    }
+
+    /// Como en YouTube: "Album • artista • año", los oyentes de un artista, el autor y las visitas de una lista.
     private var albumSubtitleText: String {
-        if case .album(let a) = item {
-            return a.artists.map(\.name).joined(separator: ", ")
+        switch item {
+        case .album(let a):
+            return a.subtitle.map(ServerText.localizeSubtitle) ?? a.artists.map(\.name).joined(separator: ", ")
+        case .artist(let a):
+            return a.subtitle.map(ServerText.localizeSubtitle) ?? ""
+        case .playlist(let p):
+            return p.subtitle.map(ServerText.localizeSubtitle) ?? p.author ?? ""
+        default:
+            return ""
         }
-        return ""
     }
 }

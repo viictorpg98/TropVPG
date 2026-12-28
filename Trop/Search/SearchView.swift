@@ -431,6 +431,14 @@ struct SearchView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .frame(width: 110)
+                            if let subtitle = artist.subtitle {
+                                Text(ServerText.localizeSubtitle(subtitle))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .frame(width: 110)
+                            }
                         }
                         .accessibilityAddTraits(.isButton)
                         .pressableItem(item, onTap: {
@@ -452,7 +460,7 @@ struct SearchView: View {
                         MediaGridCell(
                             thumbnailUrl: album.thumbnailUrl,
                             title: album.title,
-                            subtitle: album.artists.map(\.name).joined(separator: ", "),
+                            subtitle: album.subtitle.map(ServerText.localizeSubtitle) ?? album.artists.map(\.name).joined(separator: ", "),
                             size: 140
                         )
                         .accessibilityAddTraits(.isButton)

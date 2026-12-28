@@ -25,6 +25,7 @@ enum DetailRoute: Hashable, Identifiable {
         case .sleep: return "sleep"
         case .yearInReview: return "yearInReview"
         case .tasteProfile: return "tasteProfile"
+        case .browseList(let browseId, let params, _): return "browseList_\(browseId)_\(params ?? "")"
         }
     }
 
@@ -44,6 +45,8 @@ enum DetailRoute: Hashable, Identifiable {
     case yearInReview
     /// "Lo que sabe la radio de ti": los artistas que la app cree que te gustan y los que evita.
     case tasteProfile
+    /// El "Mas" de una seccion (todos los discos de un artista...): una pagina de YouTube en cuadricula.
+    case browseList(browseId: String, params: String?, title: String)
 }
 
 /// Shared view resolving a `DetailRoute` to its target destination view.
@@ -87,6 +90,8 @@ struct DetailRouteDestinationView: View {
             YearReviewScreen()
         case .tasteProfile:
             TasteProfileView()
+        case .browseList(let browseId, let params, let title):
+            BrowseListView(browseId: browseId, params: params, title: title)
         }
     }
 }

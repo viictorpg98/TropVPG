@@ -181,7 +181,8 @@ enum YTItem {
                 year: year,
                 thumbnailUrl: thumbnailUrl,
                 playlistId: extractPlaylistId(renderer),
-                isExplicit: false
+                isExplicit: hasExplicitBadge(renderer),
+                subtitle: rowSubtitle(flexColumns)
             )
             return .album(albumItem)
 
@@ -190,7 +191,8 @@ enum YTItem {
                 browseId: browseId,
                 name: title,
                 thumbnailUrl: thumbnailUrl,
-                isSubscribed: false
+                isSubscribed: false,
+                subtitle: rowSubtitle(flexColumns)
             )
             return .artist(artistItem)
 
@@ -206,7 +208,8 @@ enum YTItem {
                 title: title,
                 author: author,
                 thumbnailUrl: thumbnailUrl,
-                songCount: nil
+                songCount: nil,
+                subtitle: rowSubtitle(flexColumns)
             )
             return .playlist(playlistItem)
 
@@ -391,7 +394,7 @@ struct SongItem: Codable, Hashable {
         let stats = extractItemStats(from: segments)
         return SongItem(
             videoId: videoId, title: title, artists: artists, album: album, albumId: albumId,
-            duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: false, playlistId: playlistId,
+            duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: hasExplicitBadge(renderer), playlistId: playlistId,
             viewCount: stats.viewCount, year: stats.year, isVideo: stats.startsWithVideo ? true : nil,
             musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
@@ -433,7 +436,7 @@ struct SongItem: Codable, Hashable {
         let stats = extractItemStats(from: subSegments)
         return SongItem(
             videoId: videoId, title: title, artists: artists, album: album, albumId: albumId,
-            duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: false, playlistId: playlistId,
+            duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: hasExplicitBadge(renderer), playlistId: playlistId,
             viewCount: stats.viewCount, year: stats.year, isVideo: stats.startsWithVideo ? true : nil,
             musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
@@ -448,6 +451,8 @@ struct AlbumItem {
     var thumbnailUrl: String?
     var playlistId: String?
     var isExplicit: Bool
+    /// El subtitulo de YouTube tal cual ("Album • Lucho RK • 2026"), para enseñarlo como alli (ver `ServerText.localizeSubtitle`).
+    var subtitle: String?
 
     static func from(_ renderer: [String: Any]) -> AlbumItem? {
         guard let browseId = extractTwoRowBrowseId(renderer) else { return nil }
@@ -463,7 +468,8 @@ struct AlbumItem {
             year: year,
             thumbnailUrl: thumbnailUrl,
             playlistId: extractPlaylistId(renderer),
-            isExplicit: false
+            isExplicit: hasExplicitBadge(renderer),
+            subtitle: InnerTubeJSON.runsText(renderer["subtitle"] as? [String: Any])
         )
     }
 }
@@ -473,12 +479,16 @@ struct ArtistItem {
     var name: String
     var thumbnailUrl: String?
     var isSubscribed: Bool
+    var subtitle: String?
 
     static func from(_ renderer: [String: Any]) -> ArtistItem? {
         guard let browseId = extractTwoRowBrowseId(renderer) else { return nil }
         let name = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? "Unknown"
         let thumbnailUrl = extractTwoRowThumbnail(renderer)
-        return ArtistItem(browseId: browseId, name: name, thumbnailUrl: thumbnailUrl, isSubscribed: false)
+        return ArtistItem(
+            browseId: browseId, name: name, thumbnailUrl: thumbnailUrl, isSubscribed: false,
+            subtitle: InnerTubeJSON.runsText(renderer["subtitle"] as? [String: Any])
+        )
     }
 }
 
@@ -491,18 +501,19 @@ enum ResponsiveRowItem {
         let title = flexText(flex, index: 0) ?? "Unknown"
         let thumbnailUrl = extractResponsiveThumbnail(renderer)
         let pageType = HomePageParser.extractPageType(renderer)
+        let subtitle = rowSubtitle(flex)
         if pageType == "MUSIC_PAGE_TYPE_ARTIST" || browseId.hasPrefix("UC") {
-            return .artist(ArtistItem(browseId: browseId, name: title, thumbnailUrl: thumbnailUrl, isSubscribed: false))
+            return .artist(ArtistItem(browseId: browseId, name: title, thumbnailUrl: thumbnailUrl, isSubscribed: false, subtitle: subtitle))
         }
         if pageType == "MUSIC_PAGE_TYPE_ALBUM" || browseId.hasPrefix("MPRE") {
             return .album(AlbumItem(
                 browseId: browseId, title: title, artists: [], thumbnailUrl: thumbnailUrl,
-                playlistId: extractPlaylistId(renderer), isExplicit: false
+                playlistId: extractPlaylistId(renderer), isExplicit: hasExplicitBadge(renderer), subtitle: subtitle
             ))
         }
         if pageType == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId.hasPrefix("VL") {
             let author = flexTextRuns(flex, index: 1).first?["text"] as? String
-            return .playlist(PlaylistItem(id: browseId, title: title, author: author, thumbnailUrl: thumbnailUrl))
+            return .playlist(PlaylistItem(id: browseId, title: title, author: author, thumbnailUrl: thumbnailUrl, subtitle: subtitle))
         }
         return nil
     }
@@ -514,6 +525,7 @@ struct PlaylistItem {
     var author: String?
     var thumbnailUrl: String?
     var songCount: Int?
+    var subtitle: String?
 
     static func from(_ renderer: [String: Any]) -> PlaylistItem? {
         guard let browseId = extractTwoRowBrowseId(renderer) else { return nil }
@@ -528,7 +540,8 @@ struct PlaylistItem {
             id: browseId,
             title: title,
             author: isMix ? (InnerTubeJSON.runsText(subtitle) ?? subtitleRuns.first) : subtitleRuns.first,
-            thumbnailUrl: thumbnailUrl
+            thumbnailUrl: thumbnailUrl,
+            subtitle: InnerTubeJSON.runsText(subtitle)
         )
     }
 }
@@ -831,6 +844,21 @@ private func flexText(_ flexColumns: [[String: Any]], index: Int) -> String? {
           let first = runs.first,
           let text = first["text"] as? String else { return nil }
     return text
+}
+
+/// La «E»: en las filas va en `badges` y en las tarjetas en `subtitleBadges`.
+func hasExplicitBadge(_ renderer: [String: Any]) -> Bool {
+    let badges = (renderer["badges"] as? [[String: Any]] ?? []) + (renderer["subtitleBadges"] as? [[String: Any]] ?? [])
+    return badges.contains { badge in
+        let icon = (badge["musicInlineBadgeRenderer"] as? [String: Any])?["icon"] as? [String: Any]
+        return icon?["iconType"] as? String == "MUSIC_EXPLICIT_BADGE"
+    }
+}
+
+/// El subtitulo de una fila de lista (la segunda columna), entero.
+private func rowSubtitle(_ flexColumns: [[String: Any]]) -> String? {
+    let text = flexTextRuns(flexColumns, index: 1).compactMap { $0["text"] as? String }.joined()
+    return text.isEmpty ? nil : text
 }
 
 private func flexTextRuns(_ flexColumns: [[String: Any]], index: Int) -> [[String: Any]] {

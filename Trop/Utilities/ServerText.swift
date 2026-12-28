@@ -50,6 +50,76 @@ enum ServerText {
         "new release mix": "New Release Mix"
     ]
 
+    /// Titulos de las secciones de una pagina de YouTube (se piden en ingles, ver `syncTropLocale`). Lo desconocido se queda como venga.
+    static func localizeSectionTitle(_ text: String) -> String {
+        let key: String
+        switch text.lowercased().replacingOccurrences(of: " and ", with: " & ") {
+        case "top songs", "songs": key = "Top songs"
+        case "albums": key = "Albums"
+        case "singles & eps", "singles": key = "Singles & EPs"
+        case "videos": key = "Videos"
+        case "from your library": key = "From your library"
+        case "featured on": key = "Featured on"
+        case "fans might also like", "fans also like": key = "Fans Also Like"
+        case "live performances": key = "Live performances"
+        default:
+            let prefix = "Playlists by "
+            guard text.hasPrefix(prefix) else { return text }
+            return String(format: NSLocalizedString("Playlists by %@", comment: ""), String(text.dropFirst(prefix.count)))
+        }
+        return NSLocalizedString(key, comment: "Titulo de seccion de YouTube")
+    }
+
+    private static let typeNames: [String: String] = [
+        "song": "Song", "video": "Video", "album": "Album", "single": "Single", "ep": "EP", "playlist": "Playlist",
+        "artist": "Artist", "profile": "Profile", "podcast": "Podcast", "episode": "Episode"
+    ]
+
+    private static let countFormats: [String: String] = [
+        "monthly audience": "%@ monthly listeners", "monthly listeners": "%@ monthly listeners",
+        "subscribers": "%@ subscribers", "views": "%@ views", "plays": "%@ plays", "songs": "%@ songs", "tracks": "%@ songs"
+    ]
+
+    private static let countPattern = try? NSRegularExpression(
+        pattern: "^([0-9][0-9.,]*[KMB]?)(?:\\s+(monthly audience|monthly listeners|subscribers|views|plays|songs|tracks))?$",
+        options: [.caseInsensitive]
+    )
+
+    /// "1.2M" -> "1,2 M" (en espanol; en otros idiomas, tal cual).
+    private static func localizeNumber(_ text: String) -> String {
+        guard Locale.current.language.languageCode?.identifier == "es" else { return text }
+        var number = text
+        var suffix = ""
+        if let last = number.last, "KMB".contains(last.uppercased()) {
+            number.removeLast()
+            suffix = last.uppercased() == "B" ? " mil M" : " " + last.uppercased()
+        }
+        let swapped = String(number.map { $0 == "." ? "," : ($0 == "," ? "." : $0) })
+        return swapped + suffix
+    }
+
+    private static func localizeSegment(_ text: String) -> String {
+        if let key = typeNames[text.lowercased()] {
+            return NSLocalizedString(key, comment: "Tipo de resultado de YouTube")
+        }
+        if let countPattern,
+           let match = countPattern.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text)),
+           let numberRange = Range(match.range(at: 1), in: text) {
+            let number = String(text[numberRange])
+            if let unitRange = Range(match.range(at: 2), in: text), let format = countFormats[text[unitRange].lowercased()] {
+                return String(format: NSLocalizedString(format, comment: ""), localizeNumber(number))
+            }
+            // Una cifra sola solo se toca si es abreviada ("94.4K"): un año se queda como esta.
+            return number.last.map { "KMB".contains($0.uppercased()) } == true ? localizeNumber(number) : text
+        }
+        return text.contains(", ") ? localizeArtistList(text) : text
+    }
+
+    /// "Album • Lucho RK • 2026" o "6.53M monthly audience", como llegan de YouTube, en el idioma de la app.
+    static func localizeSubtitle(_ text: String) -> String {
+        text.components(separatedBy: " • ").map(localizeSegment).joined(separator: " • ")
+    }
+
     /// "Rels B, La Pantera, Mabreezee and Milo j" -> "Rels B, La Pantera, Mabreezee y Milo j" (en espanol).
     static func localizeArtistList(_ text: String) -> String {
         guard Locale.current.language.languageCode?.identifier == "es",

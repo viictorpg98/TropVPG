@@ -105,30 +105,37 @@ struct SongContextMenuModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let song {
             content.contextMenu {
-                Button {
-                    PlaybackQueue.startRadio(for: song)
-                } label: {
-                    Label("Start Radio", systemImage: "dot.radiowaves.left.and.right")
+                // Mismo orden y grupos que la hoja completa; la forma la dibuja iOS.
+                Section {
+                    Button {
+                        SongActions.playNext(song)
+                    } label: {
+                        Label("Play Next", systemImage: "text.insert")
+                    }
+                    Button {
+                        SongActions.addToQueue(song)
+                    } label: {
+                        Label("Add to Queue", systemImage: "list.bullet")
+                    }
+                    Button {
+                        PlaybackQueue.startRadio(for: song)
+                    } label: {
+                        Label("Start Radio", systemImage: "dot.radiowaves.left.and.right")
+                    }
                 }
-                Button {
-                    SongActions.playNext(song)
-                } label: {
-                    Label("Play Next", systemImage: "text.insert")
+                Section {
+                    let liked = LikeStore.shared.isLiked(videoId: song.videoId)
+                    Button {
+                        Task { await LikeStore.shared.toggle(song: song) }
+                    } label: {
+                        Label(LocalizedStringKey(liked ? "Unlike" : "Like"), systemImage: liked ? "heart.slash" : "heart")
+                    }
+                    downloadButton(for: song)
                 }
-                Button {
-                    SongActions.addToQueue(song)
-                } label: {
-                    Label("Add to Queue", systemImage: "list.bullet")
-                }
-                let liked = LikeStore.shared.isLiked(videoId: song.videoId)
-                Button {
-                    Task { await LikeStore.shared.toggle(song: song) }
-                } label: {
-                    Label(LocalizedStringKey(liked ? "Unlike" : "Like"), systemImage: liked ? "heart.slash" : "heart")
-                }
-                downloadButton(for: song)
-                Button(action: onMore) {
-                    Label("More…", systemImage: "ellipsis")
+                Section {
+                    Button(action: onMore) {
+                        Label("More…", systemImage: "ellipsis")
+                    }
                 }
             }
         } else {
