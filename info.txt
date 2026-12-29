@@ -1,0 +1,6 @@
+runner: macos-26 ARM64 | rama main | commit 5d66f50d52a95ae400d30eb8dbd79d5d2d2fc28d | ejecucion 329
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+Xcode 26.6
+Build version 17F113
