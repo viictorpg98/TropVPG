@@ -140,6 +140,8 @@ final class NowPlaying {
     private var lastFailureAt: [String: Date] = [:]
     /// Fallos seguidos de carga de cada cancion (ver `recoverFromPlaybackFailure`).
     private var failureStreak: [String: Int] = [:]
+    /// Cuando empezo cada racha de fallos, y si era una pista larga ya empezada (esa no se cambia por una descargada: volveria desde el principio).
+    private var failureStreakStart: [String: (at: Date, keepsPosition: Bool)] = [:]
     /// Canciones seguidas que se han saltado por no poder reproducirse (se para a las 3 para no recorrer toda la cola).
     private var unplayableSkips = 0
     private var lastUnplayableSkip = Date.distantPast
@@ -1163,6 +1165,8 @@ final class NowPlaying {
             failureStreak[videoId, default: 0] += 1
         } else {
             failureStreak[videoId] = 1
+            let listed = queueSongs.indices.contains(queueIndex) ? Double(queueSongs[queueIndex].duration) : 0
+            failureStreakStart[videoId] = (now, currentTime > 5 && max(duration, listed) >= 600)
         }
         lastFailureAt[videoId] = now
         let streak = failureStreak[videoId] ?? 1
@@ -1215,8 +1219,11 @@ final class NowPlaying {
                     return
                 }
                 // Si es la cobertura, insistir en silencio no arregla nada: suena una descargada y esta queda detras.
+                // Solo si el corte dura: en uno breve se sigue insistiendo y la cancion continua por donde iba.
                 let connectionProblem = self.isConnectionProblem(error) || Date().timeIntervalSince(requestStarted) >= 10
-                if connectionProblem, self.playDownloadWhileStuck(videoId, reason: "fallo la conexion al recuperar") { return }
+                let streakStart = self.failureStreakStart[videoId]
+                if connectionProblem, streakStart?.keepsPosition != true, Date().timeIntervalSince(streakStart?.at ?? requestStarted) >= 10,
+                   self.playDownloadWhileStuck(videoId, reason: "fallo la conexion al recuperar") { return }
                 // Ningun cliente dio una direccion que sirva ahora mismo: es otro intento fallido de la racha (YouTube suele acabar dando una).
                 self.recoverFromPlaybackFailure(videoId: videoId)
             }
