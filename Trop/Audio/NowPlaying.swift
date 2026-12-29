@@ -76,6 +76,8 @@ final class NowPlaying {
     private var lastStuckRetryAt = Date.distantPast
     /// Cancion cuyo audio se pauso porque la elegida tarda en cargar (al llegar la elegida suena sola; si se vuelve a ella, se reanuda).
     private var pausedForLoadId: String?
+    /// Descargadas que se han puesto mientras la elegida no cargaba (no sirven de semilla para alargar la cola).
+    private var stallFillers: Set<String> = []
     var isLoadingTrack: Bool { loadingSpinnerShown && loadingTrackId != nil }
 
     /// Una lista, Inicio o Buscar pidieron sonar `videoId`: hasta que cargue su direccion la pantalla sigue con la anterior,
@@ -578,7 +580,6 @@ final class NowPlaying {
                 // Una carga cancelada (se reinicio o se eligio otra) no es un fallo: la rueda sigue con la nueva carga.
                 if !self.isCancellation(error) { self.trackLoadFinished(videoId: song.videoId) }
                 if self.videoId == song.videoId, !self.isCancellation(error) {
-                    isPlaying = false
                     // Un fallo por mala cobertura o por un cambio de red no es de la cancion: no se salta a la siguiente
                     // (fallaria igual y se recorreria la cola); se queda para volver a tocarla.
                     // Si todos los clientes de YouTube fallan por falta de cobertura el error no siempre dice "red": se
@@ -587,6 +588,10 @@ final class NowPlaying {
                     let connectionProblem = self.isConnectionProblem(error) || slowFailure
                     if connectionProblem { PlaybackReport.record("carga: \(song.videoId) fallo por la conexion, no se salta (\(error.localizedDescription))") }
                     failedToPlay = logContext == "playNext" && !connectionProblem
+                    // Sin cobertura al pasar de cancion: en vez de quedarse callado, una descargada.
+                    let covered = connectionProblem && logContext == "playNext"
+                        && self.playDownloadWhileStuck(song.videoId, reason: "fallo la conexion")
+                    if !covered { isPlaying = false }
                 }
             }
             if manageResolvingFlag {
@@ -635,7 +640,10 @@ final class NowPlaying {
         loadStartedAt = Date()
         loadWatchToken += 1
         let token = loadWatchToken
+        // Se pide ya (y no al reintentar): sin nada sonando iOS congela la app a los pocos segundos y nada de lo de abajo llegaria a correr.
+        let loadTime = beginRecoveryTime("sonar-load")
         Task { [weak self] in
+            defer { NowPlaying.shared.endRecoveryTime(loadTime) }
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             guard let self, self.loadingTrackId == videoId, self.loadWatchToken == token else { return }
             self.loadingSpinnerShown = true
@@ -657,7 +665,11 @@ final class NowPlaying {
             } else {
                 PlaybackNotice.shared.show(NSLocalizedString("Weak connection: still loading this song…", comment: ""))
             }
-            try? await Task.sleep(nanoseconds: 40_000_000_000)
+            try? await Task.sleep(nanoseconds: 13_000_000_000)
+            guard self.loadingTrackId == videoId, self.loadWatchToken == token else { return }
+            // Sin cobertura el movil a veces sigue diciendo que hay datos: a los 18 s suena una descargada y esta queda detras.
+            if self.isLoadStuck, self.playDownloadWhileStuck(videoId, reason: "18 s sin cargar") { return }
+            try? await Task.sleep(nanoseconds: 27_000_000_000)
             guard self.loadingTrackId == videoId, self.loadWatchToken == token else { return }
             PlaybackReport.record("carga lenta: \(videoId) sigue sin cargar tras 45 s")
             // Si la carga se quedo colgada (por ejemplo en una red que ya no existe), se vuelve a pedir una vez antes de rendirse.
@@ -667,6 +679,42 @@ final class NowPlaying {
             }
             self.trackLoadFinished(videoId: videoId)
         }
+    }
+
+    /// La cancion que toca no carga: suena una descargada y la pendiente queda justo detras (si sigue sin cobertura cuando le
+    /// toque, entra otra descargada). Devuelve `false` si no se pone nada: no hay descargadas que valgan, o mientras cargaba
+    /// se pidio silencio (pausa, llamada, se desconecto el coche).
+    private func playDownloadWhileStuck(_ videoId: String, reason: String) -> Bool {
+        guard !isRepeatOn, queueSongs.indices.contains(queueIndex), queueSongs[queueIndex].videoId == videoId,
+              PlayerController.shared.quietRequestedAt <= loadStartedAt else { return false }
+        let downloads = DownloadManager.shared
+        guard !downloads.isDownloaded(videoId: videoId) else { return false }
+        // Se eligio en el chip Dormir y la sesion aun no ha empezado (empieza al sonar esta): no se pone otra cosa.
+        guard !SleepSession.shared.isTapPending(videoId: videoId) else { return false }
+        // Durmiendo solo vale musica de dormir (mejor silencio que despertarte), y despierto nunca: hay pistas de dormir de horas.
+        let sleeping = SleepSession.shared.isActive
+        let radio = RadioSession.shared.isActive
+        let usable = downloads.tracks
+            .map { SongItem(entity: $0) }
+            .filter { $0.videoId != videoId }
+            .filter { SleepFilter.shared.isSleep($0) == sleeping }
+            .filter { !radio || !RadioBlocklist.contains($0) }
+        let queued = Set(queueSongs.map(\.videoId))
+        let unheard = usable.filter { !queued.contains($0.videoId) }
+        guard let filler = (unheard.isEmpty ? usable : unheard).randomElement() else { return false }
+        PlaybackReport.record("carga: \(videoId) no carga (\(reason)), mientras suena la descargada \(filler.videoId); la pendiente queda detras")
+        if let index = originalQueue?.firstIndex(where: { $0.videoId == videoId }) {
+            originalQueue?.insert(filler, at: index)
+        }
+        queueSongs.insert(filler, at: queueIndex)
+        stallFillers.insert(filler.videoId)
+        RadioSession.shared.adoptFiller(filler)
+        // La pendiente no llego a sonar: no es un salto y no se aprende nada de ella.
+        failedLoad = (videoId, Date())
+        lastAutomaticChange = Date()
+        PlaybackNotice.shared.show(NSLocalizedString("This song isn't loading: playing a downloaded one meanwhile.", comment: ""))
+        playCurrentSong(logContext: "stallFallback")
+        return true
     }
 
     /// Al elegir otra cancion (tocar, saltar), la que sonaba se pausa AL MOMENTO: aunque tuviera audio de sobra cargado, ya no es la
@@ -939,10 +987,13 @@ final class NowPlaying {
         isExtendingQueue = true
         let current = queueSongs[queueIndex].videoId
         let last = queueSongs[queueSongs.count - 1].videoId
+        let fillerNow = stallFillers.contains(current)
         Task {
             var added: [SongItem] = []
             var seeds = [current]
             if last != current { seeds.append(last) }
+            // Si suena una descargada de relleno, la radio sale mejor de lo que de verdad habias pedido.
+            if fillerNow { seeds.reverse() }
             for seed in seeds {
                 guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: seed) else { continue }
                 let known = Set(self.queueSongs.map(\.videoId))
@@ -1152,6 +1203,7 @@ final class NowPlaying {
             // Si la direccion fallo, el reintento comprueba todas las direcciones antes de usar ninguna
             // (si no, podia repetir la misma direccion mala del mismo cliente).
             await PlaybackManager.shared.requireValidatedChain(for: videoId)
+            let requestStarted = Date()
             do {
                 // `bounded: false`: esta recuperacion ya tiene sus reintentos acotados (la racha); sin esto se multiplicarian.
                 try await PlaybackManager.shared.resolveAndPlay(videoId: videoId, startAt: resumeAt, bounded: false)
@@ -1162,6 +1214,9 @@ final class NowPlaying {
                     self.trackLoadFinished(videoId: videoId)
                     return
                 }
+                // Si es la cobertura, insistir en silencio no arregla nada: suena una descargada y esta queda detras.
+                let connectionProblem = self.isConnectionProblem(error) || Date().timeIntervalSince(requestStarted) >= 10
+                if connectionProblem, self.playDownloadWhileStuck(videoId, reason: "fallo la conexion al recuperar") { return }
                 // Ningun cliente dio una direccion que sirva ahora mismo: es otro intento fallido de la racha (YouTube suele acabar dando una).
                 self.recoverFromPlaybackFailure(videoId: videoId)
             }

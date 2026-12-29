@@ -100,6 +100,13 @@ final class SleepSession: ObservableObject, @unchecked Sendable {
         lock.unlock()
     }
 
+    /// `videoId` se toco en el chip Dormir y todavia no ha empezado a sonar (no la consume).
+    func isTapPending(videoId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return tapped?.id == videoId
+    }
+
     /// Cierto (una sola vez) si `videoId` es la cancion recien tocada en el chip Dormir.
     func consumeTap(videoId: String) -> Bool {
         lock.lock()

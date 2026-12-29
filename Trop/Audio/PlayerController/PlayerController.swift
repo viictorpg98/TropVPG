@@ -58,6 +58,8 @@ final class PlayerController {
     /// Solo lo toca el hilo de eventos de mpv: numera los avisos de `core-idle`.
     nonisolated(unsafe) private var coreIdleSequence = 0
     nonisolated(unsafe) var desiredPlaying = false
+    /// Ultima vez que se pidio silencio (pausa, llamada o salida de audio desconectada), aunque no estuviera sonando nada.
+    nonisolated(unsafe) var quietRequestedAt = Date.distantPast
     private var wasPlayingBeforeInterruption = false
 
     /// Video-mode state. Reads happen on the event loop thread from event handlers;
@@ -384,6 +386,7 @@ extension PlayerController {
         // Un toque en los auriculares con el reproductor vacio lo dejaria "sonando" sin cancion.
         if !paused, cleared { return }
         desiredPlaying = !paused
+        quietRequestedAt = paused ? Date() : .distantPast
         let currentlyPaused = playState.value != .playing
         guard currentlyPaused != paused else {
             updateNowPlayingProgress()
@@ -1216,6 +1219,7 @@ extension PlayerController {
         switch type {
         case .began:
             Log.player.info("AUDIO_INTERRUPTION began")
+            quietRequestedAt = Date()
             wasPlayingBeforeInterruption = desiredPlaying || playState.value == .playing
             PlaybackReport.record("interrupcion de audio: empieza (sonaba: \(wasPlayingBeforeInterruption))")
             if playState.value == .playing {
@@ -1228,6 +1232,7 @@ extension PlayerController {
             let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
             let shouldResume = options.contains(.shouldResume) || wasPlayingBeforeInterruption
+            if shouldResume { quietRequestedAt = .distantPast }
             Log.player.info("AUDIO_INTERRUPTION ended")
             PlaybackReport.record("interrupcion de audio: acaba (se reanuda: \(shouldResume))")
             Task { @MainActor in
@@ -1269,6 +1274,7 @@ extension PlayerController {
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else { return }
 
         Log.player.info("ROUTE_CHANGE reason=\(reason.rawValue)")
+        if reason == .oldDeviceUnavailable { quietRequestedAt = Date() }
         if reason == .oldDeviceUnavailable, playState.value == .playing {
             PlaybackReport.record("salida de audio desconectada: se pausa")
             Task { @MainActor in togglePlayPause() }

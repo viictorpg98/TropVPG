@@ -927,6 +927,13 @@ final class RadioSession {
         return "radio"
     }
 
+    /// Se ha metido una descargada porque la siguiente no cargaba: sigue siendo la radio, no "otra musica".
+    func adoptFiller(_ song: SongItem) {
+        guard isActive else { return }
+        radioIds.insert(song.videoId)
+        radioKeys.insert(RadioBlocklist.key(for: song))
+    }
+
     /// "Esto no, en la radio": la cancion no vuelve a salir en la radio y pasa a la siguiente si es la que suena.
     func notThisOne(_ song: SongItem) {
         RadioBlocklist.add(song)
