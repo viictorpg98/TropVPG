@@ -445,7 +445,10 @@ final class TasteMemory: @unchecked Sendable {
         }
         // La cancion manda: lo que te gusta no baja por su disco ni su artista.
         if own { factor = max(1, factor) * 1.5 }
-        if record?.skips.count == 1 { factor *= 0.6 }
+        // Cada ocasion en que la saltaste resta: con corazon aguanta dos antes de "cansada", y con dos no puede pesar mas que con una.
+        let now = Date().timeIntervalSince1970
+        let occasions = record?.skips.filter { now - $0 < Self.skipWindow }.count ?? 0
+        if verdict.level != .tired { factor *= pow(0.6, Double(occasions)) }
         if verdict.level == .tired { factor *= 0.15 }
         if verdict.level == .notNow { factor *= 0.02 }
         return max(0.02, factor)

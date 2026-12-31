@@ -57,6 +57,25 @@ enum Gemini {
         return models.allSatisfy { (coolDowns[.voice($0)] ?? .distantPast) > limit }
     }
 
+    // MARK: - Gasto
+
+    /// Tarifa en dolares por millon de tokens (entrada y salida). La API devuelve los tokens gastados, pero no el precio ni el saldo: la tarifa es lo unico fijo.
+    /// Precios de pago normal desde el 1-1-2027 (ai.google.dev/gemini-api/docs/pricing).
+    private static func price(of model: String) -> (input: Double, output: Double) {
+        let name = model.lowercased()
+        if name.contains("tts") { return (1.00, name.contains("lite") ? 12.00 : 18.00) }
+        return name.contains("lite") ? (0.25, 1.50) : (1.50, 7.50)
+    }
+
+    private static let eurosPerDollar = 0.93
+
+    /// Apunta en el gasto de hoy lo que ha costado una peticion. Lo que llega de la cache se cobra a la decima parte.
+    private static func addSpend(model: String, input: Int, cached: Int, output: Int) {
+        let rate = price(of: model)
+        let dollars = (Double(max(0, input - cached)) * rate.input + Double(cached) * rate.input * 0.1 + Double(output) * rate.output) / 1_000_000
+        RadioSettings.addSpend(dollars * eurosPerDollar)
+    }
+
     // MARK: - Texto
 
     /// Pregunta que devuelve JSON (como texto, sin las vallas ```). `model`: otro modelo distinto del de siempre (el del humor, con su propio limite de peticiones);
@@ -100,12 +119,15 @@ enum Gemini {
             }
         }
         guard let json = answer else { throw Failure(code: 0, message: "respuesta de texto vacia") }
-        // Gasto estimado: el modelo del humor cuesta unas 3 veces mas que el de siempre (con los prompts de ahora, ~2.000 tokens de entrada y ~400 de salida).
-        RadioSettings.addSpend(model == nil ? 0.0008 : 0.003)
-        // El uso REAL que devuelve Google (el gasto de arriba es solo una estimacion): sirve para calibrarla y para ver si la cache de prompts funciona.
+        // El gasto sale de los tokens que devuelve Google (lo que viene de la cache cuesta menos; el pensamiento se cobra como salida).
+        let used = model ?? RadioSettings.textModel
         if let usage = json["usageMetadata"] as? [String: Any] {
             func count(_ key: String) -> Int { (usage[key] as? Int) ?? 0 }
-            PlaybackReport.record("radio: uso de \(model ?? RadioSettings.textModel): entrada \(count("promptTokenCount")) (en cache \(count("cachedContentTokenCount"))), salida \(count("candidatesTokenCount")), pensamiento \(count("thoughtsTokenCount"))")
+            addSpend(model: used, input: count("promptTokenCount"), cached: count("cachedContentTokenCount"), output: count("candidatesTokenCount") + count("thoughtsTokenCount"))
+            PlaybackReport.record("radio: uso de \(used): entrada \(count("promptTokenCount")) (en cache \(count("cachedContentTokenCount"))), salida \(count("candidatesTokenCount")), pensamiento \(count("thoughtsTokenCount"))")
+        } else {
+            // Sin datos de uso: lo que suele gastar una peticion de estas.
+            addSpend(model: used, input: 2_000, cached: 0, output: 400)
         }
         if let reason = blockReason(json) {
             PlaybackReport.record("radio: Google bloquea el texto (\(reason))")
@@ -240,9 +262,14 @@ enum Gemini {
             throw Failure(code: blocked ? blockedCode : 0, message: "la respuesta de voz no traia audio" + (hint.isEmpty ? "" : " (\(hint))"))
         }
         let seconds = Double(parsed.samples.count) / Double(parsed.rate)
-        // Gasto estimado: el audio son ~25 tokens por segundo a ~6 dolares el millon (unos 0,00014 € por segundo) mas el texto de entrada.
-        let rate = model == RadioSettings.voiceModel ? 0.00014 : 0.00021
-        RadioSettings.addSpend(seconds * rate + 0.0003)
+        // Los tokens que devuelve Google. Si no vinieran (o la salida no cuadrara con lo que dura el audio), ~25 tokens por segundo y el texto a 4 letras por token.
+        let usage = json["usage"] as? [String: Any] ?? [:]
+        func count(_ key: String) -> Int { (usage[key] as? Int) ?? 0 }
+        let expected = Int(seconds * 25)
+        let reported = count("total_output_tokens")
+        let inputTokens = count("total_input_tokens") > 0 ? count("total_input_tokens") : turns.reduce(0) { $0 + $1.text.count } / 4 + 50
+        addSpend(model: model, input: inputTokens, cached: count("total_cached_tokens"), output: (reported >= expected / 2 ? reported : expected) + count("total_thought_tokens"))
+        PlaybackReport.record("radio: uso de \(model): entrada \(count("total_input_tokens")), salida \(reported), pensamiento \(count("total_thought_tokens")) (\(String(format: "%.1f", seconds)) s de audio)")
         RadioSettings.addVoiceRequest()
         return RadioClip(wav: RadioAudio.wav(parsed.samples, rate: parsed.rate), seconds: seconds)
     }

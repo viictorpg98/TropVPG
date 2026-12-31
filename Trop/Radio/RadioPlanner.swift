@@ -315,7 +315,7 @@ enum RadioPlanner {
         var fresh: Int
     }
 
-    /// La primera cancion de un disco. Las tarjetas de la portada no traen su lista de reproduccion: se abre la pagina del disco, como al entrar en el.
+    /// La primera cancion de un disco. Las tarjetas no traen su lista de reproduccion: se abre la pagina del disco, como al entrar en el.
     private static func firstSong(of album: AlbumItem) async -> SongItem? {
         guard let json = try? await YouTubeRead.browse(browseId: album.browseId) else { return nil }
         let info = AlbumDetailViewModel.parseAlbumDetail(from: json, browseId: album.browseId)
@@ -324,38 +324,33 @@ enum RadioPlanner {
         return song
     }
 
-    /// Canciones de las novedades de la portada que ya cargo Inicio (hasta 4): las canciones sueltas tal cual y, de los albumes o sencillos, la primera cancion
-    /// de como mucho 2, al azar (cada una es una peticion). 8 s como mucho; sin conexion o si falla, nada.
-    private static func newReleaseSongs() async -> (songs: [SongItem], requests: Int) {
-        let items = HomeNewReleases.items
-        guard !items.isEmpty else { return ([], 0) }
+    /// Novedades de artistas que escuchas: de 3 de los que mas (al azar, para que vayan rotando), la primera cancion de su ultimo lanzamiento del año, si no la
+    /// has oido ya. Antes salian de la portada de Inicio sin mirar tus gustos y casi todas se saltaban. 8 s como mucho; sin conexion o si falla, nada.
+    private static func newReleaseSongs(taste: RadioTaste) async -> (songs: [SongItem], requests: Int) {
+        let names = Array(taste.artists.prefix(8).shuffled().prefix(3))
+        guard !names.isEmpty else { return ([], 0) }
         await SonarMix.prepareSession()
         guard NetworkMonitor.shared.hasConnection else { return ([], 0) }
+        // Las canciones que ya conoces traen el enlace a la pagina de su artista: asi no hace falta buscarlo.
+        var pages: [String: String] = [:]
+        for song in taste.familiar {
+            guard let artist = song.artists.first, let id = artist.id, id.hasPrefix("UC") else { continue }
+            pages[HiddenArtists.normalize(artist.name)] = id
+        }
+        let known = pages
         let found = await SonarMix.withTimeout(seconds: 8) { () async -> (songs: [SongItem], requests: Int)? in
-            var requests = 0
-            var songs: [SongItem] = []
-            var albums = 0
-            for item in items.shuffled() {
-                if songs.count >= 4 { break }
-                switch item {
-                case .song(let song):
-                    songs.append(song)
-                case .album(let album):
-                    guard albums < 2 else { continue }
-                    albums += 1
-                    requests += 1
-                    if let song = await firstSong(of: album) { songs.append(song) }
-                default:
-                    continue
-                }
+            var seen = Set<String>()
+            var keys = Set<String>()
+            return await releaseSongs(of: names, pages: known, perArtist: 1, seen: &seen, keys: &keys) { song in
+                usable(song) && TasteMemory.shared.verdict(for: song).level == .fine
+                    && !TasteMemory.shared.heardRecently(key: RadioBlocklist.dedupeKey(for: song), days: 14)
             }
-            return (songs: songs, requests: requests)
         }
         return found ?? (songs: [], requests: 0)
     }
 
-    /// La cola de "Sónar FM para ti": tus conocidas (la mitad), favoritas con "me gusta" que llevas mas de 2 meses sin poner (un tercio) y novedades del inicio de
-    /// YouTube Music (alguna). Cada cancion lleva su motivo REAL. `nil` si salen menos de 5 canciones.
+    /// La cola de "Sónar FM para ti": tus conocidas (la mitad), favoritas con "me gusta" que llevas mas de 2 meses sin poner (un tercio) y novedades de artistas que
+    /// escuchas (alguna). Cada cancion lleva su motivo REAL. `nil` si salen menos de 5 canciones.
     static func forYou(taste: RadioTaste) async -> ForYou? {
         var seen = Set<String>()
         func unseen(_ songs: [SongItem]) -> [SongItem] {
@@ -371,9 +366,9 @@ enum RadioPlanner {
             .prefix(30)
             .map { $0.song }
         let forgotten = Array(unseen(RadioMemory.prioritized(ranked)).prefix(10))
-        let released = await newReleaseSongs()
+        let released = await newReleaseSongs(taste: taste)
         let fresh = Array(unseen(released.songs).prefix(4))
-        PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades \(released.songs.count) (elegidas \(fresh.count); estanteria del Inicio: \(HomeNewReleases.items.count))")
+        PlaybackReport.record("radio: para ti: de \(taste.familiar.count) conocidas, \(taste.familiar.filter { usable($0) }.count) pasan los filtros (elegidas \(known.count)); favoritas olvidadas candidatas \(forgottenEntities.count) (elegidas \(forgotten.count)); novedades de tus artistas \(released.songs.count) (elegidas \(fresh.count); peticiones \(released.requests))")
 
         var origins: [String: (text: String, history: Bool)] = [:]
         func note(_ songs: [SongItem], _ reason: String, history: Bool) {
@@ -382,7 +377,7 @@ enum RadioPlanner {
         // Dicho como se diria en la radio (lo leian tal cual); "otras veces", "favorita" y "novedad" sirven ademas para el registro (`SonarLog.originTag`).
         note(known, "ya la has escuchado otras veces, por eso suena.", history: true)
         note(forgotten, "es una favorita tuya (le diste me gusta) y llevas mas de dos meses sin ponerla.", history: true)
-        note(fresh, "es una novedad, ha salido hace poco.", history: false)
+        note(fresh, "es una novedad, de lo último que ha sacado.", history: false)
 
         // Tres de tus conocidas, dos olvidadas y una novedad por vuelta (sin repetir artista en tres seguidas).
         let songs = compose(search: known, radio: forgotten, familiar: fresh)
@@ -989,8 +984,8 @@ enum RadioPlanner {
     }
 
     /// Los lanzamientos de este año (o del anterior hasta marzo) de cada artista segun su pagina en YouTube Music: la primera cancion de sus 2 ultimos sencillos o albumes,
-    /// intercalando artistas. Por artista: una peticion para encontrarlo, otra para su pagina y otra por lanzamiento.
-    private static func releaseSongs(of artists: [String], seen: inout Set<String>, keys: inout Set<String>, allowed: (SongItem) -> Bool) async -> (songs: [SongItem], requests: Int) {
+    /// intercalando artistas. Por artista: una peticion para encontrarlo (ninguna si ya se sabe su pagina, `pages`), otra para su pagina y otra por lanzamiento.
+    private static func releaseSongs(of artists: [String], pages: [String: String] = [:], perArtist limit: Int = 2, seen: inout Set<String>, keys: inout Set<String>, allowed: (SongItem) -> Bool) async -> (songs: [SongItem], requests: Int) {
         let calendar = Calendar.current
         let year = calendar.component(.year, from: Date())
         let minimumYear = calendar.component(.month, from: Date()) <= 3 ? year - 1 : year
@@ -998,14 +993,18 @@ enum RadioPlanner {
         var requests = 0
         for name in artists {
             if Task.isCancelled { break }
-            requests += 1
-            guard let artist = await findArtist(name) else {
+            var page = pages[HiddenArtists.normalize(name)]
+            if page == nil {
+                requests += 1
+                page = await findArtist(name)?.browseId
+            }
+            guard let browseId = page else {
                 PlaybackReport.record("radio: novedades: \(name): no se encontro el artista")
                 continue
             }
             requests += 1
-            guard let json = try? await YouTubeRead.browse(browseId: artist.browseId) else { continue }
-            let info = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: artist.browseId)
+            guard let json = try? await YouTubeRead.browse(browseId: browseId) else { continue }
+            let info = ArtistDetailViewModel.parseArtistDetail(from: json, browseId: browseId)
             let all = info.singles + info.albums
             // Los de este año, del mas nuevo al mas viejo (a igual año, en el orden de la pagina).
             let thisYear = all.enumerated().filter { ($0.element.year ?? 0) >= minimumYear }
@@ -1016,13 +1015,13 @@ enum RadioPlanner {
             }
             let recent = ordered.map { $0.element }
             let years = all.prefix(6).map { String($0.year ?? 0) }.joined(separator: ",")
-            PlaybackReport.record("radio: novedades: \(artist.name): \(recent.count) lanzamientos desde \(minimumYear) de \(all.count) (años vistos \(years))")
+            PlaybackReport.record("radio: novedades: \(name): \(recent.count) lanzamientos desde \(minimumYear) de \(all.count) (años vistos \(years))")
             var songs: [SongItem] = []
-            for album in recent.prefix(2) {
+            for album in recent.prefix(limit) {
                 // Las tarjetas de la pagina del artista tampoco traen la lista del disco: se abre su pagina.
                 requests += 1
                 if var song = await firstSong(of: album) {
-                    if song.artists.isEmpty { song.artists = [YTArtist(name: artist.name, id: artist.browseId)] }
+                    if song.artists.isEmpty { song.artists = [YTArtist(name: name, id: browseId)] }
                     if song.year == nil { song.year = album.year }
                     songs.append(song)
                 }
