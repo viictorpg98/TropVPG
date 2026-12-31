@@ -39,7 +39,7 @@ enum RadioPhoneFilter {
             value = 0.92 * tanh(value / 0.92)
             output.append(Int16(max(-1, min(1, value)) * 32767))
         }
-        return RadioClip(wav: RadioAudio.wav(output, rate: parsed.rate), seconds: clip.seconds, needsBoost: clip.needsBoost, label: clip.label)
+        return RadioClip(wav: RadioAudio.wav(RadioAudio.leveled(output), rate: parsed.rate), seconds: clip.seconds, needsBoost: clip.needsBoost, label: clip.label)
     }
 }
 

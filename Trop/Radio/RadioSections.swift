@@ -95,8 +95,8 @@ enum RadioSections {
         var listeners = false
         /// La Historia de medianoche: relato inventado en tres bloques seguidos (locutores, Narrador, locutores). El bloque del Narrador es la "nota" de la seccion.
         var story = false
-        /// El Narrador puede cerrar la seccion con UNA linea suelta (la letra pequeña de los anuncios): es un extra, sin ella la seccion sale igual.
-        var narrator = false
+        /// La voz del aviso legal ("Aviso") puede cerrar la seccion con UNA linea suelta (la letra pequeña de los anuncios): es un extra, sin ella la seccion sale igual.
+        var finePrint = false
         /// Los titulares tal como van numerados en los datos, para apuntar los que se cuenten (ver `RadioToldNews`).
         var news: [String] = []
     }
@@ -200,8 +200,8 @@ enum RadioSections {
             let base = Array(untold(world.headlines, minimum: 6).shuffled().prefix(6)) + untold(world.trends.map { "[Tendencia] \($0)" }, minimum: 4).shuffled().prefix(6)
             guard base.count >= 4 else { return nil }
             return Spec(
-                instruction: "Haz un ANUNCIO PARODIA de radio de unos 25 a 30 segundos: una marca o cadena REAL muy conocida en España pero con el NOMBRE ALTERADO (cambia letras o juega con el nombre) de modo que se reconozca claramente a quien parodia; un producto o servicio absurdo ligado a una de estas noticias o tendencias de hoy. No afirmes nada real malo de la empresa (nada de fraudes, defectos ni escandalos): es absurdo evidente. Acaba con un eslogan y devuelve a la musica. Si el anuncio lleva LETRA PEQUEÑA (el remate clasico: una condicion absurda o siniestra, leida a toda prisa), NO la dicen los locutores: la lee un tercer personaje, el NARRADOR (speaker \"Narrador\", una voz grave y serena), en UNA sola linea de 12 a 40 palabras que va SIEMPRE la ultima, despues del eslogan; los locutores no hablan despues de ella ni la comentan. No hace falta que todos los anuncios la lleven.",
-                data: numbered(base), minWords: 45, maxWords: 100, minTurns: 4, narrator: true, news: base
+                instruction: "Haz un ANUNCIO PARODIA de radio de unos 25 a 30 segundos: una marca o cadena REAL muy conocida en España pero con el NOMBRE ALTERADO (cambia letras o juega con el nombre) de modo que se reconozca claramente a quien parodia; un producto o servicio absurdo ligado a una de estas noticias o tendencias de hoy. No afirmes nada real malo de la empresa (nada de fraudes, defectos ni escandalos): es absurdo evidente. Acaba con un eslogan y devuelve a la musica. Si el anuncio lleva LETRA PEQUEÑA (el remate clasico: una condicion absurda o siniestra, leida a toda prisa), NO la dicen los locutores: la lee un tercer personaje, la voz del aviso legal (speaker \"Aviso\", rapida y sin ninguna emocion), en UNA sola linea de 12 a 40 palabras que va SIEMPRE la ultima, despues del eslogan; los locutores no hablan despues de ella ni la comentan. No hace falta que todos los anuncios la lleven.",
+                data: numbered(base), minWords: 45, maxWords: 100, minTurns: 4, finePrint: true, news: base
             )
         case .top5:
             guard let top, top.count >= 3 else { return nil }
@@ -339,8 +339,10 @@ enum RadioSections {
         var extraSpeakers: [String] = []
         if let guest = spec.guest {
             extraSpeakers = [guest.name]
-        } else if spec.story || spec.narrator {
+        } else if spec.story {
             extraSpeakers = ["Narrador"]
+        } else if spec.finePrint {
+            extraSpeakers = ["Aviso"]
         }
         // Con picante o negro, las secciones las escribe el modelo del humor (con un reintento y, si no responde, el de siempre: ver `RadioContent.humorText`).
         let strong = level != .mild
@@ -383,7 +385,7 @@ enum RadioSections {
             let noteOK: Bool
             if expectsNote {
                 noteOK = !note.isEmpty
-            } else if spec.narrator {
+            } else if spec.finePrint {
                 noteOK = true
             } else {
                 noteOK = note.isEmpty
@@ -425,19 +427,20 @@ enum RadioSections {
             return await RadioIdent.make(.section(kind))
         }
         var note: RadioClip?
-        if expectsNote || (spec.narrator && !noteTurns.isEmpty) {
+        if expectsNote || (spec.finePrint && !noteTurns.isEmpty) {
             // La nota de voz va PRIMERO: es lo mas arriesgado (otra voz) y sin ella la seccion no tiene sentido (los locutores ya la habrian anunciado); asi,
             // si falla, no se gasta la peticion de voz de los locutores.
             guard !noteTurns.isEmpty else { return nil }
-            let madeNote = await RadioVoice.attempt(noteTurns, timeout: 25)
+            let noteStyle = kind == .llamada ? spec.guest.map { RadioGuestPool.liveStyle(for: $0) } : nil
+            let madeNote = await RadioVoice.attempt(noteTurns, style: noteStyle, timeout: 25)
             if madeNote.blocked, level != .mild {
                 PlaybackReport.record("radio: la voz de Google ha bloqueado la seccion \(kind.name) con humor \(RadioHumor.name(level)); se reescribe en suave")
                 return await make(kind: kind, next: next, playing: playing, humor: .mild)
             }
             if let made = madeNote.clip {
-                // La nota de un oyente suena a audio de WhatsApp (sin graves ni agudos, comprimida), no a estudio; el Narrador suena limpio.
+                // La nota de un oyente suena a audio de WhatsApp (sin graves ni agudos, comprimida), no a estudio; el Narrador y la letra pequeña suenan limpios.
                 note = spec.guest != nil ? RadioPhoneFilter.apply(made) : made
-            } else if spec.narrator && !expectsNote {
+            } else if spec.finePrint && !expectsNote {
                 // La letra pequeña es un extra: sin su voz el anuncio sale igual, sin ella.
                 noteTurns = []
             } else {

@@ -47,7 +47,7 @@ enum FishAudio {
 
     // MARK: - Voces
 
-    /// Fish dice lo de los dos locutores y lo del Narrador (la voz de terror de la letra pequeña y de la Historia de medianoche; va siempre en su propio clip). Los oyentes
+    /// Fish dice lo de los dos locutores y lo del Narrador (la voz de terror de la Historia de medianoche; va siempre en su propio clip). Los oyentes
     /// (notas de voz de WhatsApp, llamadas) siguen con sus voces diseñadas de Gemini: las voces de Fish que probamos para ellos sonaban genericas, "a IA" (decision del
     /// usuario, 2026-12-03). Cada clip lleva un solo tipo de voz (las notas y las llamadas se piden en clips separados).
     static func handles(_ turns: [RadioTurn]) -> Bool {
@@ -121,8 +121,8 @@ enum FishAudio {
             throw Failure(code: Self.truncatedCode, message: "audio demasiado corto para el texto (\(characters) caracteres en \(String(format: "%.1f", seconds)) s): Fish lo corto")
         }
         // Con dos locutores en una sola pista, uno puede salir mas bajo que el otro (hasta 4-5 dB con tonos como [sarcasmo]): se igualan antes de nivelar el clip entero.
-        let samples = order.count == 2 ? balanced(parsed.samples, rate: parsed.rate, turns: turns, order: order) : parsed.samples
-        return RadioClip(wav: RadioAudio.wav(leveled(samples), rate: parsed.rate), seconds: seconds)
+        let samples = order.count == 2 ? RadioAudio.balanced(parsed.samples, rate: parsed.rate, turns: turns, order: order) : parsed.samples
+        return RadioClip(wav: RadioAudio.wav(RadioAudio.leveled(samples), rate: parsed.rate), seconds: seconds)
     }
 
     /// Voces de Fish que no mezclan bien con otras en una sola peticion (pruebas del PC, 2026-12-04: con "44ed0b4d..." como voz de Pitirre, la charla salia con la mitad de las
@@ -229,7 +229,7 @@ enum FishAudio {
                 throw Failure(code: Self.truncatedCode, message: "frase cortada (\(characters) caracteres en \(String(format: "%.1f", seconds)) s): Fish la corto")
             }
             // Sin el silencio que Fish deja alrededor de cada frase: el hueco entre locutores lo decide `pause`, no el audio.
-            let piece = trimmed(leveled(pieces[index]), rate: rate)
+            let piece = trimmed(RadioAudio.leveled(pieces[index]), rate: rate)
             if index == 0 || joined.isEmpty {
                 starts.append(0)
                 lastStart = 0
@@ -274,7 +274,7 @@ enum FishAudio {
             }
         }
         PlaybackReport.record("radio: voz Fish por frases (\(turns.count) peticiones; \(overlaps) con solape; hueco mas corto \(String(format: "%.2f", shortest == .greatestFiniteMagnitude ? 0 : shortest)) s)")
-        return RadioClip(wav: RadioAudio.wav(leveled(joined), rate: rate), seconds: Double(joined.count) / Double(rate), starts: starts.count == turns.count ? starts : nil)
+        return RadioClip(wav: RadioAudio.wav(RadioAudio.leveled(joined), rate: rate), seconds: Double(joined.count) / Double(rate), starts: starts.count == turns.count ? starts : nil)
     }
 
     /// El texto de una frase tal como se dice: sin la raya de dialogo del principio y, si la anterior quedo cortada, sin la palabra con la que el otro "repite" donde le cortaron
@@ -369,78 +369,6 @@ enum FishAudio {
         let to = min(samples.count, last + 1 + Int(0.08 * Double(rate)))
         guard to > from else { return samples }
         return Array(samples[from..<to])
-    }
-
-    /// Iguala el nivel de los dos locutores de un clip: se mide cada uno donde habla (los cambios de hablante se estiman con `RadioAudio.turnStarts`) y se BAJA al mas alto
-    /// hasta el nivel del mas bajo (como mucho 6 dB; nunca se sube a nadie, asi no hay recortes). Entre un hablante y otro la ganancia cambia con una rampa de 80 ms justo
-    /// antes de que empiece el siguiente (en el silencio de entre los dos), para que no se oiga el salto. Si no se pueden ubicar los turnos, el clip queda como esta.
-    private static func balanced(_ samples: [Int16], rate: Int, turns: [RadioTurn], order: [String]) -> [Int16] {
-        guard turns.count > 1, rate > 0 else { return samples }
-        let starts = RadioAudio.turnStarts(of: RadioAudio.wav(samples, rate: rate), turns: turns)
-        guard starts.count == turns.count else { return samples }
-        var bounds = starts.map { min(samples.count, max(0, Int($0 * Double(rate)))) }
-        bounds.append(samples.count)
-        let gate = 0.01 * 32_767.0
-        var sum = [0.0, 0.0]
-        var count = [0.0, 0.0]
-        for (index, turn) in turns.enumerated() where bounds[index] < bounds[index + 1] {
-            let who = order.firstIndex(of: turn.speaker) ?? 0
-            for position in bounds[index]..<bounds[index + 1] {
-                let value = abs(Double(samples[position]))
-                if value > gate {
-                    sum[who] += value * value
-                    count[who] += 1
-                }
-            }
-        }
-        guard count[0] > 0, count[1] > 0 else { return samples }
-        let level = [(sum[0] / count[0]).squareRoot(), (sum[1] / count[1]).squareRoot()]
-        guard level[0] > 0, level[1] > 0 else { return samples }
-        let target = min(level[0], level[1])
-        let gains = level.map { max(target / $0, 0.5) }
-        // Con menos de 1 dB de diferencia no se toca nada.
-        guard abs(20 * log10(level[0] / level[1])) >= 1 else { return samples }
-        var gain = [Float](repeating: 1, count: samples.count)
-        for (index, turn) in turns.enumerated() where bounds[index] < bounds[index + 1] {
-            let value = Float(gains[order.firstIndex(of: turn.speaker) ?? 0])
-            for position in bounds[index]..<bounds[index + 1] { gain[position] = value }
-        }
-        let ramp = max(1, Int(0.08 * Double(rate)))
-        for index in 1..<turns.count where bounds[index] > 0 && bounds[index] < samples.count {
-            let end = bounds[index]
-            let begin = max(0, end - ramp)
-            let from = gain[begin]
-            let to = gain[end]
-            if from == to { continue }
-            for position in begin..<end {
-                gain[position] = from + (to - from) * Float(position - begin) / Float(end - begin)
-            }
-        }
-        PlaybackReport.record("radio: niveles de voz igualados (\(order[0]) \(String(format: "%.1f", 20 * log10(gains[0]))) dB, \(order[1]) \(String(format: "%.1f", 20 * log10(gains[1]))) dB)")
-        return zip(samples, gain).map { Int16(max(-32_768, min(32_767, (Float($0) * $1).rounded()))) }
-    }
-
-    /// Lleva cada clip al nivel de las voces de Gemini (el nivel de Fish cambia mucho de una voz a otra: de -14 a -25 LUFS en las pruebas) para que el ajuste "Nivel de
-    /// voz" y la mezcla con la musica valgan igual con las dos. Se mide solo donde hay voz y no se deja que los picos pasen del 97 %.
-    private static func leveled(_ samples: [Int16]) -> [Int16] {
-        let gate = 0.01 * 32_767.0
-        var sum = 0.0
-        var count = 0.0
-        var peak = 0.0
-        for sample in samples {
-            let value = abs(Double(sample))
-            peak = max(peak, value)
-            if value > gate {
-                sum += value * value
-                count += 1
-            }
-        }
-        guard count > 0, peak > 0 else { return samples }
-        let rms = (sum / count).squareRoot()
-        let target = 32_767.0 * pow(10.0, -19.0 / 20.0)
-        var gain = min(max(target / rms, 0.3), 4.0)
-        gain = min(gain, 32_767.0 * 0.97 / peak)
-        return samples.map { Int16(max(-32_768.0, min(32_767.0, (Double($0) * gain).rounded()))) }
     }
 
     // MARK: - Errores

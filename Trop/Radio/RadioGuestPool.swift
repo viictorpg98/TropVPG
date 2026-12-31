@@ -39,6 +39,12 @@ enum RadioGuestPool {
     /// El estilo de cada frase: lo permanente (edad, acento, timbre) va en la descripcion de la voz; aqui solo la situacion.
     private static let turnStyle = "recording a quick WhatsApp voice message on the phone, casual and natural"
 
+    /// Como habla el oyente en la llamada: en directo, no grabando un audio (elegido en el PC el 2026-12-31). A los oyentes de siempre se les deja su acento y se les añade.
+    static func liveStyle(for guest: RadioGuest) -> String {
+        if guest.style == turnStyle { return "talking live on a phone call to a radio show, spontaneous and reactive" }
+        return guest.style + " Right now they are on a live phone call to the radio show, not recording a message."
+    }
+
     // MARK: - El banco
 
     static var all: [PooledGuest] {

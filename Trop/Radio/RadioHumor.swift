@@ -166,7 +166,7 @@ enum RadioHumor {
         case .tiempo:
             text = "TONO: el tiempo con mala leche: se quejan, exageran, maldicen el clima con un detalle concreto y vaticinan el apocalipsis cotidiano."
         case .anuncios:
-            text = "TONO: anuncio al estilo de las radios de GTA: producto absurdo y turbio ligado a un dato, promesas ridiculas y una LETRA PEQUEÑA SINIESTRA INVENTADA leida a toda prisa por el Narrador (la voz grave de la radio, que la dice seria y calmada). Humor cinico sobre el consumismo."
+            text = "TONO: anuncio al estilo de las radios de GTA: producto absurdo y turbio ligado a un dato, promesas ridiculas y una LETRA PEQUEÑA SINIESTRA INVENTADA leida a toda prisa por la voz del aviso legal (speaker \"Aviso\"). Humor cinico sobre el consumismo."
         case .top5:
             text = "TONO: se cachondean de los gustos de quien escucha y de las veces que ha puesto cada cosa, hablandole directamente, con cariño sucio y algun taco."
         case .hoy:

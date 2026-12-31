@@ -53,6 +53,9 @@ enum RadioSettings {
     /// Las dos voces diseñadas en el proyecto de Google del usuario (solo valen con su clave).
     static let defaultPitirreVoice = "voice_8d1n4bt63iki"
     static let defaultChuletaVoice = "voice_vs6u7blphdqv"
+    /// Las voces diseñadas del Narrador (Historia de medianoche) y de la letra pequeña de los anuncios, en el mismo proyecto de Google.
+    static let narratorVoice = "voice_a27sb9id9un7"
+    static let finePrintVoice = "voice_u1qtwaf8v76q"
     /// El modelo gratuito de Fish Audio (el mismo que `s3-pro`; "para pruebas y desarrollo"). Si un dia deja de ser gratis (error 402), se pone aqui `s3-pro`.
     static let defaultFishModel = "s3-pro-free"
     /// Las voces de Fish de los dos locutores (ids de la biblioteca de Fish, no son secretos).
@@ -61,7 +64,7 @@ enum RadioSettings {
     static let defaultFishPitirreVoice = "7b76cfc49d6b4b59bff355a2601351f3"
     /// Chuleta: la voz de chica nueva "53bfcc16..." (2026-12-04; la anterior, "BoriKUA", era "0199c978c7f14778857c8e57bdadd861").
     static let defaultFishChuletaVoice = "53bfcc16f3ce409c8d515c3500563196"
-    /// La voz del NARRADOR (letra pequeña de los anuncios e Historia de medianoche): "Terror analogic" de la biblioteca de Fish, grave y serena, de narrador de cine.
+    /// La voz de Fish del NARRADOR (Historia de medianoche): "Terror analogic" de la biblioteca de Fish, grave y serena, de narrador de cine.
     static let defaultFishNarratorVoice = "610a5884a3c046be9a4f031291531a68"
 
     // MARK: - Ajustes

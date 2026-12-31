@@ -141,7 +141,7 @@ enum RadioSounds {
         return options.randomElement()
     }
 
-    /// La CARETA fija de una seccion (su cortinilla de entrada: una frase de la seccion dicha por un locutor), una de sus dos variantes al azar. Es SOLO VOZ, de Fish, ya nivelada
+    /// La CARETA fija de una seccion (su cortinilla de entrada: una frase de la seccion dicha por un locutor), una de sus dos variantes al azar. Es SOLO VOZ, de las voces de Gemini de los locutores, ya nivelada
     /// como las demas voces (la app la sube igual que a ellas): la musica de debajo es la musiquita de la seccion, que ya suena por debajo y baja mientras habla. `nil` si falta el
     /// archivo (la seccion entonces usa un grito escrito en el momento).
     static func careta(for kind: RadioSectionKind) -> RadioClip? {

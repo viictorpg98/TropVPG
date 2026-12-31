@@ -240,6 +240,80 @@ enum RadioAudio {
         return wav(lifted, rate: parsed.rate)
     }
 
+    // MARK: - Igualar niveles
+
+    /// Iguala el nivel de los dos locutores de un clip: se mide cada uno donde habla (los cambios de hablante se estiman con `RadioAudio.turnStarts`) y se BAJA al mas alto
+    /// hasta el nivel del mas bajo (como mucho 6 dB; nunca se sube a nadie, asi no hay recortes). Entre un hablante y otro la ganancia cambia con una rampa de 80 ms justo
+    /// antes de que empiece el siguiente (en el silencio de entre los dos), para que no se oiga el salto. Si no se pueden ubicar los turnos, el clip queda como esta.
+    static func balanced(_ samples: [Int16], rate: Int, turns: [RadioTurn], order: [String]) -> [Int16] {
+        guard turns.count > 1, rate > 0 else { return samples }
+        let starts = RadioAudio.turnStarts(of: RadioAudio.wav(samples, rate: rate), turns: turns)
+        guard starts.count == turns.count else { return samples }
+        var bounds = starts.map { min(samples.count, max(0, Int($0 * Double(rate)))) }
+        bounds.append(samples.count)
+        let gate = 0.01 * 32_767.0
+        var sum = [0.0, 0.0]
+        var count = [0.0, 0.0]
+        for (index, turn) in turns.enumerated() where bounds[index] < bounds[index + 1] {
+            let who = order.firstIndex(of: turn.speaker) ?? 0
+            for position in bounds[index]..<bounds[index + 1] {
+                let value = abs(Double(samples[position]))
+                if value > gate {
+                    sum[who] += value * value
+                    count[who] += 1
+                }
+            }
+        }
+        guard count[0] > 0, count[1] > 0 else { return samples }
+        let level = [(sum[0] / count[0]).squareRoot(), (sum[1] / count[1]).squareRoot()]
+        guard level[0] > 0, level[1] > 0 else { return samples }
+        let target = min(level[0], level[1])
+        let gains = level.map { max(target / $0, 0.5) }
+        // Con menos de 1 dB de diferencia no se toca nada.
+        guard abs(20 * log10(level[0] / level[1])) >= 1 else { return samples }
+        var gain = [Float](repeating: 1, count: samples.count)
+        for (index, turn) in turns.enumerated() where bounds[index] < bounds[index + 1] {
+            let value = Float(gains[order.firstIndex(of: turn.speaker) ?? 0])
+            for position in bounds[index]..<bounds[index + 1] { gain[position] = value }
+        }
+        let ramp = max(1, Int(0.08 * Double(rate)))
+        for index in 1..<turns.count where bounds[index] > 0 && bounds[index] < samples.count {
+            let end = bounds[index]
+            let begin = max(0, end - ramp)
+            let from = gain[begin]
+            let to = gain[end]
+            if from == to { continue }
+            for position in begin..<end {
+                gain[position] = from + (to - from) * Float(position - begin) / Float(end - begin)
+            }
+        }
+        PlaybackReport.record("radio: niveles de voz igualados (\(order[0]) \(String(format: "%.1f", 20 * log10(gains[0]))) dB, \(order[1]) \(String(format: "%.1f", 20 * log10(gains[1]))) dB)")
+        return zip(samples, gain).map { Int16(max(-32_768, min(32_767, (Float($0) * $1).rounded()))) }
+    }
+
+    /// Lleva cada clip a -19 dBFS: las voces salen muy distintas unas de otras (medido en el PC con Gemini el 2026-12-31: el Narrador 11 dB por debajo de Pitirre; con Fish
+    /// pasaba lo mismo), y asi el ajuste "Nivel de voz" y la mezcla con la musica valen igual para todas. Se mide solo donde hay voz y los picos no pasan del 97 %.
+    static func leveled(_ samples: [Int16]) -> [Int16] {
+        let gate = 0.01 * 32_767.0
+        var sum = 0.0
+        var count = 0.0
+        var peak = 0.0
+        for sample in samples {
+            let value = abs(Double(sample))
+            peak = max(peak, value)
+            if value > gate {
+                sum += value * value
+                count += 1
+            }
+        }
+        guard count > 0, peak > 0 else { return samples }
+        let rms = (sum / count).squareRoot()
+        let target = 32_767.0 * pow(10.0, -19.0 / 20.0)
+        var gain = min(max(target / rms, 0.3), 4.0)
+        gain = min(gain, 32_767.0 * 0.97 / peak)
+        return samples.map { Int16(max(-32_768.0, min(32_767.0, (Double($0) * gain).rounded()))) }
+    }
+
     // MARK: - Cache
 
     private static var directory: URL {

@@ -27,8 +27,9 @@ enum Gemini {
     /// Estilo de las cuñas ("¡Sónar efe eme!").
     static let announcerStyle = "punchy radio station announcer, clear and energetic, big smile in the voice, projecting but controlled, never screaming or yelling"
 
-    /// El Narrador cuando Fish no puede y lo dice la voz de Pitirre de Gemini: lo mas parecido a la voz de terror (grave, lenta y serena).
-    static let narratorStyle = "deep, slow and calm cinematic narrator, low register, measured and crisp, quietly ominous and unsettling, never shouting"
+    /// Como hablan el Narrador (Historia de medianoche) y la letra pequeña de los anuncios; el timbre y el acento ya van en sus voces diseñadas.
+    private static let narratorStyle = "slow, hushed and calm, quietly ominous"
+    private static let finePrintStyle = "extremely fast, flat and monotone, no pauses"
 
     /// Cada tipo de peticion (el texto y cada modelo de voz) tiene su propio limite: que se agote la voz no debe parar el texto.
     private enum Scope: Hashable {
@@ -271,17 +272,30 @@ enum Gemini {
         addSpend(model: model, input: inputTokens, cached: count("total_cached_tokens"), output: (reported >= expected / 2 ? reported : expected) + count("total_thought_tokens"))
         PlaybackReport.record("radio: uso de \(model): entrada \(count("total_input_tokens")), salida \(reported), pensamiento \(count("total_thought_tokens")) (\(String(format: "%.1f", seconds)) s de audio)")
         RadioSettings.addVoiceRequest()
-        return RadioClip(wav: RadioAudio.wav(parsed.samples, rate: parsed.rate), seconds: seconds)
+        // Cada voz sale a un volumen distinto: se igualan los dos locutores entre si y el clip entero al nivel comun.
+        let samples = order.count == 2 ? RadioAudio.balanced(parsed.samples, rate: parsed.rate, turns: turns, order: order) : parsed.samples
+        return RadioClip(wav: RadioAudio.wav(RadioAudio.leveled(samples), rate: parsed.rate), seconds: seconds)
     }
 
     /// El estilo de una frase: el tono que se pidio para ella (si es de la lista), o el de siempre del personaje.
     private static func styleFor(_ turn: RadioTurn) -> String {
-        if let tone = turn.tone, let style = RadioTone.styles[tone] { return style }
+        if turn.speaker == "Narrador" { return narratorStyle }
+        if turn.speaker == "Aviso" { return finePrintStyle }
+        if let tone = turn.tone, let style = RadioTone.styles[tone] {
+            // Con tono, ademas, unas palabras de caracter (elegido en el PC el 2026-12-31: solo con el tono se perdia la forma de ser de cada uno).
+            // "serio" y "grito" van solos: con el caracter delante se contradicen.
+            if tone == "serio" || tone == "grito" { return style }
+            if turn.speaker == "Pitirre" { return "laid-back and cocky, " + style }
+            if turn.speaker == "Chuleta" { return "quick-witted and lively, " + style }
+            return style
+        }
         if let guest = RadioGuests.guest(named: turn.speaker) { return guest.style }
         return turn.speaker == "Chuleta" ? chuletaStyle : pitirreStyle
     }
 
     private static func voiceId(for speaker: String) -> String {
+        if speaker == "Narrador" { return RadioSettings.narratorVoice }
+        if speaker == "Aviso" { return RadioSettings.finePrintVoice }
         if let guest = RadioGuests.guest(named: speaker) { return guest.voice }
         return speaker == "Chuleta" ? RadioSettings.chuletaVoice : RadioSettings.pitirreVoice
     }
